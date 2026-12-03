@@ -6,7 +6,7 @@ import {
   generatePinnedEd25519KeyPairPem,
   type ControlPlaneAdminOverview
 } from '../src/control-plane-core.ts'
-import { rulePackR2ObjectKey } from '../src/d1-r2-storage.ts'
+import { buildCanonicalRulePackJsonString } from '../src/rule-pack-validator.ts'
 import { LocalMemoryR2BucketAdapter, LocalSqliteD1Adapter } from '../src/local-sqlite-d1-adapter.ts'
 import { ClinArcControlPlaneClient, createControlPlaneWorker } from '../src/worker.ts'
 
@@ -117,7 +117,7 @@ test('Cloudflare D1 + R2 persistence, pinned Ed25519 key across Worker cold rest
       body: JSON.stringify({
         version: '1.2.0',
         channel: 'stable',
-        rulePackJson: JSON.stringify({ packId: 'clinarc-core-consistency', rulePackVersion: '1.2.0' })
+        rulePackJson: buildCanonicalRulePackJsonString('1.2.0')
       })
     }),
     prodEnv
@@ -200,7 +200,10 @@ test('Cloudflare D1 + R2 persistence, pinned Ed25519 key across Worker cold rest
   assert.equal(verifiedPack.ok, true)
 
   // Tampering R2 object bytes must fail Ed25519/SHA-256 verification on client
-  await r2.put(rulePackR2ObjectKey('1.2.0'), '{"tampered":true}')
+  const storedObject = await d1.prepare('SELECT r2_object_key FROM signed_rule_packs WHERE version = ?1')
+    .bind('1.2.0').first<{ r2_object_key: string }>()
+  assert.ok(storedObject)
+  await r2.put(storedObject.r2_object_key, '{"tampered":true}')
   const tamperedPack = await desktopA.fetchVerifiedRulePack('1.2.0')
   assert.equal(tamperedPack.ok, false)
   assert.equal(tamperedPack.error, 'RULE_PACK_SIGNATURE_VERIFICATION_FAILED')

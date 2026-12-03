@@ -45,6 +45,9 @@ const ACTIVATION_CODE_RE = /^CLINARC-ACT-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/
 const DEFAULT_LOCAL_CONTROL_PLANE_ORIGIN = ['http', '//127.0.0.1:8788'].join(':')
 
+// A rejected seat binding requires operator action, rather than an offline retry.
+class SeatLeaseRenewalError extends Error {}
+
 export function verifyDesktopLeaseEd25519(
   lease: DesktopSignedLicenseLease,
   publicKeyPem: string,
@@ -288,11 +291,23 @@ export class DesktopLicenseAndRuleUpdater {
     if (!subId) {
       throw new Error('No activated subscription on this workstation to refresh.')
     }
+    if (
+      typeof state.seatId !== 'string' ||
+      state.seatId.length === 0 ||
+      !existsSync(join(this.#storageDir, 'device-seed.bin'))
+    ) {
+      // Legacy caches keep their signed expiry, but cannot mint unbound replacement leases.
+      throw new Error('SEAT_BINDING_REQUIRED_REACTIVATE')
+    }
 
     const origin = this.#normalizeAndValidateOrigin(
       options?.controlPlaneOrigin?.trim() || state.controlPlaneOrigin
     )
-    const bodyText = JSON.stringify({ subscriptionId: subId })
+    const bodyText = JSON.stringify({
+      subscriptionId: subId,
+      seatId: state.seatId,
+      deviceFingerprintSha256: this.deviceFingerprintSha256
+    })
     const targetUrl = `${origin}/v1/licenses/refresh`
     this.#assertEgressAllowed(origin, { url: targetUrl, method: 'POST', bodyPreview: bodyText })
 
@@ -305,6 +320,12 @@ export class DesktopLicenseAndRuleUpdater {
       })
       if (!resp.ok) {
         const errBody = (await resp.json().catch(() => ({}))) as { error?: string }
+        if (
+          (resp.status === 400 && errBody.error === 'SEAT_BINDING_REQUIRED') ||
+          (resp.status === 403 && errBody.error === 'SEAT_NOT_ACTIVE')
+        ) {
+          throw new SeatLeaseRenewalError(`${errBody.error}_REACTIVATE`)
+        }
         throw new Error(errBody.error ?? `HTTP_${resp.status}`)
       }
       const data = (await resp.json()) as {
@@ -314,6 +335,9 @@ export class DesktopLicenseAndRuleUpdater {
       const verifyKey = this.#pinnedPublicKeyPem ?? state.publicKeyPem ?? data.publicKeyPem
       if (!verifyKey) {
         throw new Error('Missing Ed25519 verification key for refreshed lease.')
+      }
+      if (data.lease.subscriptionId !== subId) {
+        throw new Error('Refreshed lease belongs to a different subscription.')
       }
       const verified = verifyDesktopLeaseEd25519(data.lease, verifyKey, nowSec)
       if (!verified.signatureValid) {
@@ -328,7 +352,9 @@ export class DesktopLicenseAndRuleUpdater {
         lastCheckedAtIso: new Date(nowSec * 1000).toISOString()
       })
       return { offlineFallback: false, status: this.getStatus(nowSec) }
-    } catch {
+    } catch (error) {
+      if (error instanceof SeatLeaseRenewalError) throw error
+      // Never extend the signed deadline when renewal is unavailable or invalid.
       // Offline-first fallback: evaluate local Ed25519 lease within 72h offline grace window
       return { offlineFallback: true, status: this.getStatus(nowSec) }
     }

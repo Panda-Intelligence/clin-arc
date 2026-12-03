@@ -11,8 +11,9 @@ import {
   type KeyObject
 } from 'node:crypto'
 import type { CloudflareD1AndR2Store } from './d1-r2-storage.ts'
+import { buildCanonicalRulePackBytes } from './rule-pack-validator.ts'
 
-// Physically isolated Cloudflare Control-Plane Core + Pinned Ed25519 + Seat Activation
+// Physically isolated Cloudflare Control-Plane Core + Pinned Ed25519 + Seat Activation + Admin Audit
 // Zero document body, zero quotes, zero file paths, zero workstation hostnames.
 
 export type SubscriptionStatus = 'trialing' | 'active' | 'past_due' | 'canceled'
@@ -109,6 +110,23 @@ export interface SeatActivationSummaryRow {
   readonly createdAtSec: number
 }
 
+export interface ActivatedDeviceSeatRow {
+  readonly seatId: string
+  readonly subscriptionId: string
+  readonly deviceFingerprintPrefix: string
+  readonly appVersion: string
+  readonly activatedAtSec: number
+  readonly lastLeaseRefreshSec: number
+}
+
+export interface AdminAuditEventRow {
+  readonly auditId: number
+  readonly actionType: string
+  readonly targetId: string
+  readonly summary: string
+  readonly recordedAtSec: number
+}
+
 export interface SeatActivationRequest {
   readonly activationCode: string
   readonly deviceFingerprintSha256: string
@@ -150,7 +168,9 @@ export interface ControlPlaneAdminOverview {
   }
   readonly subscriptions: readonly SubscriptionOverviewRow[]
   readonly seatActivations: readonly SeatActivationSummaryRow[]
+  readonly activatedSeats: readonly ActivatedDeviceSeatRow[]
   readonly signedRulePacks: readonly SignedRulePackManifest[]
+  readonly adminAuditEvents: readonly AdminAuditEventRow[]
   readonly telemetry: {
     readonly acceptedTotal: number
     readonly rejectedTotal: number
@@ -188,6 +208,7 @@ const ALLOWED_RIGHT_STATUSES = new Set<LicenseRightStatus>([
 const BOUNDED_CODE_RE = /^[A-Z0-9_.-]{1,64}$/
 const PATH_LEAK_RE = /(?:\/|\\|\.\.|file:|Users|\s)/i
 const ACTIVATION_CODE_RE = /^CLINARC-ACT-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/
+const CODE_PREFIX_RE = /^CLINARC-ACT-[A-Z2-9]{4}$/
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/
 const ACTIVATION_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -226,6 +247,10 @@ export function generateSeatActivationCodeToken(): {
 
 export function hashActivationCode(activationCode: string): string {
   return createHash('sha256').update(activationCode.trim().toUpperCase(), 'utf8').digest('hex')
+}
+
+export function isValidActivationCodePrefix(prefix: string): boolean {
+  return CODE_PREFIX_RE.test(prefix.trim().toUpperCase())
 }
 
 export function validateSeatActivationRequest(candidate: unknown): candidate is SeatActivationRequest {
@@ -366,7 +391,20 @@ export class MinimalControlPlaneService {
       createdAtSec: number
     }
   >()
-  readonly #activatedSeatsBySubAndDevice = new Map<string, string>()
+  readonly #activatedSeats = new Map<
+    string,
+    {
+      seatId: string
+      subscriptionId: string
+      deviceFingerprintSha256: string
+      appVersion: string
+      activatedAtSec: number
+      lastLeaseRefreshSec: number
+      codeHashSha256: string
+    }
+  >()
+  readonly #adminAuditEvents: AdminAuditEventRow[] = []
+  #auditSeq = 0
   readonly #telemetryCountByRule = new Map<string, number>()
   readonly #telemetryBuckets = new Map<string, TelemetryAggregateBucket>()
   readonly #rejectedByReason = new Map<string, number>()
@@ -406,6 +444,25 @@ export class MinimalControlPlaneService {
 
   get publicKeyPem(): string {
     return this.#publicKey.export({ type: 'spki', format: 'pem' }).toString()
+  }
+
+  recordAdminAuditEvent(input: {
+    readonly actionType: string
+    readonly targetId: string
+    readonly summary: string
+    readonly nowSec?: number
+  }): void {
+    this.#auditSeq += 1
+    this.#adminAuditEvents.unshift({
+      auditId: this.#auditSeq,
+      actionType: input.actionType,
+      targetId: input.targetId,
+      summary: input.summary,
+      recordedAtSec: input.nowSec ?? Math.floor(Date.now() / 1000)
+    })
+    if (this.#adminAuditEvents.length > 50) {
+      this.#adminAuditEvents.length = 50
+    }
   }
 
   signLeasePayload(
@@ -463,6 +520,31 @@ export class MinimalControlPlaneService {
     })
   }
 
+  getSubscription(subscriptionId: string): {
+    readonly subscriptionId: string
+    readonly customerId: string
+    readonly status: SubscriptionStatus
+    readonly currentPeriodEndSec: number
+  } | null {
+    const subscription = this.#subscriptions.get(subscriptionId)
+    return subscription ? { subscriptionId, ...subscription } : null
+  }
+
+  refreshActivatedDeviceSeat(input: {
+    readonly subscriptionId: string
+    readonly seatId: string
+    readonly deviceFingerprintSha256: string
+    readonly nowSec: number
+  }): ReturnType<MinimalControlPlaneService['getSubscription']> {
+    const seat = this.#activatedSeats.get(input.seatId)
+    if (!seat || seat.subscriptionId !== input.subscriptionId ||
+        seat.deviceFingerprintSha256 !== input.deviceFingerprintSha256) return null
+    const sub = this.getSubscription(input.subscriptionId)
+    if (!sub) return null
+    seat.lastLeaseRefreshSec = input.nowSec
+    return sub
+  }
+
   issueLicenseLease(subscriptionId: string, offlineGraceHours = 72): SignedLicenseLease {
     const sub = this.#subscriptions.get(subscriptionId)
     if (!sub) throw new Error(`Unknown subscription: ${subscriptionId}`)
@@ -513,6 +595,30 @@ export class MinimalControlPlaneService {
     }
   }
 
+  revokeSeatActivationCode(codePrefix: string): 'REVOKED' | 'NOT_FOUND' | 'AMBIGUOUS' {
+    const target = codePrefix.trim().toUpperCase()
+    const matching = [...this.#seatCodes.values()].filter((rec) => rec.codePrefix === target)
+    if (matching.length === 0) return 'NOT_FOUND'
+    if (matching.length !== 1) return 'AMBIGUOUS'
+    matching[0].revoked = true
+    return 'REVOKED'
+  }
+
+  releaseActivatedDeviceSeat(seatId: string): {
+    readonly released: boolean
+    readonly subscriptionId?: string
+    readonly capacityRestored?: boolean
+  } {
+    const rec = this.#activatedSeats.get(seatId)
+    if (!rec) return { released: false }
+    this.#activatedSeats.delete(seatId)
+    const codeRec = this.#seatCodes.get(rec.codeHashSha256)
+    if (codeRec && codeRec.redeemedSeats > 0) {
+      codeRec.redeemedSeats -= 1
+    }
+    return { released: true, subscriptionId: rec.subscriptionId, capacityRestored: Boolean(codeRec) }
+  }
+
   redeemSeatActivation(
     req: SeatActivationRequest,
     nowSec = Math.floor(Date.now() / 1000)
@@ -554,15 +660,35 @@ export class MinimalControlPlaneService {
       return { ok: false, statusHttp: 403, error: 'SUBSCRIPTION_NOT_ENTITLED' }
     }
 
-    const bindKey = `${codeRec.subscriptionId}|${req.deviceFingerprintSha256}`
-    let seatId = this.#activatedSeatsBySubAndDevice.get(bindKey)
+    let existingSeatId: string | undefined
+    for (const s of this.#activatedSeats.values()) {
+      if (
+        s.subscriptionId === codeRec.subscriptionId &&
+        s.deviceFingerprintSha256 === req.deviceFingerprintSha256
+      ) {
+        s.appVersion = req.appVersion
+        s.lastLeaseRefreshSec = nowSec
+        existingSeatId = s.seatId
+        break
+      }
+    }
+
+    let seatId = existingSeatId
     if (!seatId) {
       if (codeRec.redeemedSeats >= codeRec.maxSeats) {
         return { ok: false, statusHttp: 409, error: 'SEAT_LIMIT_EXCEEDED' }
       }
       codeRec.redeemedSeats += 1
       seatId = `seat_${randomBytes(8).toString('hex')}`
-      this.#activatedSeatsBySubAndDevice.set(bindKey, seatId)
+      this.#activatedSeats.set(seatId, {
+        seatId,
+        subscriptionId: codeRec.subscriptionId,
+        deviceFingerprintSha256: req.deviceFingerprintSha256,
+        appVersion: req.appVersion,
+        activatedAtSec: nowSec,
+        lastLeaseRefreshSec: nowSec,
+        codeHashSha256: codeHash
+      })
     }
 
     const lease = this.issueLicenseLease(codeRec.subscriptionId, 72)
@@ -663,7 +789,7 @@ export class MinimalControlPlaneService {
 
   getAdminOverview(nowSec = Math.floor(Date.now() / 1000)): ControlPlaneAdminOverview {
     if (this.#signedRulePacks.size === 0) {
-      this.signRulePack('1.0.0', Buffer.from('{"packId":"clinarc-core-consistency","rulePackVersion":"1.0.0"}'), {
+      this.signRulePack('1.1.0', buildCanonicalRulePackBytes('1.1.0'), {
         channel: 'stable',
         signedAtSec: nowSec
       })
@@ -679,7 +805,8 @@ export class MinimalControlPlaneService {
       else if (sub.status === 'past_due') pastDueCount += 1
       else if (sub.status === 'canceled') canceledCount += 1
 
-      const lease = this.#issuedLeases.get(subscriptionId) ?? this.issueLicenseLease(subscriptionId, 72)
+      const lease =
+        this.#issuedLeases.get(subscriptionId) ?? this.issueLicenseLease(subscriptionId, 72)
       const entitlement = verifyLicenseLeaseOffline(lease, this.publicKeyPem, nowSec)
       subscriptions.push({
         subscriptionId,
@@ -697,13 +824,24 @@ export class MinimalControlPlaneService {
       rejectedByReason[k] = v
     }
 
-    const sortedPacks = Array.from(this.#signedRulePacks.values()).sort(
+    const sortedPacks = Array.from(this.#signedRulePacks.values()).reverse().sort(
       (a, b) => b.signedAtSec - a.signedAtSec
     )
 
     const seatActivations: SeatActivationSummaryRow[] = Array.from(this.#seatCodes.values()).sort(
       (a, b) => b.createdAtSec - a.createdAtSec
     )
+
+    const activatedSeats: ActivatedDeviceSeatRow[] = Array.from(this.#activatedSeats.values())
+      .map((s) => ({
+        seatId: s.seatId,
+        subscriptionId: s.subscriptionId,
+        deviceFingerprintPrefix: s.deviceFingerprintSha256.slice(0, 12),
+        appVersion: s.appVersion,
+        activatedAtSec: s.activatedAtSec,
+        lastLeaseRefreshSec: s.lastLeaseRefreshSec
+      }))
+      .sort((a, b) => b.lastLeaseRefreshSec - a.lastLeaseRefreshSec)
 
     return {
       generatedAtSec: nowSec,
@@ -734,7 +872,9 @@ export class MinimalControlPlaneService {
       },
       subscriptions,
       seatActivations,
+      activatedSeats,
       signedRulePacks: sortedPacks,
+      adminAuditEvents: [...this.#adminAuditEvents],
       telemetry: {
         acceptedTotal: this.telemetryCount,
         rejectedTotal: this.#rejectedTotal,
@@ -750,8 +890,10 @@ export class MinimalControlPlaneService {
   }
 
   get latestStableRulePack(): SignedRulePackManifest | undefined {
-    const packs = Array.from(this.#signedRulePacks.values()).sort((a, b) => b.signedAtSec - a.signedAtSec)
-    return packs.find((p) => p.channel === 'stable') ?? packs[0]
+    const packs = Array.from(this.#signedRulePacks.values()).reverse().sort(
+      (a, b) => b.signedAtSec - a.signedAtSec
+    )
+    return packs.find((p) => p.channel === 'stable')
   }
 
   get telemetryCount(): number {
@@ -919,25 +1061,42 @@ export function seedOperationalPreviewState(
   service.issueLicenseLease('sub_uk_oxford_octo_02', 72)
   service.issueLicenseLease('sub_eu_charite_berlin_03', 72)
   service.issueLicenseLease('sub_uk_legacy_pilot_04', 72)
-  service.issueSeatActivationCode({
+  const seededCode = service.issueSeatActivationCode({
     subscriptionId: 'sub_uk_royal_marsden_01',
     maxSeats: 10,
     ttlDays: 30,
     nowSec
   })
+  service.redeemSeatActivation(
+    {
+      activationCode: seededCode.activationCode,
+      deviceFingerprintSha256: createHash('sha256').update('preview-workstation-01').digest('hex'),
+      appVersion: '1.4.1'
+    },
+    nowSec
+  )
 
-  service.signRulePack(
-    '1.0.0',
-    Buffer.from(JSON.stringify({ packId: 'clinarc-core-consistency', rulePackVersion: '1.0.0' })),
-    { channel: 'stable', signedAtSec: nowSec - 7200 }
-  )
-  service.signRulePack(
-    '1.1.0-rc.1',
-    Buffer.from(
-      JSON.stringify({ packId: 'clinarc-core-consistency', rulePackVersion: '1.1.0-rc.1' })
-    ),
-    { channel: 'canary', signedAtSec: nowSec - 900 }
-  )
+  service.signRulePack('1.1.0', buildCanonicalRulePackBytes('1.1.0'), {
+    channel: 'stable',
+    signedAtSec: nowSec - 7200
+  })
+  service.signRulePack('1.2.0-rc.1', buildCanonicalRulePackBytes('1.2.0-rc.1'), {
+    channel: 'canary',
+    signedAtSec: nowSec - 900
+  })
+
+  service.recordAdminAuditEvent({
+    actionType: 'SIGN_RULE_PACK',
+    targetId: 'v1.1.0',
+    summary: 'Signed 8-rule core consistency pack (stable)',
+    nowSec: nowSec - 7200
+  })
+  service.recordAdminAuditEvent({
+    actionType: 'MINT_SEAT_CODE',
+    targetId: seededCode.codePrefix,
+    summary: 'Issued 10-seat activation code for sub_uk_royal_marsden_01',
+    nowSec
+  })
 
   const sampleEvents: Array<{
     schemaVersion: 1
@@ -952,15 +1111,15 @@ export function seedOperationalPreviewState(
       eventType: 'RULE_STATUS_COUNTER',
       ruleId: 'CA-VISIT-WINDOW-002',
       status: 'CONFLICT',
-      versionId: '1.0.0',
+      versionId: '1.1.0',
       repeat: 19
     },
     {
       schemaVersion: 1,
       eventType: 'RULE_STATUS_COUNTER',
-      ruleId: 'CA-SOA-PROC-001',
+      ruleId: 'CA-SOA-BODY-FREQ-006',
       status: 'CONFLICT',
-      versionId: '1.0.0',
+      versionId: '1.1.0',
       repeat: 14
     },
     {
@@ -968,7 +1127,7 @@ export function seedOperationalPreviewState(
       eventType: 'RULE_STATUS_COUNTER',
       ruleId: 'CA-ICF-INVASIVE-004',
       status: 'NEEDS_HUMAN_VERIFICATION',
-      versionId: '1.0.0',
+      versionId: '1.1.0',
       repeat: 11
     },
     {
@@ -976,15 +1135,15 @@ export function seedOperationalPreviewState(
       eventType: 'RULE_STATUS_COUNTER',
       ruleId: 'CA-SOA-FOOTNOTE-003',
       status: 'INSUFFICIENT_EVIDENCE',
-      versionId: '1.0.0',
+      versionId: '1.1.0',
       repeat: 6
     },
     {
       schemaVersion: 1,
       eventType: 'RULE_STATUS_COUNTER',
-      ruleId: 'CA-PARSE-INTEGRITY-000',
+      ruleId: 'CA-PARSE-GATE-001',
       status: 'PARSE_DEGRADED',
-      versionId: '1.0.0',
+      versionId: '1.1.0',
       repeat: 3
     },
     {
@@ -1012,7 +1171,7 @@ export function seedOperationalPreviewState(
     schemaVersion: 1,
     eventType: 'RULE_STATUS_COUNTER',
     status: 'CONFLICT',
-    versionId: '1.0.0',
+    versionId: '1.1.0',
     verbatimQuote: 'REDACTED_SHOULD_BLOCK'
   })
   service.ingestMinimalEvent({
@@ -1082,26 +1241,40 @@ export async function seedD1AndR2OperationalPreviewState(
     expiresAtSec: nowSec + 30 * 86400,
     createdAtSec: nowSec
   })
+  await store.redeemSeatActivationCode({
+    codeHashSha256: seedCode.codeHashSha256,
+    seatIdCandidate: 'seat_rmh_preview_01',
+    deviceFingerprintSha256: createHash('sha256').update('preview-d1-workstation-01').digest('hex'),
+    appVersion: '1.4.1',
+    nowSec
+  })
 
-  const stableBytes = Buffer.from(
-    JSON.stringify({ packId: 'clinarc-core-consistency', rulePackVersion: '1.0.0' }),
-    'utf8'
-  )
-  const stableManifest = signer.signRulePack('1.0.0', stableBytes, {
+  const stableBytes = buildCanonicalRulePackBytes('1.1.0')
+  const stableManifest = signer.signRulePack('1.1.0', stableBytes, {
     channel: 'stable',
     signedAtSec: nowSec - 7200
   })
   await store.saveSignedRulePack(stableManifest, stableBytes)
 
-  const canaryBytes = Buffer.from(
-    JSON.stringify({ packId: 'clinarc-core-consistency', rulePackVersion: '1.1.0-rc.1' }),
-    'utf8'
-  )
-  const canaryManifest = signer.signRulePack('1.1.0-rc.1', canaryBytes, {
+  const canaryBytes = buildCanonicalRulePackBytes('1.2.0-rc.1')
+  const canaryManifest = signer.signRulePack('1.2.0-rc.1', canaryBytes, {
     channel: 'canary',
     signedAtSec: nowSec - 900
   })
   await store.saveSignedRulePack(canaryManifest, canaryBytes)
+
+  await store.recordAdminAuditEvent({
+    actionType: 'SIGN_RULE_PACK',
+    targetId: 'v1.1.0',
+    summary: 'Signed 8-rule core consistency pack to EU R2 (stable)',
+    nowSec: nowSec - 7200
+  })
+  await store.recordAdminAuditEvent({
+    actionType: 'MINT_SEAT_CODE',
+    targetId: seedCode.codePrefix,
+    summary: 'Issued 10-seat activation code for sub_uk_royal_marsden_01',
+    nowSec
+  })
 
   const telemetrySeed: Array<{
     eventType: MinimalEventType
@@ -1110,9 +1283,27 @@ export async function seedD1AndR2OperationalPreviewState(
     versionId: string
     repeat: number
   }> = [
-    { eventType: 'RULE_STATUS_COUNTER', ruleId: 'CA-VISIT-WINDOW-002', status: 'CONFLICT', versionId: '1.0.0', repeat: 19 },
-    { eventType: 'RULE_STATUS_COUNTER', ruleId: 'CA-SOA-PROC-001', status: 'CONFLICT', versionId: '1.0.0', repeat: 14 },
-    { eventType: 'RULE_STATUS_COUNTER', ruleId: 'CA-ICF-INVASIVE-004', status: 'NEEDS_HUMAN_VERIFICATION', versionId: '1.0.0', repeat: 11 },
+    {
+      eventType: 'RULE_STATUS_COUNTER',
+      ruleId: 'CA-VISIT-WINDOW-002',
+      status: 'CONFLICT',
+      versionId: '1.1.0',
+      repeat: 19
+    },
+    {
+      eventType: 'RULE_STATUS_COUNTER',
+      ruleId: 'CA-SOA-BODY-FREQ-006',
+      status: 'CONFLICT',
+      versionId: '1.1.0',
+      repeat: 14
+    },
+    {
+      eventType: 'RULE_STATUS_COUNTER',
+      ruleId: 'CA-ICF-INVASIVE-004',
+      status: 'NEEDS_HUMAN_VERIFICATION',
+      versionId: '1.1.0',
+      repeat: 11
+    },
     { eventType: 'LICENSE_CHECK', status: 'OK', versionId: '1.4.1', repeat: 42 }
   ]
   for (const item of telemetrySeed) {

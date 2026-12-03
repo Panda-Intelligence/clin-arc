@@ -10,6 +10,7 @@ import {
 import { createControlPlaneWorker } from '../../../../../cloud-control-plane/src/worker.ts'
 import { CLINARC_IPC_CHANNELS } from '../../../../shared/clinarc/ipc-contract.ts'
 import { ClinArcMainCoordinator, registerClinArcIpcHandlers } from '../../ipc-handlers.ts'
+import { DesktopLicenseAndRuleUpdater } from '../desktop-license-and-rule-updater.ts'
 
 const HTTPS_CONTROL_ORIGIN = ['https', '//control.clinarc.uk'].join(':')
 const INSECURE_HTTP_EXTERNAL = ['http', '//insecure.clinarc.uk'].join(':')
@@ -216,5 +217,208 @@ test('Desktop seat activation, 72h Ed25519 offline lease persistence, expired re
     assert.equal(afterTamperStatus.rulePackSource, 'bundled')
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+async function createBoundLeaseFixture() {
+  const root = mkdtempSync(join(tmpdir(), 'clinarc-w11-bound-lease-'))
+  const clock = { nowSec: Math.floor(Date.now() / 1000) }
+  const network: { offline: boolean; refreshResponse?: () => Response } = { offline: false }
+  const refreshBodies: unknown[] = []
+  const keys = generatePinnedEd25519KeyPairPem()
+  const service = new MinimalControlPlaneService({ ed25519PrivateKeyPem: keys.privateKeyPem })
+  const subscriptionId = 'sub_w11_bound_lease'
+  service.upsertSubscriptionDirect({
+    subscriptionId,
+    customerId: 'cus_w11_bound_lease',
+    status: 'active',
+    currentPeriodEndSec: clock.nowSec + 86400
+  })
+  const code = service.issueSeatActivationCode({ subscriptionId, maxSeats: 1, nowSec: clock.nowSec })
+  const worker = createControlPlaneWorker(service)
+  const env = { CONTROL_PLANE_ADMIN_TOKEN: 'synthetic_w11_admin_token' }
+  const updater = new DesktopLicenseAndRuleUpdater({
+    storageDir: join(root, 'license'),
+    bundledRulePackPath: join(process.cwd(), 'resources/clinarc-rules/core-consistency-v1.json'),
+    pinnedPublicKeyPem: keys.publicKeyPem,
+    enforceActivationGate: true,
+    clockNowSec: () => clock.nowSec,
+    fetchFn: async (input, init) => {
+      const req = new Request(String(input), init)
+      if (new URL(req.url).pathname === '/v1/licenses/refresh') {
+        refreshBodies.push(await req.clone().json())
+        if (network.offline) throw new Error('Synthetic offline transport')
+        if (network.refreshResponse) return network.refreshResponse()
+      }
+      return worker.fetch(req, env)
+    }
+  })
+  const adminPost = (path: string, body: unknown) =>
+    worker.fetch(
+      new Request(`${HTTPS_CONTROL_ORIGIN}/v1/admin/${path}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${env.CONTROL_PLANE_ADMIN_TOKEN}`
+        },
+        body: JSON.stringify(body)
+      }),
+      env
+    )
+  try {
+    const activated = await updater.activateSeat({
+      activationCode: code.activationCode,
+      controlPlaneOrigin: HTTPS_CONTROL_ORIGIN
+    })
+    assert.ok(activated.seatId)
+    return {
+      root,
+      clock,
+      network,
+      refreshBodies,
+      keys,
+      service,
+      subscriptionId,
+      code,
+      updater,
+      adminPost,
+      activated
+    }
+  } catch (error) {
+    rmSync(root, { recursive: true, force: true })
+    throw error
+  }
+}
+
+test('Desktop bound refresh survives code revocation, rejects released seats, and never extends the cached offline deadline', async () => {
+  const fixture = await createBoundLeaseFixture()
+  const {
+    updater,
+    service,
+    subscriptionId,
+    code,
+    activated,
+    clock,
+    network,
+    refreshBodies,
+    adminPost
+  } = fixture
+  try {
+    const extendedPeriodEnd = clock.nowSec + 2 * 86400
+    service.upsertSubscriptionDirect({
+      subscriptionId,
+      customerId: 'cus_w11_bound_lease',
+      status: 'active',
+      currentPeriodEndSec: extendedPeriodEnd
+    })
+    const refreshed = await updater.refreshLease()
+    assert.equal(refreshed.offlineFallback, false)
+    assert.equal(refreshed.status.validUntilIso, new Date(extendedPeriodEnd * 1000).toISOString())
+    assert.deepEqual(refreshBodies[0], {
+      subscriptionId,
+      seatId: activated.seatId,
+      deviceFingerprintSha256: updater.deviceFingerprintSha256
+    })
+
+    // Revoking a reusable code prevents future activations; existing seats retain renewal.
+    const revoked = await adminPost('activations/revoke', { codePrefix: code.codePrefix })
+    assert.equal(revoked.status, 200)
+    assert.equal((await updater.refreshLease()).offlineFallback, false)
+
+    const savedBeforeRelease = readFileSync(updater.stateFilePath, 'utf8')
+    const released = await adminPost('seats/release', { seatId: activated.seatId })
+    assert.equal(released.status, 200)
+    service.upsertSubscriptionDirect({
+      subscriptionId,
+      customerId: 'cus_w11_bound_lease',
+      status: 'active',
+      currentPeriodEndSec: clock.nowSec + 30 * 86400
+    })
+    await assert.rejects(() => updater.refreshLease(), /SEAT_NOT_ACTIVE_REACTIVATE/)
+    assert.equal(readFileSync(updater.stateFilePath, 'utf8'), savedBeforeRelease)
+    assert.equal(updater.getStatus().validUntilIso, refreshed.status.validUntilIso)
+
+    // The already signed cache remains usable only until its original grace deadline.
+    clock.nowSec = extendedPeriodEnd + 72 * 3600 + 1
+    network.offline = true
+    const offline = await updater.refreshLease()
+    assert.equal(offline.offlineFallback, true)
+    assert.equal(offline.status.entitlementMode, 'EXPIRED_READ_ONLY')
+    assert.equal(offline.status.readOnlyDegraded, true)
+    assert.equal(readFileSync(updater.stateFilePath, 'utf8'), savedBeforeRelease)
+  } finally {
+    rmSync(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('Legacy or lost device binding requires reactivation without sending an anonymous refresh or deleting the valid lease', async () => {
+  const fixture = await createBoundLeaseFixture()
+  try {
+    const { updater, refreshBodies, clock } = fixture
+    const saved = readFileSync(updater.stateFilePath, 'utf8')
+    const legacy = JSON.parse(saved) as { seatId?: string }
+    delete legacy.seatId
+    writeFileSync(updater.stateFilePath, JSON.stringify(legacy), { mode: 0o600 })
+    await assert.rejects(() => updater.refreshLease(), /SEAT_BINDING_REQUIRED_REACTIVATE/)
+    assert.equal(refreshBodies.length, 0)
+    assert.equal(updater.getStatus().entitlementMode, 'ACTIVE')
+
+    // A seat ID without its original per-install seed is also insufficient proof.
+    writeFileSync(updater.stateFilePath, saved, { mode: 0o600 })
+    rmSync(join(fixture.root, 'license', 'device-seed.bin'))
+    await assert.rejects(() => updater.refreshLease(), /SEAT_BINDING_REQUIRED_REACTIVATE/)
+    assert.equal(refreshBodies.length, 0)
+    assert.equal(readFileSync(updater.stateFilePath, 'utf8'), saved)
+
+    clock.nowSec += 86400 + 72 * 3600 + 1
+    assert.equal(updater.getStatus().entitlementMode, 'EXPIRED_READ_ONLY')
+  } finally {
+    rmSync(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('Desktop refresh rejects a validly signed lease for another subscription and surfaces server binding refusal', async () => {
+  const fixture = await createBoundLeaseFixture()
+  try {
+    const { updater, network, service, keys, clock } = fixture
+    const saved = readFileSync(updater.stateFilePath, 'utf8')
+    network.refreshResponse = () =>
+      Response.json({
+        lease: service.signLeasePayload('sub_unrelated', 'active', clock.nowSec + 90 * 86400, 72),
+        publicKeyPem: keys.publicKeyPem
+      })
+    assert.equal((await updater.refreshLease()).offlineFallback, true)
+    assert.equal(readFileSync(updater.stateFilePath, 'utf8'), saved)
+
+    network.refreshResponse = () =>
+      Response.json({ error: 'SEAT_BINDING_REQUIRED' }, { status: 400 })
+    await assert.rejects(() => updater.refreshLease(), /SEAT_BINDING_REQUIRED_REACTIVATE/)
+    assert.equal(readFileSync(updater.stateFilePath, 'utf8'), saved)
+  } finally {
+    rmSync(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('Admin default rule publication hot-updates the real desktop with eight complete versioned rules', async () => {
+  const fixture = await createBoundLeaseFixture()
+  try {
+    const publication = await fixture.adminPost('rules/sign', { version: '2.0.0', channel: 'stable' })
+    assert.equal(publication.status, 201)
+    const sync = await fixture.updater.syncSignedRulePack()
+    assert.equal(sync.updated, true)
+    assert.equal(sync.activeVersion, '2.0.0')
+    assert.equal(sync.ruleCount, 8)
+    assert.equal(sync.status.rulePackSource, 'hot-updated')
+    const pack = JSON.parse(readFileSync(fixture.updater.resolveActiveRulePackPath(), 'utf8')) as {
+      rulePackVersion: string
+      rules: Array<{ rulePackVersion: string }>
+    }
+    assert.equal(pack.rulePackVersion, '2.0.0')
+    assert.ok(pack.rules.every((rule) => rule.rulePackVersion === '2.0.0'))
+    const duplicate = await fixture.adminPost('rules/sign', { version: '2.0.0', channel: 'stable' })
+    assert.equal(duplicate.status, 409)
+    assert.equal(fixture.updater.getStatus().activeRulePackVersion, '2.0.0')
+  } finally {
+    rmSync(fixture.root, { recursive: true, force: true })
   }
 })

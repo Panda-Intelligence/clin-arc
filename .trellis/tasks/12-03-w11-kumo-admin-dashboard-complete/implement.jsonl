@@ -1,0 +1,6 @@
+{"file":"AGENTS.md","reason":"Repository boundaries and owner documents"}
+{"file":"docs/development-quick-reference.md","reason":"Development and persistence conventions"}
+{"file":"docs/testing.md","reason":"Test Impact Set and final evidence"}
+{"file":".trellis/spec/frontend/index.md","reason":"Relevant frontend spec index"}
+{"file":".trellis/tasks/12-03-w3-kumo-control-plane-dashboard/design.md","reason":"Established isolated Kumo control-plane architecture"}
+{"file":".trellis/spec/backend/control-plane-contracts.md","reason":"W11 admin, seat, renewal, audit and immutable rule publication contracts"}

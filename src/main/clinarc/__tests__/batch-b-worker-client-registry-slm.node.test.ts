@@ -40,11 +40,43 @@ test('Cloud Worker HTTP router & Desktop ClinArcControlPlaneClient handle Stripe
   )
   assert.equal(hookResp.status, 200)
 
-  // Refresh lease via HTTP POST
-  const leaseResp = await worker.fetch(
+  // A subscription identifier alone must not mint a lease.
+  const anonymousRefresh = await worker.fetch(
     new Request(`${baseOrigin}/v1/licenses/refresh`, {
       method: 'POST',
       body: JSON.stringify({ subscriptionId: 'sub_http_01' })
+    })
+  )
+  assert.equal(anonymousRefresh.status, 400)
+
+  const issuedCode = worker.service.issueSeatActivationCode({
+    subscriptionId: 'sub_http_01',
+    maxSeats: 1,
+    nowSec
+  })
+  const deviceFingerprintSha256 = 'a'.repeat(64)
+  const activationResp = await worker.fetch(
+    new Request(`${baseOrigin}/v1/licenses/activate`, {
+      method: 'POST',
+      body: JSON.stringify({
+        activationCode: issuedCode.activationCode,
+        deviceFingerprintSha256,
+        appVersion: '1.4.1'
+      })
+    })
+  )
+  assert.equal(activationResp.status, 200)
+  const activation = (await activationResp.json()) as { seatId: string }
+
+  // Refresh only the activated seat, proving possession of its per-install seed.
+  const leaseResp = await worker.fetch(
+    new Request(`${baseOrigin}/v1/licenses/refresh`, {
+      method: 'POST',
+      body: JSON.stringify({
+        subscriptionId: 'sub_http_01',
+        seatId: activation.seatId,
+        deviceFingerprintSha256
+      })
     })
   )
   assert.equal(leaseResp.status, 200)

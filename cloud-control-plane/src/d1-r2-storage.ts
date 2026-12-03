@@ -1,4 +1,6 @@
 import type {
+  ActivatedDeviceSeatRow,
+  AdminAuditEventRow,
   ControlPlaneAdminOverview,
   ControlPlaneLedgerEntry,
   LicenseRightStatus,
@@ -20,6 +22,17 @@ export interface D1RunResult {
   readonly meta?: { readonly changes?: number }
 }
 
+export interface D1BatchResult<T = Record<string, unknown>> extends D1RunResult {
+  readonly results: readonly T[]
+}
+
+export interface AdminAuditInput {
+  readonly actionType: string
+  readonly targetId: string
+  readonly summary: string
+  readonly nowSec: number
+}
+
 export interface D1AllResult<T> {
   readonly results: readonly T[]
 }
@@ -33,6 +46,7 @@ export interface D1PreparedStatementLike {
 
 export interface D1DatabaseLike {
   prepare(query: string): D1PreparedStatementLike
+  batch(statements: D1PreparedStatementLike[]): Promise<D1BatchResult[]>
 }
 
 export interface R2ObjectBodyLike {
@@ -53,11 +67,20 @@ export interface R2BucketLike {
     }
   ): Promise<unknown>
   get(key: string): Promise<R2ObjectBodyLike | null>
+  delete(key: string): Promise<void>
   head?(key: string): Promise<{ readonly key: string; readonly size: number } | null>
 }
 
-export function rulePackR2ObjectKey(version: string): string {
-  return `rule-packs/clinarc-core-consistency-${version}.json`
+export function rulePackR2ObjectKey(version: string, sha256?: string, publicationId?: string): string {
+  return sha256
+    ? `rule-packs/${version}/${sha256}${publicationId ? '/' + publicationId : ''}.json`
+    : `rule-packs/clinarc-core-consistency-${version}.json`
+}
+
+export class RulePackVersionExistsError extends Error {
+  constructor() {
+    super('RULE_PACK_VERSION_EXISTS')
+  }
 }
 
 export class CloudflareD1AndR2Store {
@@ -71,6 +94,29 @@ export class CloudflareD1AndR2Store {
 
   get hasR2Bucket(): boolean {
     return Boolean(this.#bucket)
+  }
+
+  #auditStatement(input: AdminAuditInput, onlyAfterChange = false): D1PreparedStatementLike {
+    return this.#db.prepare(
+      `INSERT INTO admin_audit_events (action_type, target_id, summary, recorded_at_sec)
+       SELECT ?1, ?2, ?3, ?4${onlyAfterChange ? ' WHERE changes() > 0' : ''}`
+    ).bind(input.actionType, input.targetId, input.summary, input.nowSec)
+  }
+
+  async #runMutation(statement: D1PreparedStatementLike, audit?: AdminAuditInput): Promise<D1RunResult> {
+    if (!audit) return statement.run()
+    const [result] = await this.#db.batch([statement, this.#auditStatement(audit, true)])
+    return result
+  }
+
+  async recordAdminAuditEvent(input: AdminAuditInput): Promise<void> {
+    await this.#db
+      .prepare(
+        `INSERT INTO admin_audit_events (action_type, target_id, summary, recorded_at_sec)
+         VALUES (?1, ?2, ?3, ?4)`
+      )
+      .bind(input.actionType, input.targetId, input.summary, input.nowSec)
+      .run()
   }
 
   async recordStripeWebhookIdempotent(input: {
@@ -162,8 +208,23 @@ export class CloudflareD1AndR2Store {
     }
   }
 
-  async saveIssuedLease(lease: SignedLicenseLease, nowSec: number): Promise<void> {
-    await this.#db
+  async refreshActivatedDeviceSeat(input: {
+    readonly subscriptionId: string
+    readonly seatId: string
+    readonly deviceFingerprintSha256: string
+    readonly nowSec: number
+  }): ReturnType<CloudflareD1AndR2Store['getSubscription']> {
+    const matched = await this.#db.prepare(
+      `UPDATE activated_device_seats SET last_lease_refresh_sec = ?1
+       WHERE seat_id = ?2 AND subscription_id = ?3 AND device_fingerprint_sha256 = ?4
+       RETURNING subscription_id`
+    ).bind(input.nowSec, input.seatId, input.subscriptionId, input.deviceFingerprintSha256)
+      .first<{ subscription_id: string }>()
+    return matched ? this.getSubscription(matched.subscription_id) : null
+  }
+
+  async saveIssuedLease(lease: SignedLicenseLease, nowSec: number, audit?: AdminAuditInput): Promise<void> {
+    const statement = this.#db
       .prepare(
         `INSERT INTO issued_license_leases (subscription_id, status, valid_until_sec, offline_grace_until_sec, signature_base64, issued_at_sec)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -182,7 +243,8 @@ export class CloudflareD1AndR2Store {
         lease.signatureBase64,
         nowSec
       )
-      .run()
+
+    await this.#runMutation(statement, audit)
   }
 
   async createSeatActivationCode(input: {
@@ -192,8 +254,8 @@ export class CloudflareD1AndR2Store {
     readonly maxSeats: number
     readonly expiresAtSec: number
     readonly createdAtSec: number
-  }): Promise<void> {
-    await this.#db
+  }, audit?: AdminAuditInput): Promise<void> {
+    const statement = this.#db
       .prepare(
         `INSERT INTO seat_activation_codes
            (code_hash_sha256, code_prefix, subscription_id, max_seats, redeemed_seats, expires_at_sec, revoked, created_at_sec)
@@ -207,7 +269,47 @@ export class CloudflareD1AndR2Store {
         input.expiresAtSec,
         input.createdAtSec
       )
-      .run()
+
+    await this.#runMutation(statement, audit)
+  }
+
+  async revokeSeatActivationCode(codePrefix: string, audit?: AdminAuditInput): Promise<'REVOKED' | 'NOT_FOUND' | 'AMBIGUOUS'> {
+    const normalized = codePrefix.trim().toUpperCase()
+    const matches = await this.#db
+      .prepare('SELECT code_hash_sha256 FROM seat_activation_codes WHERE code_prefix = ?1')
+      .bind(normalized)
+      .all<{ code_hash_sha256: string }>()
+    if (matches.results.length === 0) return 'NOT_FOUND'
+    if (matches.results.length !== 1) return 'AMBIGUOUS'
+    // Recheck cardinality in the write; a concurrent matching code must not expand revocation.
+    const statement = this.#db.prepare(
+      `UPDATE seat_activation_codes SET revoked = 1
+       WHERE code_hash_sha256 = ?1 AND
+         (SELECT COUNT(*) FROM seat_activation_codes WHERE code_prefix = ?2) = 1`
+    ).bind(matches.results[0].code_hash_sha256, normalized)
+    const result = await this.#runMutation(statement, audit)
+    return (result.meta?.changes ?? 0) === 1 ? 'REVOKED' : 'AMBIGUOUS'
+  }
+
+  async releaseActivatedDeviceSeat(seatId: string, audit?: AdminAuditInput): Promise<{
+    readonly released: boolean
+    readonly subscriptionId?: string
+    readonly capacityRestored?: boolean
+  }> {
+    // Deletion, exact-code capacity trigger and optional admin audit share one transaction.
+    const statement = this.#db
+      .prepare('DELETE FROM activated_device_seats WHERE seat_id = ?1 RETURNING subscription_id, code_hash_sha256')
+      .bind(seatId)
+    let deleted: { subscription_id: string; code_hash_sha256: string | null } | null
+    if (audit) {
+      const [result] = await this.#db.batch([statement, this.#auditStatement(audit, true)])
+      deleted = (result.results[0] as typeof deleted) ?? null
+    } else {
+      deleted = await statement.first<{ subscription_id: string; code_hash_sha256: string | null }>()
+    }
+    if (!deleted) return { released: false }
+    return { released: true, subscriptionId: deleted.subscription_id,
+      capacityRestored: deleted.code_hash_sha256 !== null }
   }
 
   async redeemSeatActivationCode(input: {
@@ -265,7 +367,6 @@ export class CloudflareD1AndR2Store {
       return { ok: false, statusHttp: 403, error: 'SUBSCRIPTION_NOT_ENTITLED' }
     }
 
-    // Check idempotent re-activation for an already-bound workstation fingerprint
     const existingSeat = await this.#db
       .prepare(
         `SELECT seat_id FROM activated_device_seats
@@ -275,16 +376,16 @@ export class CloudflareD1AndR2Store {
       .first<{ seat_id: string }>()
 
     if (existingSeat) {
-      await this.#db
+      const retainedSeat = await this.#db
         .prepare(
           `UPDATE activated_device_seats
            SET app_version = ?1, last_lease_refresh_sec = ?2
-           WHERE seat_id = ?3`
+           WHERE seat_id = ?3 RETURNING seat_id`
         )
         .bind(input.appVersion, input.nowSec, existingSeat.seat_id)
-        .run()
+        .first<{ seat_id: string }>()
 
-      return {
+      if (retainedSeat) return {
         ok: true,
         seatId: existingSeat.seat_id,
         subscriptionId: sub.subscriptionId,
@@ -295,74 +396,86 @@ export class CloudflareD1AndR2Store {
       }
     }
 
-    if (codeRow.redeemed_seats >= codeRow.max_seats) {
-      return { ok: false, statusHttp: 409, error: 'SEAT_LIMIT_EXCEEDED' }
+    // The insertion trigger checks current capacity atomically; the earlier code row may be stale.
+
+    try {
+      await this.#db
+        .prepare(
+          `INSERT INTO activated_device_seats
+             (seat_id, subscription_id, device_fingerprint_sha256, app_version,
+              activated_at_sec, last_lease_refresh_sec, code_hash_sha256)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
+           ON CONFLICT(subscription_id, device_fingerprint_sha256) DO NOTHING`
+        )
+        .bind(input.seatIdCandidate, sub.subscriptionId, input.deviceFingerprintSha256,
+          input.appVersion, input.nowSec, input.codeHashSha256)
+        .run()
+    } catch (error) {
+      // A same-device concurrent retry may have lost the capacity race after another request
+      // created its seat. Re-read authoritative state before interpreting a trigger failure.
+      const winningSeat = await this.#db.prepare(
+        'SELECT seat_id FROM activated_device_seats WHERE subscription_id = ?1 AND device_fingerprint_sha256 = ?2'
+      ).bind(sub.subscriptionId, input.deviceFingerprintSha256).first<{ seat_id: string }>()
+      if (!winningSeat) {
+        const message = error instanceof Error ? error.message : ''
+        if (message.includes('SEAT_LIMIT_EXCEEDED')) {
+          return { ok: false, statusHttp: 409, error: 'SEAT_LIMIT_EXCEEDED' }
+        }
+        if (message.includes('ACTIVATION_CODE_NOT_AVAILABLE')) {
+          return { ok: false, statusHttp: 403, error: 'ACTIVATION_CODE_NOT_AVAILABLE' }
+        }
+        throw error
+      }
     }
 
-    const nextSeatsUsed = codeRow.redeemed_seats + 1
-    await this.#db
-      .prepare(
-        'UPDATE seat_activation_codes SET redeemed_seats = ?1 WHERE code_hash_sha256 = ?2'
-      )
-      .bind(nextSeatsUsed, input.codeHashSha256)
-      .run()
-
-    await this.#db
-      .prepare(
-        `INSERT INTO activated_device_seats
-           (seat_id, subscription_id, device_fingerprint_sha256, app_version, activated_at_sec, last_lease_refresh_sec)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?5)`
-      )
-      .bind(
-        input.seatIdCandidate,
-        sub.subscriptionId,
-        input.deviceFingerprintSha256,
-        input.appVersion,
-        input.nowSec
-      )
-      .run()
-
+    const committed = await this.#db.prepare(
+      `SELECT s.seat_id, c.redeemed_seats FROM activated_device_seats s
+       JOIN seat_activation_codes c ON c.code_hash_sha256 = ?1
+       WHERE s.subscription_id = ?2 AND s.device_fingerprint_sha256 = ?3`
+    ).bind(input.codeHashSha256, sub.subscriptionId, input.deviceFingerprintSha256)
+      .first<{ seat_id: string; redeemed_seats: number }>()
+    if (!committed) throw new Error('SEAT_ACTIVATION_NOT_PERSISTED')
     return {
       ok: true,
-      seatId: input.seatIdCandidate,
+      seatId: committed.seat_id,
       subscriptionId: sub.subscriptionId,
       subscriptionStatus: sub.status,
       currentPeriodEndSec: sub.currentPeriodEndSec,
-      seatsUsed: nextSeatsUsed,
+      seatsUsed: committed.redeemed_seats,
       maxSeats: codeRow.max_seats
     }
   }
 
-  async saveSignedRulePack(manifest: SignedRulePackManifest, packBytes: Uint8Array): Promise<void> {
-    await this.#db
-      .prepare(
-        `INSERT INTO signed_rule_packs (version, channel, sha256, signature_base64, signed_at_sec)
-         VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT(version) DO UPDATE SET
-           channel = excluded.channel,
-           sha256 = excluded.sha256,
-           signature_base64 = excluded.signature_base64,
-           signed_at_sec = excluded.signed_at_sec`
-      )
-      .bind(
-        manifest.version,
-        manifest.channel,
-        manifest.sha256,
-        manifest.signatureBase64,
-        manifest.signedAtSec
-      )
-      .run()
-
-    if (this.#bucket) {
-      await this.#bucket.put(rulePackR2ObjectKey(manifest.version), packBytes, {
-        httpMetadata: { contentType: 'application/json; charset=utf-8' },
-        customMetadata: {
-          version: manifest.version,
-          channel: manifest.channel,
-          sha256: manifest.sha256,
-          signatureBase64: manifest.signatureBase64
-        }
-      })
+  async saveSignedRulePack(manifest: SignedRulePackManifest, packBytes: Uint8Array, audit?: AdminAuditInput): Promise<void> {
+    if (!this.#bucket) throw new Error('RULE_PACK_STORAGE_NOT_CONFIGURED')
+    const objectKey = rulePackR2ObjectKey(manifest.version, manifest.sha256, crypto.randomUUID())
+    await this.#bucket.put(objectKey, packBytes, {
+      httpMetadata: { contentType: 'application/json; charset=utf-8' },
+      customMetadata: {
+        version: manifest.version, channel: manifest.channel, sha256: manifest.sha256,
+        signatureBase64: manifest.signatureBase64
+      }
+    })
+    try {
+      const statement = this.#db.prepare(
+        `INSERT INTO signed_rule_packs
+           (version, channel, sha256, signature_base64, signed_at_sec, r2_object_key)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(version) DO NOTHING`
+      ).bind(manifest.version, manifest.channel, manifest.sha256, manifest.signatureBase64,
+        manifest.signedAtSec, objectKey)
+      const inserted = await this.#runMutation(statement, audit)
+      if ((inserted.meta?.changes ?? 0) !== 1) throw new RulePackVersionExistsError()
+    } catch (error) {
+      // Each attempt owns a unique key, even for identical bytes. Clean only this attempt's object,
+      // and only after proving the committed manifest does not use it.
+      // If state cannot be read or cleanup fails, retain the unreferenced object for explicit reconciliation.
+      try {
+        const winner = await this.#db.prepare(
+          'SELECT r2_object_key FROM signed_rule_packs WHERE version = ?1'
+        ).bind(manifest.version).first<{ r2_object_key: string | null }>()
+        if (!winner || winner.r2_object_key !== objectKey) await this.#bucket.delete(objectKey)
+      } catch { /* Preserve publication failure without exposing provider details. */ }
+      throw error
     }
   }
 
@@ -372,7 +485,7 @@ export class CloudflareD1AndR2Store {
   } | null> {
     const row = await this.#db
       .prepare(
-        'SELECT version, channel, sha256, signature_base64, signed_at_sec FROM signed_rule_packs WHERE version = ?1'
+        'SELECT version, channel, sha256, signature_base64, signed_at_sec, r2_object_key FROM signed_rule_packs WHERE version = ?1'
       )
       .bind(version)
       .first<{
@@ -381,6 +494,7 @@ export class CloudflareD1AndR2Store {
         sha256: string
         signature_base64: string
         signed_at_sec: number
+        r2_object_key: string | null
       }>()
     if (!row) return null
     const manifest: SignedRulePackManifest = {
@@ -393,7 +507,7 @@ export class CloudflareD1AndR2Store {
     if (!this.#bucket) {
       return { manifest, bytes: null }
     }
-    const obj = await this.#bucket.get(rulePackR2ObjectKey(version))
+    const obj = await this.#bucket.get(row.r2_object_key ?? rulePackR2ObjectKey(version))
     if (!obj) {
       return { manifest, bytes: null }
     }
@@ -405,7 +519,8 @@ export class CloudflareD1AndR2Store {
       .prepare(
         `SELECT version, channel, sha256, signature_base64, signed_at_sec
          FROM signed_rule_packs
-         ORDER BY CASE WHEN channel = 'stable' THEN 0 ELSE 1 END ASC, signed_at_sec DESC
+         WHERE channel = 'stable'
+         ORDER BY signed_at_sec DESC, rowid DESC
          LIMIT 1`
       )
       .first<{
@@ -455,8 +570,8 @@ export class CloudflareD1AndR2Store {
       .run()
   }
 
-  async upsertLedgerEntry(entry: ControlPlaneLedgerEntry, nowSec: number): Promise<void> {
-    await this.#db
+  async upsertLedgerEntry(entry: ControlPlaneLedgerEntry, nowSec: number, audit?: AdminAuditInput): Promise<void> {
+    const ledgerStatement = this.#db
       .prepare(
         `INSERT INTO license_ledger_entries_v2
            (source_id, source, rights_holder, version, can_download, can_process, can_upload_third_party, can_train, can_redistribute, signing_requirements_and_evidence, updated_at_sec)
@@ -486,9 +601,8 @@ export class CloudflareD1AndR2Store {
         entry.signingRequirementsAndEvidence,
         nowSec
       )
-      .run()
 
-    await this.#db
+    const corpusStatement = this.#db
       .prepare(
         `INSERT INTO public_corpus_ledger (source_id, can_train, evidence_note)
          VALUES (?1, ?2, ?3)
@@ -497,7 +611,10 @@ export class CloudflareD1AndR2Store {
            evidence_note = excluded.evidence_note`
       )
       .bind(entry.sourceId, entry.canTrain, entry.signingRequirementsAndEvidence)
-      .run()
+
+    await this.#db.batch([
+      ledgerStatement, corpusStatement, ...(audit ? [this.#auditStatement(audit)] : [])
+    ])
   }
 
   async enqueueFinetuneCorpus(
@@ -721,6 +838,58 @@ export class CloudflareD1AndR2Store {
       createdAtSec: Number(a.created_at_sec)
     }))
 
+    const seatDeviceRows = await this.#db
+      .prepare(
+        `SELECT seat_id, subscription_id, device_fingerprint_sha256, app_version, activated_at_sec, last_lease_refresh_sec
+         FROM activated_device_seats
+         ORDER BY last_lease_refresh_sec DESC`
+      )
+      .all<{
+        seat_id: string
+        subscription_id: string
+        device_fingerprint_sha256: string
+        app_version: string
+        activated_at_sec: number
+        last_lease_refresh_sec: number
+      }>()
+
+    const activatedSeats: ActivatedDeviceSeatRow[] = seatDeviceRows.results.map((s) => ({
+      seatId: s.seat_id,
+      subscriptionId: s.subscription_id,
+      deviceFingerprintPrefix: s.device_fingerprint_sha256.slice(0, 12),
+      appVersion: s.app_version,
+      activatedAtSec: Number(s.activated_at_sec),
+      lastLeaseRefreshSec: Number(s.last_lease_refresh_sec)
+    }))
+
+    let adminAuditEvents: AdminAuditEventRow[] = []
+    try {
+      const auditRows = await this.#db
+        .prepare(
+          `SELECT audit_id, action_type, target_id, summary, recorded_at_sec
+           FROM admin_audit_events
+           ORDER BY recorded_at_sec DESC, audit_id DESC
+           LIMIT 50`
+        )
+        .all<{
+          audit_id: number
+          action_type: string
+          target_id: string
+          summary: string
+          recorded_at_sec: number
+        }>()
+      adminAuditEvents = auditRows.results.map((ev) => ({
+        auditId: Number(ev.audit_id),
+        actionType: ev.action_type,
+        targetId: ev.target_id,
+        summary: ev.summary,
+        recordedAtSec: Number(ev.recorded_at_sec)
+      }))
+    } catch {
+      // Backwards-safe if older migration snapshot is queried before 0004 runs
+      adminAuditEvents = []
+    }
+
     return {
       generatedAtSec: options.nowSec,
       isolationBoundary: {
@@ -750,7 +919,9 @@ export class CloudflareD1AndR2Store {
       },
       subscriptions,
       seatActivations,
+      activatedSeats,
       signedRulePacks,
+      adminAuditEvents,
       telemetry: {
         acceptedTotal,
         rejectedTotal,

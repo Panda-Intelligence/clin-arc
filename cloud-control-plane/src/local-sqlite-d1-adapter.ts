@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type {
   D1AllResult,
+  D1BatchResult,
   D1DatabaseLike,
   D1PreparedStatementLike,
   D1RunResult,
@@ -31,6 +32,16 @@ class SqlitePreparedStatementAdapter implements D1PreparedStatementLike {
 
   bind(...values: unknown[]): D1PreparedStatementLike {
     return new SqlitePreparedStatementAdapter(this.#db, this.#sql, values)
+  }
+
+  belongsTo(db: DatabaseSync): boolean {
+    return this.#db === db
+  }
+
+  executeBatchStatement(): D1BatchResult {
+    const rows = this.#db.prepare(this.#sql).all(...(this.#params as never[])) as Record<string, unknown>[]
+    const changes = this.#db.prepare('SELECT changes() AS count').get() as { count: number }
+    return { success: true, results: rows, meta: { changes: Number(changes.count) } }
   }
 
   async first<T = Record<string, unknown>>(colName?: string): Promise<T | null> {
@@ -70,16 +81,46 @@ export class LocalSqliteD1Adapter implements D1DatabaseLike {
     const files = [
       '0001_init_control_plane.sql',
       '0002_admin_dashboard_ledger.sql',
-      '0003_seat_activations_and_leases.sql'
+      '0003_seat_activations_and_leases.sql',
+      '0004_admin_audit_events.sql',
+      '0005_seat_accounting_and_rule_objects.sql'
     ]
+    this.#db.exec('CREATE TABLE IF NOT EXISTS clinarc_local_migrations (name TEXT PRIMARY KEY)')
     for (const file of files) {
+      const applied = this.#db.prepare('SELECT name FROM clinarc_local_migrations WHERE name = ?').get(file)
+      if (applied) continue
       const sql = readFileSync(join(migrationsDir, file), 'utf8')
-      this.#db.exec(sql)
+      this.#db.exec('BEGIN IMMEDIATE')
+      try {
+        this.#db.exec(sql)
+        this.#db.prepare('INSERT INTO clinarc_local_migrations (name) VALUES (?)').run(file)
+        this.#db.exec('COMMIT')
+      } catch (error) {
+        this.#db.exec('ROLLBACK')
+        throw error
+      }
     }
   }
 
   prepare(query: string): D1PreparedStatementLike {
     return new SqlitePreparedStatementAdapter(this.#db, query)
+  }
+
+  async batch(statements: D1PreparedStatementLike[]): Promise<D1BatchResult[]> {
+    this.#db.exec('BEGIN IMMEDIATE')
+    try {
+      const results = statements.map((statement) => {
+        if (!(statement instanceof SqlitePreparedStatementAdapter) || !statement.belongsTo(this.#db)) {
+          throw new Error('Statement belongs to another D1 adapter')
+        }
+        return statement.executeBatchStatement()
+      })
+      this.#db.exec('COMMIT')
+      return results
+    } catch (error) {
+      this.#db.exec('ROLLBACK')
+      throw error
+    }
   }
 
   close(): void {
@@ -134,6 +175,10 @@ export class LocalMemoryR2BucketAdapter implements R2BucketLike {
         return new TextDecoder().decode(copy)
       }
     }
+  }
+
+  async delete(key: string): Promise<void> {
+    this.#objects.delete(key)
   }
 
   async head(key: string): Promise<{ readonly key: string; readonly size: number } | null> {
