@@ -3,7 +3,7 @@
   "name": "w2-document-parser-fact-ir",
   "title": "W2: Deterministic Protocol/SoA/ICF Parser and Anchored Fact IR",
   "description": "Extract anchored chapters, cross-page SoA tables, units, footnotes, and version metadata from read-only inputs with explicit parse-failure states and encrypted local persistence",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,

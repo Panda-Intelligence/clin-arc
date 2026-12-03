@@ -3,7 +3,7 @@
   "name": "w1-clinarc-shell-network-baseline",
   "title": "W1: ClinArc Shell Convergence, Full-Stack Network Audit, and Device Baseline",
   "description": "Converge desktop UI to ClinArc QA scope, verify OS/Node/Python/Chromium network isolation via packet capture, and record target-device performance baselines",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,

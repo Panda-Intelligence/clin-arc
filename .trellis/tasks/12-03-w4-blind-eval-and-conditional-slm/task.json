@@ -3,7 +3,7 @@
   "name": "w4-blind-eval-and-conditional-slm",
   "title": "W4: SME Blind Evaluation Harness and Conditional Qwen3-8B LoRA / Inference Spike",
   "description": "Run 30-50 finding SME blind precision/recall & time-saved evaluation, plus conditional Colab LoRA feasibility and self-hosted Qwen3-8B inference verification if gated in",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,

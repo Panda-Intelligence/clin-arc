@@ -3,7 +3,7 @@
   "name": "w3-edc-adapter-plugin-slot",
   "title": "W3: Pluggable EDC Draft Spec Exporter and Sandbox-Gated Adapter Slot",
   "description": "Implement generic CSV/Excel draft spec export and isolated EDC adapter plugin interface (Rave ALS / Veeva ODM) gated strictly on 3-tier authorized sandbox verification",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,

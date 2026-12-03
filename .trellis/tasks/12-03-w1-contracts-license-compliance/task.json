@@ -3,7 +3,7 @@
   "name": "w1-contracts-license-compliance",
   "title": "W1: Contracts, License Ledger, and Compliance Readiness Board",
   "description": "Define input/output contracts, build the 6-source license ledger with separated dev/eval samples, and establish the 5-track compliance board",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,

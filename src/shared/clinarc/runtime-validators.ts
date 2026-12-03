@@ -29,8 +29,8 @@ export interface ValidationOutcome<T> {
 
 const FORBIDDEN_PRODUCT_SUFFIX_RE = /\bClinArc\s+(?:AI|Assistant|Copilot|GPT)\b/i
 const FORBIDDEN_REGULATORY_CLAIM_PATTERNS: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
-  { pattern: /\b21\s*CFR\s*Part\s*11\s*(?:certified|compliant|validated)\b/i, reason: 'Forbidden Part 11 certification claim' },
-  { pattern: /Part\s*11\s*认证|符合\s*Part\s*11/u, reason: 'Forbidden Chinese Part 11 claim' },
+  { pattern: /(?<!\bnot\s+)\b21\s*CFR\s*Part\s*11\s*(?:certified|compliant|validated)\b/i, reason: 'Forbidden Part 11 certification claim' },
+  { pattern: /(?<!不声明\s*(?:21\s*CFR\s*)?)(?<!非\s*)Part\s*11\s*认证|符合\s*Part\s*11/u, reason: 'Forbidden Chinese Part 11 claim' },
   { pattern: /\bimmutable\s+WORM\b|不可篡改\s*WORM/iu, reason: 'Forbidden WORM storage claim without hardware backing' },
   { pattern: /自动生成\s*CSR|\bauto[- ]?generate\s+CSR\b|\bClinical\s+Study\s+Report\s+generator\b/iu, reason: 'Forbidden CSR generation claim in Check-Track MVP' },
   { pattern: /隐私预审/u, reason: 'Deprecated wording "隐私预审"; must use "本地方案一致性预审"' },
