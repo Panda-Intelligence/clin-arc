@@ -1,0 +1,15 @@
+name = "clinarc-control-plane"
+main = "src/control-plane-core.ts"
+compatibility_date = "2026-12-01"
+
+# Physically isolated from customer local documents; pinned to UK/EEA jurisdiction.
+[[d1_databases]]
+binding = "CONTROL_PLANE_DB"
+database_name = "clinarc-control-uk"
+database_id = "00000000-0000-0000-0000-000000000001"
+jurisdiction = "eu"
+
+[[r2_buckets]]
+binding = "RULE_PACK_BUCKET"
+bucket_name = "clinarc-signed-rule-packs"
+jurisdiction = "eu"
