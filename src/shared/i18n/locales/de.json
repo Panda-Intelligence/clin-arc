@@ -9267,6 +9267,26 @@
     "Update in organization": "In der Organisation aktualisieren",
     "Uploading Skill…": "Fähigkeit wird hochgeladen…",
     "View local Skill": "Lokale Fähigkeit ansehen",
-    "You shared this Skill from your local personal copy.": "Sie haben diese Fähigkeit aus Ihrer persönlichen lokalen Kopie geteilt."
+    "You shared this Skill from your local personal copy.": "Sie haben diese Fähigkeit aus Ihrer persönlichen lokalen Kopie geteilt.",
+    "Protocol pre-check": "Protokoll-Vorprüfung",
+    "Local consistency pre-check": "Lokale Konsistenz-Vorprüfung",
+    "Export QA report": "QA-Bericht exportieren",
+    "Export EDC draft": "EDC-Entwurf exportieren",
+    "Parse blind-spot warning": "Warnung zu Analyse-Lücken",
+    "Source files": "Quelldateien",
+    "Protocol file path": "Dateipfad des Protokolls",
+    "SoA file path": "Dateipfad des SoA",
+    "ICF file path": "Dateipfad der Einwilligungserklärung",
+    "Run pre-check": "Vorprüfung starten",
+    "Source quotes and anchors": "Originalzitate und Anker",
+    "No findings match the current filter.": "Keine Befunde entsprechen dem aktuellen Filter.",
+    "All states": "Alle Status",
+    "Confirmed conflict": "Bestätigter Konflikt",
+    "Needs verification": "Manuelle Prüfung erforderlich",
+    "Insufficient evidence": "Unzureichende Belege",
+    "Rationale note": "Begründungsnotiz",
+    "Confirm issue": "Problem bestätigen",
+    "Dismiss false positive": "Fehlalarm verwerfen",
+    "Defer with note": "Mit Notiz zurückstellen"
   }
 }

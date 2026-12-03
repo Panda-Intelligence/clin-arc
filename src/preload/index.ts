@@ -56,13 +56,25 @@ const api = createElectronRendererApi(electronRendererContracts, {
     announceWindowFindReady({ send: (channel) => ipcRenderer.send(channel) })
 })
 
+import { CLINARC_IPC_CHANNELS, type ClinArcBridgeApi } from '../shared/clinarc/ipc-contract'
+
+const clinarcBridge: ClinArcBridgeApi = {
+  runPreCheck: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.runPreCheck, req),
+  recordDisposition: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.recordDisposition, req),
+  exportQaReport: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.exportQaReport, req),
+  exportEdcDraft: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.exportEdcDraft, req)
+}
+
 if (process.contextIsolated) {
   try {
     contextBridge.exposeInMainWorld('api', api)
+    contextBridge.exposeInMainWorld('clinarc', clinarcBridge)
   } catch (error) {
     console.error(error)
   }
 } else {
   // @ts-ignore (declared in renderer-api.d.ts)
   window.api = api
+  // @ts-ignore (declared in renderer-api.d.ts)
+  window.clinarc = clinarcBridge
 }

@@ -25,7 +25,7 @@ import {
   type SessionPdfContextSource
 } from '../../../shared/session-persistence'
 
-export type NavigationView = 'home' | 'library' | 'marketplace' | 'workspace'
+export type NavigationView = 'home' | 'library' | 'marketplace' | 'workspace' | 'clinarc-review'
 export type NavigationOrigin = 'user' | 'notification' | 'automatic'
 export type ResourceCenterResource = 'marketplace' | 'skills' | 'specialists' | 'connectors'
 export type ResourceCenterIntent = {
@@ -123,6 +123,7 @@ type NavigationStore = {
   artifactMentionAvailability: ArtifactMentionAvailability | undefined
   recordUserNavigation: () => void
   goHome: (origin: NavigationOrigin) => void
+  openClinArcReview: (origin: NavigationOrigin) => void
   returnFromLibrary: (origin: NavigationOrigin) => void
   returnToProject: (origin: NavigationOrigin) => void
   openMarketplace: (origin: NavigationOrigin, list?: MarketplaceListSnapshot) => void
@@ -420,6 +421,11 @@ export const useNavigationStore = create<NavigationStore>((set, get) => ({
       state.activeProjectId === projectId && state.marketplaceListContext?.projectId === projectId
         ? { marketplaceListContext: { projectId, list } }
         : state
+    ),
+
+  openClinArcReview: (origin) =>
+    requestPreviewLeaveForNavigation({ view: 'clinarc-review' }, () =>
+      set((state) => navigationState(state, origin, { view: 'clinarc-review' }))
     ),
 
   openLibrary: (origin, options) =>

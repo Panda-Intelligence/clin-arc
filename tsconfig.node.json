@@ -13,6 +13,7 @@
   "compilerOptions": {
     "composite": true,
     "noImplicitAny": true,
+    "rewriteRelativeImportExtensions": true,
     "types": [
       "electron-vite/node"
     ]

@@ -44,6 +44,11 @@ const WorkspacePage = lazy(() =>
     default: WorkspacePage
   }))
 )
+const ClinArcReviewWorkbench = lazy(() =>
+  import('@/pages/clinarc/ClinArcReviewWorkbench').then(({ ClinArcReviewWorkbench }) => ({
+    default: ClinArcReviewWorkbench
+  }))
+)
 
 const OnboardingWizard = lazy(() =>
   import('@/pages/onboarding/OnboardingWizard').then(({ OnboardingWizard }) => ({
@@ -411,6 +416,8 @@ const ApplicationPresentationContent = ({
                     catalogRecovery={sessions.catalogRecovery}
                     onOpenGlobalSearch={events.globalSearch.open}
                   />
+                ) : events.navigation.view === 'clinarc-review' ? (
+                  <ClinArcReviewWorkbench />
                 ) : (
                   <WorkspacePage
                     isSessionPersistenceHydrated={sessions.isHydrated}

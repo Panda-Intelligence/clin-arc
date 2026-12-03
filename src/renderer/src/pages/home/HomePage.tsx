@@ -13,6 +13,7 @@ import {
   Archive,
   Check,
   CircleAlert,
+  ClipboardCheck,
   Clock,
   GalleryVerticalEnd,
   LoaderCircle,
@@ -211,6 +212,7 @@ const HomePage = ({
   const enqueueProjectArchive = useArchiveUndoStore((state) => state.enqueueProject)
   const openProject = useNavigationStore((state) => state.openProject)
   const openSession = useNavigationStore((state) => state.openSession)
+  const openClinArcReview = useNavigationStore((state) => state.openClinArcReview)
   const pendingProjectCreation = useNavigationStore((state) => state.pendingProjectCreation)
   const pendingWslSetupAfterProjectCreation = useNavigationStore(
     (state) => state.pendingWslSetupAfterProjectCreation
@@ -716,6 +718,26 @@ const HomePage = ({
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent side="bottom">{t('Search (Cmd/Ctrl+K)')}</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger
+                      asChild
+                      onFocus={(event) => {
+                        if (!event.currentTarget.matches(':focus-visible')) event.preventDefault()
+                      }}
+                    >
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 gap-1.5 rounded-md px-2.5 text-xs"
+                        onClick={() => openClinArcReview('user')}
+                        aria-label={t('Protocol pre-check')}
+                      >
+                        <ClipboardCheck className="size-3.5" strokeWidth={2} aria-hidden="true" />
+                        <span className="hidden sm:inline">{t('Protocol pre-check')}</span>
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom">{t('Protocol pre-check')}</TooltipContent>
                   </Tooltip>
                   <NotificationBell withTooltipProvider={false} />
                   <Tooltip>
