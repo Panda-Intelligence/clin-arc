@@ -1,0 +1,17 @@
+{
+  "id": "12-03-w9-packaging-offline-audit-ci-and-uk-legal",
+  "title": "W9: Dedicated ClinArc Electron-Builder Manifest, Runtime Zero-Egress Socket Audit, GitHub Actions CI & UK Legal Drafts",
+  "status": "completed",
+  "parent": "12-03-clinarc-master-plan-v004",
+  "branch": "clinarc/w9-packaging-offline-audit-ci-and-uk-legal",
+  "baseBranch": "clinarc-main",
+  "deliverables": [
+    "electron-builder.clinarc.yml",
+    "scripts/clinarc-offline-and-package-audit.mjs",
+    "src/main/clinarc/__tests__/packaging-and-offline-audit.node.test.ts",
+    ".github/workflows/clinarc-ci.yml",
+    "docs/clinarc/legal/uk-terms-of-service-draft.md",
+    "docs/clinarc/legal/uk-privacy-and-data-minimization-notice-draft.md",
+    "docs/clinarc/legal/uk-dpa-and-security-annex-draft.md"
+  ]
+}

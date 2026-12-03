@@ -138,6 +138,17 @@ const prs = [
       '- Add DesktopLicenseAndRuleUpdater (desktop-license-and-rule-updater.ts) enforcing anonymous zero-PII device seed fingerprinting, ClinArcNetworkEgressGuard HTTPS allowlist, durable license-state.json Ed25519 72h offline grace verification, post-72h read-only degradation, and Ed25519 + SHA-256 verified rule-pack hot-swap.',
       '- Wire getLicenseStatus, activateSeat, refreshLicenseLease, and syncRulePackUpdate across IPC contract, main coordinator, preload bridge, ClinArcReviewWorkbench UI drawer, and all 8 i18n locale catalogs.'
     ].join('\n')
+  },
+  {
+    branch: 'clinarc/w9-packaging-offline-audit-ci-and-uk-legal',
+    title: 'feat(release-ci-legal): dedicated ClinArc electron-builder config, socket zero-egress audit, GitHub Actions CI, and UK legal drafts',
+    body: [
+      '## Summary',
+      '- Add dedicated minimal electron-builder.clinarc.yml (macOS DMG/ZIP, Windows per-user NSIS, Linux AppImage/deb) stripping non-MVP payloads and legacy branding.',
+      '- Add scripts/clinarc-offline-and-package-audit.mjs + packaging-and-offline-audit.node.test.ts hooking Node fetch/http/https/net/tls/dns to prove zero network egress during full Protocol/SoA/ICF pre-review and encrypted QA export.',
+      '- Add .github/workflows/clinarc-ci.yml running all local & cloud D1/R2/Kumo compliance suites on every push and PR to clinarc-main.',
+      '- Draft England & Wales B2B Subscription Terms of Service (calibrated to UCTA 1977 & non-SaMD/non-Part 11 boundaries), UK GDPR / ICO field-by-field Privacy Notice, and Article 28 Technical Security Annex.'
+    ].join('\n')
   }
 ]
 

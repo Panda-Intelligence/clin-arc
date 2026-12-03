@@ -1,0 +1,103 @@
+# Dedicated minimal electron-builder configuration for ClinArc Check-Track MVP (mvp-10).
+# Packages ONLY the local-first Electron main/preload/renderer bundle and signed core consistency rules.
+# Zero legacy academic/notebook/cloud-agent payloads, zero AGPL libraries, zero auto-upload feeds.
+
+appId: com.clinarc.desktop
+productName: ClinArc
+copyright: Copyright © 2026 ClinArc
+asar: true
+npmRebuild: false
+publish: null
+
+directories:
+  buildResources: build
+  output: dist-clinarc
+
+protocols:
+  - name: ClinArc Protocol Workspace
+    schemes:
+      - clinarc
+
+files:
+  - out/main/**/*
+  - out/preload/**/*
+  - out/renderer/**/*
+  - package.json
+  - '!**/*.map'
+  - '!{src,test,e2e,docs,scripts,packages,cloud-control-plane,cli,prisma,patches,tmp,dist,dist-clinarc}{,/**/*}'
+  - '!**/{.git,.github,.trellis,.claude,.codex,.vscode,.superpowers}{,/**/*}'
+  - '!node_modules/**'
+
+extraResources:
+  - from: resources/clinarc-rules/core-consistency-v1.json
+    to: clinarc-rules/core-consistency-v1.json
+  - from: LICENSE
+    to: LICENSE.txt
+
+mac:
+  category: public.app-category.medical
+  icon: build/icon.icon
+  darkModeSupport: true
+  minimumSystemVersion: '12.0.0'
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  notarize: false
+  target:
+    - dmg
+    - zip
+  artifactName: ClinArc-${version}-mac-${arch}.${ext}
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    CFBundleName: ClinArc
+    CFBundleDisplayName: ClinArc
+    NSDesktopFolderUsageDescription: ClinArc requires read-only access to clinical documents you select on Desktop and writes QA reports only to your chosen output folder.
+    NSDocumentsFolderUsageDescription: ClinArc requires read-only access to clinical documents you select in Documents and writes QA reports only to your chosen output folder.
+    NSDownloadsFolderUsageDescription: ClinArc requires read-only access to clinical documents you select in Downloads and writes QA reports only to your chosen output folder.
+
+dmg:
+  format: UDBZ
+  title: ClinArc
+  icon: build/icon.icns
+  sign: false
+  artifactName: ClinArc-${version}-mac-${arch}.${ext}
+  contents:
+    - x: 130
+      y: 286
+      name: ClinArc.app
+    - x: 530
+      y: 286
+      type: link
+      path: /Applications
+    - x: 530
+      y: 75
+      type: file
+      path: LICENSE
+      name: LICENSE.txt
+
+win:
+  executableName: ClinArc
+  icon: build/icon.ico
+  target:
+    - nsis
+  artifactName: ClinArc-${version}-win-${arch}-setup.${ext}
+
+nsis:
+  artifactName: ClinArc-${version}-win-${arch}-setup.${ext}
+  shortcutName: ClinArc
+  uninstallDisplayName: ClinArc
+  createDesktopShortcut: always
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  license: LICENSE
+
+linux:
+  executableName: clinarc
+  maintainer: ClinArc UK
+  category: Office
+  syncDesktopName: true
+  target:
+    - AppImage
+    - deb
+  artifactName: ClinArc-${version}-linux-${arch}.${ext}
