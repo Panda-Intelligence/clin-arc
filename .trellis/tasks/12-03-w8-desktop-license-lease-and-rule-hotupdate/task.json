@@ -1,0 +1,16 @@
+{
+  "id": "12-03-w8-desktop-license-lease-and-rule-hotupdate",
+  "title": "W8: Desktop Seat Activation, Persistent 72h Ed25519 Offline Lease Cache & Signed Rule-Pack Hot-Update UI",
+  "status": "completed",
+  "parent": "12-03-clinarc-master-plan-v004",
+  "branch": "clinarc/w8-desktop-license-lease-and-rule-hotupdate",
+  "baseBranch": "clinarc-main",
+  "deliverables": [
+    "src/main/clinarc/license/desktop-license-and-rule-updater.ts",
+    "src/shared/clinarc/ipc-contract.ts",
+    "src/main/clinarc/ipc-handlers.ts",
+    "src/preload/index.ts",
+    "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.tsx",
+    "src/main/clinarc/license/__tests__/desktop-license-and-rule-updater.node.test.ts"
+  ]
+}

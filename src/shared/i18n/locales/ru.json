@@ -9640,6 +9640,21 @@
     "Document anchor preview": "Предпросмотр документа и якорей",
     "Jump to anchor": "Перейти к якорю",
     "Event chain": "Цепочка событий",
-    "Resolve verification": "Подтвердить проверку"
+    "Resolve verification": "Подтвердить проверку",
+    "Seat & rules": "Лицензия и правила",
+    "Seat license & signed rule pack": "Лицензия рабочего места и подписанный пакет правил",
+    "Control-plane HTTPS endpoint": "HTTPS-адрес плоскости управления",
+    "Seat activation code": "Код активации",
+    "Activate seat": "Активировать место",
+    "Refresh 72h lease": "Обновить аренду 72ч",
+    "Target version (optional)": "Версия (опц.)",
+    "Update rule pack": "Обновить правила",
+    "Seat activated": "Рабочее место активировано",
+    "Offline 72h grace active": "Активен 72-часовой офлайн-период",
+    "Lease verified": "Аренда проверена",
+    "Rule pack hot-updated": "Подписанный пакет правил обновлен без перезапуска",
+    "Rule pack already up to date": "Пакет правил уже актуален",
+    "Read-only mode (72h offline lease expired)": "Режим только для чтения (72-часовая офлайн-аренда истекла)",
+    "Saved sessions and bundle verification remain accessible; refresh or activate your seat to run new pre-checks.": "Сохраненные сессии и проверка пакетов остаются доступными; обновите аренду для запуска новых проверок."
   }
 }

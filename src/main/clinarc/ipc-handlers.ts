@@ -4,18 +4,22 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import {
   CLINARC_IPC_CHANNELS,
+  type ClinArcActivateSeatRequest,
   type ClinArcDocumentPreviewModel,
   type ClinArcEvidenceVerificationOutcome,
   type ClinArcExportOutcome,
   type ClinArcFindingAnchor,
+  type ClinArcLicenseAndRuleStatus,
   type ClinArcPreCheckSnapshot,
   type ClinArcRecordDispositionRequest,
+  type ClinArcRulePackSyncOutcome,
   type ClinArcRunPreCheckRequest,
   type ClinArcSavedSessionSummary,
   type ClinArcSourceInputItem,
   type ClinArcWorkbenchFinding
 } from '../../shared/clinarc/ipc-contract.ts'
 import { ImmutableInputAuthority } from './immutable-input-authority.ts'
+import { DesktopLicenseAndRuleUpdater } from './license/desktop-license-and-rule-updater.ts'
 import {
   BUILTIN_CLINICAL_CONCEPTS,
   isInvasiveClinicalProcedure
@@ -83,9 +87,9 @@ interface ActiveClinArcSession {
 
 export class ClinArcMainCoordinator {
   readonly #sessions = new Map<string, ActiveClinArcSession>()
-  readonly #rulePackPath: string
   readonly #sessionIndexDir: string
   readonly #ocrProvider?: OfflineOcrPageProvider
+  readonly #licenseManager: DesktopLicenseAndRuleUpdater
 
   constructor(
     options?:
@@ -93,28 +97,80 @@ export class ClinArcMainCoordinator {
       | {
           rulePackPath?: string
           sessionIndexDir?: string
+          licenseStorageDir?: string
           ocrProvider?: OfflineOcrPageProvider
+          licenseManager?: DesktopLicenseAndRuleUpdater
+          fetchFn?: typeof fetch
+          pinnedPublicKeyPem?: string
+          enforceActivationGate?: boolean
+          clockNowSec?: () => number
         }
   ) {
     if (typeof options === 'string') {
-      this.#rulePackPath = options
       this.#sessionIndexDir = join(tmpdir(), 'clinarc-session-registry')
+      this.#licenseManager = new DesktopLicenseAndRuleUpdater({
+        storageDir: join(this.#sessionIndexDir, 'license'),
+        bundledRulePackPath: options
+      })
     } else {
-      this.#rulePackPath =
-        options?.rulePackPath ?? join(process.cwd(), 'resources/clinarc-rules/core-consistency-v1.json')
+      const bundledRulePackPath =
+        options?.rulePackPath ??
+        join(process.cwd(), 'resources/clinarc-rules/core-consistency-v1.json')
       this.#sessionIndexDir =
         options?.sessionIndexDir ?? join(tmpdir(), 'clinarc-session-registry')
       this.#ocrProvider = options?.ocrProvider
+      this.#licenseManager =
+        options?.licenseManager ??
+        new DesktopLicenseAndRuleUpdater({
+          storageDir: options?.licenseStorageDir ?? join(this.#sessionIndexDir, 'license'),
+          bundledRulePackPath,
+          fetchFn: options?.fetchFn,
+          pinnedPublicKeyPem: options?.pinnedPublicKeyPem,
+          enforceActivationGate: options?.enforceActivationGate,
+          clockNowSec: options?.clockNowSec
+        })
     }
   }
 
+  getLicenseStatus(): ClinArcLicenseAndRuleStatus {
+    return this.#licenseManager.getStatus()
+  }
+
+  activateSeat(req: ClinArcActivateSeatRequest): Promise<ClinArcLicenseAndRuleStatus> {
+    return this.#licenseManager.activateSeat(req)
+  }
+
+  refreshLicenseLease(req?: {
+    controlPlaneOrigin?: string
+  }): Promise<{
+    readonly offlineFallback: boolean
+    readonly status: ClinArcLicenseAndRuleStatus
+  }> {
+    return this.#licenseManager.refreshLease(req)
+  }
+
+  syncRulePackUpdate(req?: {
+    controlPlaneOrigin?: string
+    targetVersion?: string
+  }): Promise<ClinArcRulePackSyncOutcome> {
+    return this.#licenseManager.syncSignedRulePack(req)
+  }
+
   runPreCheck(req: ClinArcRunPreCheckRequest): ClinArcPreCheckSnapshot {
+    const licStatus = this.#licenseManager.getStatus()
+    if (licStatus.readOnlyDegraded) {
+      throw new Error(
+        'LICENSE_LEASE_EXPIRED_READ_ONLY: Offline 72-hour grace period has expired or lease is invalid. Existing review sessions remain accessible in read-only mode; refresh or activate your seat to run new pre-checks.'
+      )
+    }
+
     if (req.sources.length === 0) {
       throw new Error('At least one clinical source file (Protocol / SoA / ICF) is required.')
     }
     const authority = new ImmutableInputAuthority(req.outputDir)
     const sourceDir = dirname(req.sources[0].filePath)
-    const packInfo = loadVersionedRulePack(this.#rulePackPath)
+    const activeRulePackPath = this.#licenseManager.resolveActiveRulePackPath()
+    const packInfo = loadVersionedRulePack(activeRulePackPath)
     const knownConceptKeys = new Set<string>([
       ...BUILTIN_CLINICAL_CONCEPTS.map((c) => c.canonicalKey),
       ...Object.keys(packInfo.pack.synonyms ?? {})
@@ -584,6 +640,19 @@ export function registerClinArcIpcHandlers(
   handle(
     CLINARC_IPC_CHANNELS.verifyEvidenceBundle,
     (_ev, req: { bundlePath: string; passphrase: string }) => coordinator.verifyEvidenceBundle(req)
+  )
+  handle(CLINARC_IPC_CHANNELS.getLicenseStatus, () => coordinator.getLicenseStatus())
+  handle(CLINARC_IPC_CHANNELS.activateSeat, (_ev, req: ClinArcActivateSeatRequest) =>
+    coordinator.activateSeat(req)
+  )
+  handle(
+    CLINARC_IPC_CHANNELS.refreshLicenseLease,
+    (_ev, req?: { controlPlaneOrigin?: string }) => coordinator.refreshLicenseLease(req)
+  )
+  handle(
+    CLINARC_IPC_CHANNELS.syncRulePackUpdate,
+    (_ev, req?: { controlPlaneOrigin?: string; targetVersion?: string }) =>
+      coordinator.syncRulePackUpdate(req)
   )
   handle(
     CLINARC_IPC_CHANNELS.pickClinicalFile,

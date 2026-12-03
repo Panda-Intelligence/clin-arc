@@ -68,6 +68,10 @@ const clinarcBridge: ClinArcBridgeApi = {
   listSessions: () => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.listSessions),
   loadSession: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.loadSession, req),
   verifyEvidenceBundle: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.verifyEvidenceBundle, req),
+  getLicenseStatus: () => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.getLicenseStatus),
+  activateSeat: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.activateSeat, req),
+  refreshLicenseLease: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.refreshLicenseLease, req),
+  syncRulePackUpdate: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.syncRulePackUpdate, req),
   resolveDroppedFilePath: (file) => webUtils.getPathForFile(file)
 }
 

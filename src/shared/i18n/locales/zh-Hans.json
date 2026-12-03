@@ -9123,6 +9123,21 @@
     "Document anchor preview": "原文结构与锚点定位预览",
     "Jump to anchor": "定位至原文锚点",
     "Event chain": "审阅哈希链",
-    "Resolve verification": "核实通过"
+    "Resolve verification": "核实通过",
+    "Seat & rules": "席位与规则包",
+    "Seat license & signed rule pack": "桌面席位租约与 Ed25519 签名规则包",
+    "Control-plane HTTPS endpoint": "控制面 HTTPS 端点地址",
+    "Seat activation code": "席位激活码",
+    "Activate seat": "激活席位",
+    "Refresh 72h lease": "刷新 72h 租约",
+    "Target version (optional)": "指定版本（可选）",
+    "Update rule pack": "热更新规则包",
+    "Seat activated": "席位激活成功",
+    "Offline 72h grace active": "离线 72 小时宽限期生效中",
+    "Lease verified": "租约验签通过",
+    "Rule pack hot-updated": "签名规则包热更新生效",
+    "Rule pack already up to date": "当前已是最新规则包",
+    "Read-only mode (72h offline lease expired)": "只读审阅模式（72 小时离线租约已到期）",
+    "Saved sessions and bundle verification remain accessible; refresh or activate your seat to run new pre-checks.": "历史审阅会话恢复与加密证据包校验仍可正常使用；请刷新租约或重新激活席位后再发起新预审。"
   }
 }

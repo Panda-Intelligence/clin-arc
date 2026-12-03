@@ -11,7 +11,9 @@ import {
   KeyRound,
   LocateFixed,
   Play,
+  RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   Upload
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -21,6 +23,7 @@ import type {
   ClinArcDocumentPreviewModel,
   ClinArcEvidenceVerificationOutcome,
   ClinArcFindingAnchor,
+  ClinArcLicenseAndRuleStatus,
   ClinArcPreCheckSnapshot,
   ClinArcSavedSessionSummary,
   ClinArcWorkbenchFinding
@@ -45,6 +48,12 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
   const [activePreviewRole, setActivePreviewRole] = useState<DocRole>('PROTOCOL')
   const [activeAnchor, setActiveAnchor] = useState<ClinArcFindingAnchor | null>(null)
 
+  const [licenseStatus, setLicenseStatus] = useState<ClinArcLicenseAndRuleStatus | null>(null)
+  const [showLicenseDrawer, setShowLicenseDrawer] = useState(false)
+  const [controlPlaneOriginInput, setControlPlaneOriginInput] = useState('')
+  const [activationCodeInput, setActivationCodeInput] = useState('')
+  const [targetRuleVersionInput, setTargetRuleVersionInput] = useState('')
+
   const [filter, setFilter] = useState<FilterState>('ALL')
   const [rationale, setRationale] = useState('')
   const [bundlePassphrase, setBundlePassphrase] = useState('')
@@ -66,9 +75,24 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
     }
   }, [])
 
+  const refreshLicenseAndRuleState = useCallback(async () => {
+    if (!window.clinarc?.getLicenseStatus) return
+    try {
+      const st = await window.clinarc.getLicenseStatus()
+      setLicenseStatus(st)
+      setControlPlaneOriginInput((prev) => prev || st.controlPlaneOrigin)
+      if (st.readOnlyDegraded) {
+        setShowLicenseDrawer(true)
+      }
+    } catch {
+      // Keep local defaults if bridge not yet initialized
+    }
+  }, [])
+
   useEffect(() => {
     void refreshSavedSessions()
-  }, [refreshSavedSessions])
+    void refreshLicenseAndRuleState()
+  }, [refreshSavedSessions, refreshLicenseAndRuleState])
 
   const visibleFindings: readonly ClinArcWorkbenchFinding[] = useMemo(
     () => snapshot?.findings.filter((f) => filter === 'ALL' || f.state === filter) ?? [],
@@ -99,6 +123,62 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
     const firstAnchor = finding.anchors?.[0]
     if (firstAnchor) {
       jumpToAnchor(firstAnchor)
+    }
+  }
+
+  const handleActivateSeat = async (): Promise<void> => {
+    if (!activationCodeInput.trim()) return
+    setErrorMessage(null)
+    setStatusMessage(null)
+    try {
+      const updated = await window.clinarc.activateSeat({
+        activationCode: activationCodeInput.trim(),
+        controlPlaneOrigin: controlPlaneOriginInput.trim() || undefined
+      })
+      setLicenseStatus(updated)
+      setActivationCodeInput('')
+      setStatusMessage(
+        `${t('Seat activated')}: ${updated.subscriptionId ?? ''} (${updated.entitlementMode})`
+      )
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleRefreshLease = async (): Promise<void> => {
+    setErrorMessage(null)
+    setStatusMessage(null)
+    try {
+      const res = await window.clinarc.refreshLicenseLease({
+        controlPlaneOrigin: controlPlaneOriginInput.trim() || undefined
+      })
+      setLicenseStatus(res.status)
+      setStatusMessage(
+        res.offlineFallback
+          ? `${t('Offline 72h grace active')} (${res.status.graceRemainingHours ?? 0}h)`
+          : `${t('Lease verified')}: ${res.status.entitlementMode}`
+      )
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleSyncRulePack = async (): Promise<void> => {
+    setErrorMessage(null)
+    setStatusMessage(null)
+    try {
+      const outcome = await window.clinarc.syncRulePackUpdate({
+        controlPlaneOrigin: controlPlaneOriginInput.trim() || undefined,
+        targetVersion: targetRuleVersionInput.trim() || undefined
+      })
+      setLicenseStatus(outcome.status)
+      setStatusMessage(
+        outcome.updated
+          ? `${t('Rule pack hot-updated')}: v${outcome.previousVersion} -> v${outcome.activeVersion} (${outcome.ruleCount} rules · SHA-256 ${outcome.sha256.slice(0, 12)})`
+          : `${t('Rule pack already up to date')}: v${outcome.activeVersion}`
+      )
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err))
     }
   }
 
@@ -275,10 +355,12 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
     return previews.find((d) => d.role === activePreviewRole) ?? previews[0] ?? null
   }, [snapshot, activePreviewRole])
 
+  const isReadOnlyDegraded = Boolean(licenseStatus?.readOnlyDegraded)
+
   return (
     <main className="flex h-svh flex-col overflow-hidden bg-bg-10 text-text-000">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-3.5">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Button
             type="button"
             variant="ghost"
@@ -293,6 +375,12 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
           <span className="rounded-md bg-bg-300 px-2 py-0.5 text-xs text-text-100">
             {t('Local consistency pre-check')}
           </span>
+          {licenseStatus ? (
+            <span className="rounded-md border border-border px-2 py-0.5 font-mono text-[11px] text-text-100">
+              v{licenseStatus.activeRulePackVersion} · {licenseStatus.rulePackRuleCount} rules (
+              {licenseStatus.rulePackSource})
+            </span>
+          ) : null}
           {snapshot?.latestEventHash ? (
             <span className="rounded-md border border-border px-2 py-0.5 font-mono text-[11px] text-text-100">
               {t('Event chain')}: {snapshot.eventCount ?? 1} · {snapshot.latestEventHash.slice(0, 12)}
@@ -301,6 +389,20 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant={showLicenseDrawer ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setShowLicenseDrawer((v) => !v)}
+          >
+            <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+            <span>
+              {t('Seat & rules')}
+              {licenseStatus && licenseStatus.entitlementMode !== 'UNACTIVATED'
+                ? ` · ${licenseStatus.entitlementMode}`
+                : ''}
+            </span>
+          </Button>
           <div className="flex items-center gap-1.5">
             <KeyRound className="size-3.5 text-text-100" aria-hidden="true" />
             <Input
@@ -309,7 +411,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
               onChange={(e) => setBundlePassphrase(e.target.value)}
               placeholder={t('Evidence bundle passphrase (min 8 chars)')}
               aria-label={t('Evidence bundle passphrase (min 8 chars)')}
-              className="h-8 w-56 text-xs"
+              className="h-8 w-52 text-xs"
             />
           </div>
           <Button
@@ -344,6 +446,105 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
           </Button>
         </div>
       </header>
+
+      {showLicenseDrawer ? (
+        <section className="mx-6 mt-3 space-y-2.5 rounded-xl border border-border bg-bg-000 p-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">{t('Seat license & signed rule pack')}</span>
+              {licenseStatus ? (
+                <span className="rounded bg-bg-200 px-2 py-0.5 font-mono text-[11px]">
+                  {licenseStatus.entitlementMode}
+                  {licenseStatus.subscriptionId ? ` · ${licenseStatus.subscriptionId}` : ''}
+                  {licenseStatus.seatsUsed !== undefined && licenseStatus.maxSeats !== undefined
+                    ? ` · ${licenseStatus.seatsUsed}/${licenseStatus.maxSeats} seats`
+                    : ''}
+                  {licenseStatus.graceRemainingHours !== undefined
+                    ? ` · ${licenseStatus.graceRemainingHours}h grace`
+                    : ''}
+                </span>
+              ) : null}
+            </div>
+            {licenseStatus ? (
+              <span className="font-mono text-[11px] text-text-100">
+                SHA-256 {licenseStatus.activeRulePackSha256.slice(0, 16)}...
+              </span>
+            ) : null}
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
+            <Input
+              value={controlPlaneOriginInput}
+              onChange={(e) => setControlPlaneOriginInput(e.target.value)}
+              placeholder={t('Control-plane HTTPS endpoint')}
+              aria-label={t('Control-plane HTTPS endpoint')}
+              className="h-8 text-xs lg:col-span-4"
+            />
+            <div className="flex items-center gap-1.5 lg:col-span-4">
+              <Input
+                value={activationCodeInput}
+                onChange={(e) => setActivationCodeInput(e.target.value)}
+                placeholder="CLINARC-ACT-XXXX-XXXX-XXXX"
+                aria-label={t('Seat activation code')}
+                className="h-8 flex-1 font-mono text-xs"
+              />
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 shrink-0 px-3 text-xs"
+                disabled={!activationCodeInput.trim()}
+                onClick={() => void handleActivateSeat()}
+              >
+                {t('Activate seat')}
+              </Button>
+            </div>
+            <div className="flex items-center gap-1.5 lg:col-span-4">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 shrink-0 gap-1 px-2.5 text-xs"
+                disabled={!licenseStatus?.subscriptionId}
+                onClick={() => void handleRefreshLease()}
+              >
+                <RefreshCw className="size-3" aria-hidden="true" />
+                <span>{t('Refresh 72h lease')}</span>
+              </Button>
+              <Input
+                value={targetRuleVersionInput}
+                onChange={(e) => setTargetRuleVersionInput(e.target.value)}
+                placeholder={t('Target version (optional)')}
+                aria-label={t('Target version (optional)')}
+                className="h-8 w-28 font-mono text-xs"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 shrink-0 px-2.5 text-xs"
+                onClick={() => void handleSyncRulePack()}
+              >
+                {t('Update rule pack')}
+              </Button>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      {isReadOnlyDegraded ? (
+        <div
+          role="alert"
+          className="mx-6 mt-3 flex items-center gap-2 rounded-xl border border-danger-000/40 bg-danger-900 px-4 py-2 text-xs text-danger-000"
+        >
+          <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+          <span className="font-medium">{t('Read-only mode (72h offline lease expired)')}</span>
+          <span>
+            {t(
+              'Saved sessions and bundle verification remain accessible; refresh or activate your seat to run new pre-checks.'
+            )}
+          </span>
+        </div>
+      ) : null}
 
       {errorMessage ? (
         <div
@@ -487,6 +688,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
                 type="button"
                 size="sm"
                 className="h-8 shrink-0 gap-1.5 px-3 text-xs"
+                disabled={isReadOnlyDegraded}
                 onClick={() => void handleRunPreCheck()}
               >
                 <Play className="size-3.5" aria-hidden="true" />

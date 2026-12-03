@@ -129,6 +129,15 @@ const prs = [
       '- Expand core-consistency-v1.json (v1.1.0) and evaluateConsistencyBundle to cover all 8 RuleCategory types (adding CA-SOA-BODY-FREQ-006, CA-ICF-BURDEN-007, and CA-SAMPLE-SIZE-ARMS-008) plus a clinical procedure/lab synonym lexicon (clinical-synonyms.ts).',
       '- Propagate PDF bbox coordinates across Fact IR, IPC bridge, and ClinArcReviewWorkbench anchor chips.'
     ].join('\n')
+  },
+  {
+    branch: 'clinarc/w8-desktop-license-lease-and-rule-hotupdate',
+    title: 'feat(desktop-license): seat activation, persistent 72h Ed25519 offline lease cache, and signed rule-pack hot-update UI',
+    body: [
+      '## Summary',
+      '- Add DesktopLicenseAndRuleUpdater (desktop-license-and-rule-updater.ts) enforcing anonymous zero-PII device seed fingerprinting, ClinArcNetworkEgressGuard HTTPS allowlist, durable license-state.json Ed25519 72h offline grace verification, post-72h read-only degradation, and Ed25519 + SHA-256 verified rule-pack hot-swap.',
+      '- Wire getLicenseStatus, activateSeat, refreshLicenseLease, and syncRulePackUpdate across IPC contract, main coordinator, preload bridge, ClinArcReviewWorkbench UI drawer, and all 8 i18n locale catalogs.'
+    ].join('\n')
   }
 ]
 

@@ -9123,6 +9123,21 @@
     "Document anchor preview": "原文構造・アンカープレビュー",
     "Jump to anchor": "アンカーへ移動",
     "Event chain": "イベント連鎖",
-    "Resolve verification": "確認済みにする"
+    "Resolve verification": "確認済みにする",
+    "Seat & rules": "シートとルール",
+    "Seat license & signed rule pack": "シートライセンスと署名済みルールパック",
+    "Control-plane HTTPS endpoint": "コントロールプレーン HTTPS エンドポイント",
+    "Seat activation code": "アクティベーションコード",
+    "Activate seat": "シート有効化",
+    "Refresh 72h lease": "72時間リース更新",
+    "Target version (optional)": "対象版（任意）",
+    "Update rule pack": "ルール更新",
+    "Seat activated": "シートを有効化しました",
+    "Offline 72h grace active": "72時間オフライン猶予期間中",
+    "Lease verified": "リース検証済み",
+    "Rule pack hot-updated": "署名済みルールパックを即時更新しました",
+    "Rule pack already up to date": "ルールパックは最新です",
+    "Read-only mode (72h offline lease expired)": "読み取り専用モード（72時間オフラインリース期限切れ）",
+    "Saved sessions and bundle verification remain accessible; refresh or activate your seat to run new pre-checks.": "保存済みセッションの復元と証跡検証は引き続き利用可能です。新規事前チェックにはリースを更新してください。"
   }
 }

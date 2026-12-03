@@ -9,7 +9,11 @@ export const CLINARC_IPC_CHANNELS = {
   pickOutputDirectory: 'clinarc:pick-output-directory',
   listSessions: 'clinarc:list-sessions',
   loadSession: 'clinarc:load-session',
-  verifyEvidenceBundle: 'clinarc:verify-evidence-bundle'
+  verifyEvidenceBundle: 'clinarc:verify-evidence-bundle',
+  getLicenseStatus: 'clinarc:get-license-status',
+  activateSeat: 'clinarc:activate-seat',
+  refreshLicenseLease: 'clinarc:refresh-license-lease',
+  syncRulePackUpdate: 'clinarc:sync-rule-pack-update'
 } as const
 
 export interface ClinArcSourceInputItem {
@@ -148,6 +152,46 @@ export interface ClinArcEvidenceVerificationOutcome {
   readonly failureReason?: string
 }
 
+export type ClinArcEntitlementMode =
+  | 'UNACTIVATED'
+  | 'ACTIVE'
+  | 'OFFLINE_GRACE'
+  | 'EXPIRED_READ_ONLY'
+
+export interface ClinArcLicenseAndRuleStatus {
+  readonly entitlementMode: ClinArcEntitlementMode
+  readonly entitledForPreCheck: boolean
+  readonly readOnlyDegraded: boolean
+  readonly controlPlaneOrigin: string
+  readonly seatId?: string
+  readonly subscriptionId?: string
+  readonly subscriptionStatus?: 'trialing' | 'active' | 'past_due' | 'canceled'
+  readonly seatsUsed?: number
+  readonly maxSeats?: number
+  readonly validUntilIso?: string
+  readonly offlineGraceUntilIso?: string
+  readonly graceRemainingHours?: number
+  readonly activeRulePackVersion: string
+  readonly activeRulePackSha256: string
+  readonly rulePackRuleCount: number
+  readonly rulePackSource: 'bundled' | 'hot-updated'
+  readonly lastCheckedAtIso?: string
+}
+
+export interface ClinArcActivateSeatRequest {
+  readonly activationCode: string
+  readonly controlPlaneOrigin?: string
+}
+
+export interface ClinArcRulePackSyncOutcome {
+  readonly updated: boolean
+  readonly previousVersion: string
+  readonly activeVersion: string
+  readonly sha256: string
+  readonly ruleCount: number
+  readonly status: ClinArcLicenseAndRuleStatus
+}
+
 export interface ClinArcBridgeApi {
   runPreCheck: (req: ClinArcRunPreCheckRequest) => Promise<ClinArcPreCheckSnapshot>
   recordDisposition: (req: ClinArcRecordDispositionRequest) => Promise<ClinArcPreCheckSnapshot>
@@ -170,5 +214,17 @@ export interface ClinArcBridgeApi {
     bundlePath: string
     passphrase: string
   }) => Promise<ClinArcEvidenceVerificationOutcome>
+  getLicenseStatus: () => Promise<ClinArcLicenseAndRuleStatus>
+  activateSeat: (req: ClinArcActivateSeatRequest) => Promise<ClinArcLicenseAndRuleStatus>
+  refreshLicenseLease: (req?: {
+    controlPlaneOrigin?: string
+  }) => Promise<{
+    readonly offlineFallback: boolean
+    readonly status: ClinArcLicenseAndRuleStatus
+  }>
+  syncRulePackUpdate: (req?: {
+    controlPlaneOrigin?: string
+    targetVersion?: string
+  }) => Promise<ClinArcRulePackSyncOutcome>
   resolveDroppedFilePath: (file: File) => string
 }

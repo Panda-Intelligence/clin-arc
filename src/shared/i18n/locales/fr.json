@@ -9483,6 +9483,21 @@
     "Document anchor preview": "Aperçu structuré et ancres source",
     "Jump to anchor": "Aller à l’ancre",
     "Event chain": "Chaîne d’événements",
-    "Resolve verification": "Valider la vérification"
+    "Resolve verification": "Valider la vérification",
+    "Seat & rules": "Poste et règles",
+    "Seat license & signed rule pack": "Licence de poste et pack de règles signé",
+    "Control-plane HTTPS endpoint": "Point de terminaison HTTPS du plan de contrôle",
+    "Seat activation code": "Code d’activation",
+    "Activate seat": "Activer le poste",
+    "Refresh 72h lease": "Actualiser bail 72h",
+    "Target version (optional)": "Version (opt.)",
+    "Update rule pack": "Mettre à jour les règles",
+    "Seat activated": "Poste activé",
+    "Offline 72h grace active": "Grâce hors ligne de 72h active",
+    "Lease verified": "Bail vérifié",
+    "Rule pack hot-updated": "Pack de règles mis à jour à chaud",
+    "Rule pack already up to date": "Pack de règles déjà à jour",
+    "Read-only mode (72h offline lease expired)": "Mode lecture seule (bail hors ligne de 72h expiré)",
+    "Saved sessions and bundle verification remain accessible; refresh or activate your seat to run new pre-checks.": "Les sessions enregistrées et la vérification restent accessibles ; actualisez le bail pour lancer de nouvelles pré-revues."
   }
 }

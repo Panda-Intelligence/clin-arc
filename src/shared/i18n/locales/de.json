@@ -9299,6 +9299,21 @@
     "Document anchor preview": "Dokument- und Anker-Vorschau",
     "Jump to anchor": "Zum Anker springen",
     "Event chain": "Ereigniskette",
-    "Resolve verification": "Prüfung abschließen"
+    "Resolve verification": "Prüfung abschließen",
+    "Seat & rules": "Lizenz & Regeln",
+    "Seat license & signed rule pack": "Arbeitsplatzlizenz & signiertes Regelpaket",
+    "Control-plane HTTPS endpoint": "Control-Plane-HTTPS-Endpunkt",
+    "Seat activation code": "Aktivierungscode",
+    "Activate seat": "Platz aktivieren",
+    "Refresh 72h lease": "72h-Lease erneuern",
+    "Target version (optional)": "Zielversion (opt.)",
+    "Update rule pack": "Regelpaket aktualisieren",
+    "Seat activated": "Arbeitsplatz aktiviert",
+    "Offline 72h grace active": "72h-Offline-Karenzzeit aktiv",
+    "Lease verified": "Lease verifiziert",
+    "Rule pack hot-updated": "Signiertes Regelpaket aktualisiert",
+    "Rule pack already up to date": "Regelpaket ist aktuell",
+    "Read-only mode (72h offline lease expired)": "Schreibgeschützter Modus (72h-Offline-Lease abgelaufen)",
+    "Saved sessions and bundle verification remain accessible; refresh or activate your seat to run new pre-checks.": "Gespeicherte Sitzungen und Paketprüfungen bleiben verfügbar; erneuern Sie das Lease für neue Vorprüfungen."
   }
 }
