@@ -1,0 +1,14 @@
+{
+  "id": "12-03-w10-blind-eval-batch-cli-and-attribution-report",
+  "title": "W10: Offline Blind-Eval Batch Runner CLI, Partition-Leak Guard & Attribution Report Exporter",
+  "status": "completed",
+  "parent": "12-03-clinarc-master-plan-v004",
+  "branch": "clinarc/w10-blind-eval-batch-cli-and-attribution-report",
+  "baseBranch": "clinarc-main",
+  "deliverables": [
+    "src/main/clinarc/eval/blind-eval-batch-runner.ts",
+    "scripts/clinarc-run-blind-eval.mjs",
+    "src/main/clinarc/eval/__tests__/blind-eval-batch-runner.node.test.ts",
+    "docs/clinarc/eval-protocol.md"
+  ]
+}

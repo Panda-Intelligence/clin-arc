@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   clinarc-core-and-offline-audit:
-    name: Local Parser, 8-Rule Engine & Zero-Egress Offline Audit
+    name: Local Parser, 8-Rule Engine, Zero-Egress & Blind-Eval Gate
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -34,6 +34,9 @@ jobs:
 
       - name: Run runtime zero-egress socket/DNS interceptor & packaging hygiene audit
         run: node scripts/clinarc-offline-and-package-audit.mjs
+
+      - name: Run blind-eval batch CLI smoke & partition-leak gate
+        run: node scripts/clinarc-run-blind-eval.mjs --demo
 
   control-plane-d1-r2-and-kumo-gate:
     name: Cloud Control Plane (D1/R2), Kumo Design Audit & Workbench TSX Gate

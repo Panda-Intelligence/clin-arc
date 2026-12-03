@@ -149,6 +149,15 @@ const prs = [
       '- Add .github/workflows/clinarc-ci.yml running all local & cloud D1/R2/Kumo compliance suites on every push and PR to clinarc-main.',
       '- Draft England & Wales B2B Subscription Terms of Service (calibrated to UCTA 1977 & non-SaMD/non-Part 11 boundaries), UK GDPR / ICO field-by-field Privacy Notice, and Article 28 Technical Security Annex.'
     ].join('\n')
+  },
+  {
+    branch: 'clinarc/w10-blind-eval-batch-cli-and-attribution-report',
+    title: 'feat(blind-eval): add offline batch blind-eval CLI, dev-partition leak guard, and attribution report exporter',
+    body: [
+      '## Summary',
+      '- Add executeBlindEvalBatchDirectory (blind-eval-batch-runner.ts) and executable CLI scripts/clinarc-run-blind-eval.mjs scanning multi-study Protocol/SoA/ICF directories, enforcing dev-vs-blindEval partition disjointness against license-ledger.json, and exporting Markdown + JSON root-cause attribution & conditional SLM gate reports.',
+      '- Add blind-eval-batch-runner.node.test.ts and wire --demo smoke check into .github/workflows/clinarc-ci.yml.'
+    ].join('\n')
   }
 ]
 
