@@ -2644,7 +2644,7 @@
     "Restoring…": "復元中…",
     "Result": "結果",
     "Resume": "再開",
-    "Resume session": "セッションを再開する",
+    "Resume session": "セッション再開",
     "Resuming session": "セッションを再開する",
     "Resuming…": "再開中…",
     "Retained entries begin {{time}}.": "保持されるエントリは {{time}} から始まります。",
@@ -9111,6 +9111,18 @@
     "Rationale note": "判断理由メモ",
     "Confirm issue": "問題を確定",
     "Dismiss false positive": "誤検知として却下",
-    "Defer with note": "メモ付きで保留"
+    "Defer with note": "メモ付きで保留",
+    "Browse file": "ファイル選択",
+    "Select folder": "フォルダ選択",
+    "Drop clinical file here or browse": "臨床文書をここにドロップまたは選択",
+    "Saved review sessions": "保存済みレビューセッション",
+    "Evidence bundle passphrase (min 8 chars)": "証跡バンドルパスフレーズ（8文字以上）",
+    "Verify bundle": "バンドル検証",
+    "Bundle chain verified": "証跡バンドルとハッシュ連鎖を検証済み",
+    "Bundle verification failed": "バンドル検証に失敗しました",
+    "Document anchor preview": "原文構造・アンカープレビュー",
+    "Jump to anchor": "アンカーへ移動",
+    "Event chain": "イベント連鎖",
+    "Resolve verification": "確認済みにする"
   }
 }

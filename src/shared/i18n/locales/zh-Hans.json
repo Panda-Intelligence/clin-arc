@@ -9111,6 +9111,18 @@
     "Rationale note": "裁决理由备注（驳回或延后必填）",
     "Confirm issue": "确认冲突",
     "Dismiss false positive": "驳回误报",
-    "Defer with note": "附备注延后"
+    "Defer with note": "附备注延后",
+    "Browse file": "选择文件",
+    "Select folder": "选择目录",
+    "Drop clinical file here or browse": "将临床文档拖入此处或点击选择",
+    "Saved review sessions": "已保存审阅会话",
+    "Evidence bundle passphrase (min 8 chars)": "证据包加密口令（至少 8 位）",
+    "Verify bundle": "校验加密证据包",
+    "Bundle chain verified": "证据包解密与哈希链校验通过",
+    "Bundle verification failed": "证据包校验未通过",
+    "Document anchor preview": "原文结构与锚点定位预览",
+    "Jump to anchor": "定位至原文锚点",
+    "Event chain": "审阅哈希链",
+    "Resolve verification": "核实通过"
   }
 }

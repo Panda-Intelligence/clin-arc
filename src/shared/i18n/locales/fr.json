@@ -9471,6 +9471,18 @@
     "Rationale note": "Note de justification",
     "Confirm issue": "Confirmer le problème",
     "Dismiss false positive": "Écarter le faux positif",
-    "Defer with note": "Différer avec note"
+    "Defer with note": "Différer avec note",
+    "Browse file": "Parcourir",
+    "Select folder": "Choisir le dossier",
+    "Drop clinical file here or browse": "Déposez le fichier clinique ici ou parcourez",
+    "Saved review sessions": "Sessions de revue enregistrées",
+    "Evidence bundle passphrase (min 8 chars)": "Phrase secrète du paquet (8 caractères min.)",
+    "Verify bundle": "Vérifier le paquet",
+    "Bundle chain verified": "Paquet et chaîne de hachage vérifiés",
+    "Bundle verification failed": "Échec de la vérification du paquet",
+    "Document anchor preview": "Aperçu structuré et ancres source",
+    "Jump to anchor": "Aller à l’ancre",
+    "Event chain": "Chaîne d’événements",
+    "Resolve verification": "Valider la vérification"
   }
 }

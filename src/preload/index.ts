@@ -62,7 +62,13 @@ const clinarcBridge: ClinArcBridgeApi = {
   runPreCheck: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.runPreCheck, req),
   recordDisposition: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.recordDisposition, req),
   exportQaReport: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.exportQaReport, req),
-  exportEdcDraft: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.exportEdcDraft, req)
+  exportEdcDraft: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.exportEdcDraft, req),
+  pickClinicalFile: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.pickClinicalFile, req),
+  pickOutputDirectory: () => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.pickOutputDirectory),
+  listSessions: () => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.listSessions),
+  loadSession: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.loadSession, req),
+  verifyEvidenceBundle: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.verifyEvidenceBundle, req),
+  resolveDroppedFilePath: (file) => webUtils.getPathForFile(file)
 }
 
 if (process.contextIsolated) {

@@ -9287,6 +9287,18 @@
     "Rationale note": "Begründungsnotiz",
     "Confirm issue": "Problem bestätigen",
     "Dismiss false positive": "Fehlalarm verwerfen",
-    "Defer with note": "Mit Notiz zurückstellen"
+    "Defer with note": "Mit Notiz zurückstellen",
+    "Browse file": "Datei auswählen",
+    "Select folder": "Ordner auswählen",
+    "Drop clinical file here or browse": "Klinische Datei hier ablegen oder auswählen",
+    "Saved review sessions": "Gespeicherte Prüfsitzungen",
+    "Evidence bundle passphrase (min 8 chars)": "Nachweispaket-Passphrase (mind. 8 Zeichen)",
+    "Verify bundle": "Paket prüfen",
+    "Bundle chain verified": "Nachweispaket und Hash-Kette verifiziert",
+    "Bundle verification failed": "Paketprüfung fehlgeschlagen",
+    "Document anchor preview": "Dokument- und Anker-Vorschau",
+    "Jump to anchor": "Zum Anker springen",
+    "Event chain": "Ereigniskette",
+    "Resolve verification": "Prüfung abschließen"
   }
 }

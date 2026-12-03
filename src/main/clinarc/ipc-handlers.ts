@@ -1,25 +1,62 @@
 import { randomBytes } from 'node:crypto'
 import { dirname, join } from 'node:path'
-import { writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import {
   CLINARC_IPC_CHANNELS,
+  type ClinArcDocumentPreviewModel,
+  type ClinArcEvidenceVerificationOutcome,
   type ClinArcExportOutcome,
+  type ClinArcFindingAnchor,
   type ClinArcPreCheckSnapshot,
   type ClinArcRecordDispositionRequest,
   type ClinArcRunPreCheckRequest,
+  type ClinArcSavedSessionSummary,
+  type ClinArcSourceInputItem,
   type ClinArcWorkbenchFinding
 } from '../../shared/clinarc/ipc-contract.ts'
 import { ImmutableInputAuthority } from './immutable-input-authority.ts'
-import { ingestClinicalFileToFactIr } from './parser/file-format-ingest.ts'
+import { ingestClinicalFileWithPreview } from './parser/file-format-ingest.ts'
 import {
   evaluateConsistencyBundle,
   loadVersionedRulePack,
   type RuleEvaluationDocument
 } from './rules/tristate-engine.ts'
-import { HumanReviewSessionOwner } from './review/review-session-and-export.ts'
+import {
+  HumanReviewSessionOwner,
+  verifyEncryptedEvidenceBundleWithPassphrase,
+  type PersistedReviewOwnerSnapshot
+} from './review/review-session-and-export.ts'
 import { exportOoxmlQaReviewReports } from './export/ooxml-qa-report-exporter.ts'
 import { exportGenericCsvDraftSpec } from './edc/edc-draft-and-adapters.ts'
 import type { DocumentFactIrBundle } from '../../shared/clinarc/fact-ir.ts'
+
+export interface ClinArcNativeDialogPort {
+  showOpenDialog: (options: {
+    readonly title?: string
+    readonly properties: ReadonlyArray<'openFile' | 'openDirectory' | 'createDirectory'>
+    readonly filters?: ReadonlyArray<{ readonly name: string; readonly extensions: readonly string[] }>
+  }) => Promise<{ readonly canceled: boolean; readonly filePaths: readonly string[] }>
+}
+
+interface PersistedCoordinatorSessionFile {
+  readonly schemaVersion: 1
+  readonly sessionId: string
+  readonly updatedAtIso: string
+  readonly rulePackVersion: string
+  readonly rulePackSha256: string
+  readonly sources: readonly ClinArcSourceInputItem[]
+  readonly inputDigests: ReadonlyArray<{
+    readonly documentId: string
+    readonly role: 'PROTOCOL' | 'SOA' | 'ICF'
+    readonly sha256: string
+    readonly parseStatus: 'PARSED_CLEAN' | 'PARSE_DEGRADED' | 'PARSE_FAILED'
+  }>
+  readonly irBundles: readonly DocumentFactIrBundle[]
+  readonly documentPreviews: readonly ClinArcDocumentPreviewModel[]
+  readonly workbenchFindings: readonly ClinArcWorkbenchFinding[]
+  readonly reviewOwner: PersistedReviewOwnerSnapshot
+}
 
 interface ActiveClinArcSession {
   readonly sessionId: string
@@ -27,6 +64,7 @@ interface ActiveClinArcSession {
   readonly reviewOwner: HumanReviewSessionOwner
   readonly rulePackVersion: string
   readonly rulePackSha256: string
+  readonly sources: readonly ClinArcSourceInputItem[]
   readonly inputDigests: ReadonlyArray<{
     documentId: string
     role: 'PROTOCOL' | 'SOA' | 'ICF'
@@ -34,17 +72,25 @@ interface ActiveClinArcSession {
     parseStatus: 'PARSED_CLEAN' | 'PARSE_DEGRADED' | 'PARSE_FAILED'
   }>
   readonly irBundles: readonly DocumentFactIrBundle[]
+  readonly documentPreviews: readonly ClinArcDocumentPreviewModel[]
   readonly findingsMap: Map<string, ClinArcWorkbenchFinding>
 }
 
 export class ClinArcMainCoordinator {
   readonly #sessions = new Map<string, ActiveClinArcSession>()
   readonly #rulePackPath: string
+  readonly #sessionIndexDir: string
 
-  constructor(
-    rulePackPath = join(process.cwd(), 'resources/clinarc-rules/core-consistency-v1.json')
-  ) {
-    this.#rulePackPath = rulePackPath
+  constructor(options?: string | { rulePackPath?: string; sessionIndexDir?: string }) {
+    if (typeof options === 'string') {
+      this.#rulePackPath = options
+      this.#sessionIndexDir = join(tmpdir(), 'clinarc-session-registry')
+    } else {
+      this.#rulePackPath =
+        options?.rulePackPath ?? join(process.cwd(), 'resources/clinarc-rules/core-consistency-v1.json')
+      this.#sessionIndexDir =
+        options?.sessionIndexDir ?? join(tmpdir(), 'clinarc-session-registry')
+    }
   }
 
   runPreCheck(req: ClinArcRunPreCheckRequest): ClinArcPreCheckSnapshot {
@@ -55,6 +101,7 @@ export class ClinArcMainCoordinator {
     const sourceDir = dirname(req.sources[0].filePath)
 
     const irBundles: DocumentFactIrBundle[] = []
+    const documentPreviews: ClinArcDocumentPreviewModel[] = []
     const inputDigests: Array<{
       documentId: string
       role: 'PROTOCOL' | 'SOA' | 'ICF'
@@ -64,13 +111,14 @@ export class ClinArcMainCoordinator {
 
     for (const src of req.sources) {
       const lease = authority.registerReadOnlySource(src.documentId, src.role, src.filePath)
-      const ir = ingestClinicalFileToFactIr({
+      const { ir, preview } = ingestClinicalFileWithPreview({
         documentId: lease.documentId,
         documentRole: src.role,
         versionId: 'v1.0',
         filePath: lease.realPath
       })
       irBundles.push(ir)
+      documentPreviews.push({ ...preview, sha256: lease.sha256 })
       inputDigests.push({
         documentId: lease.documentId,
         role: src.role,
@@ -103,6 +151,9 @@ export class ClinArcMainCoordinator {
           versionId: f.evidence.versionId,
           sha256: f.evidence.sha256,
           pageNumber: f.evidence.pageNumber,
+          sectionHeading: f.evidence.sectionHeading,
+          tableId: f.evidence.tableId,
+          cellRef: f.evidence.cellRef,
           verbatimQuote: f.evidence.verbatimQuote,
           footnoteMarkers: f.evidence.footnoteMarkers
         }
@@ -112,6 +163,16 @@ export class ClinArcMainCoordinator {
     const rawFindings = evaluateConsistencyBundle(packInfo, ruleDocs)
     const findingsMap = new Map<string, ClinArcWorkbenchFinding>()
     for (const rf of rawFindings) {
+      const anchors: ClinArcFindingAnchor[] = rf.evidence.map((e) => ({
+        documentId: e.documentId,
+        documentRole: e.documentRole,
+        pageNumber: e.pageNumber,
+        sectionHeading: e.sectionHeading,
+        tableId: e.tableId,
+        cellRef: e.cellRef,
+        verbatimQuote: e.verbatimQuote,
+        footnoteMarkers: e.footnoteMarkers
+      }))
       findingsMap.set(rf.findingId, {
         findingId: rf.findingId,
         ruleId: rf.ruleId,
@@ -119,7 +180,8 @@ export class ClinArcMainCoordinator {
         parseStatus: rf.parseStatus,
         summary: rf.summary,
         remediationGuidance: rf.remediationGuidance,
-        verbatimQuotes: rf.evidence.map((e) => e.verbatimQuote)
+        verbatimQuotes: rf.evidence.map((e) => e.verbatimQuote),
+        anchors
       })
     }
 
@@ -137,11 +199,14 @@ export class ClinArcMainCoordinator {
       reviewOwner,
       rulePackVersion: packInfo.pack.rulePackVersion,
       rulePackSha256: packInfo.sha256,
+      sources: req.sources,
       inputDigests,
       irBundles,
+      documentPreviews,
       findingsMap
     }
     this.#sessions.set(req.sessionId, session)
+    this.#persistSessionToDisk(session)
     return this.#snapshotOf(session)
   }
 
@@ -161,18 +226,30 @@ export class ClinArcMainCoordinator {
         reviewerRationale: updated.reviewerRationale
       })
     }
+    this.#persistSessionToDisk(session)
     return this.#snapshotOf(session)
   }
 
-  exportQaReport(req: { sessionId: string; actorAlias: string }): ClinArcExportOutcome {
+  exportQaReport(req: {
+    sessionId: string
+    actorAlias: string
+    passphrase?: string
+  }): ClinArcExportOutcome {
     const session = this.#requireSession(req.sessionId)
-    const textExports = session.reviewOwner.exportQaReviewReport(req.actorAlias, randomBytes(32))
+    const cleanPassphrase = req.passphrase?.trim()
+    const keyInput =
+      cleanPassphrase && cleanPassphrase.length > 0
+        ? { passphrase: cleanPassphrase }
+        : randomBytes(32)
+
+    const textExports = session.reviewOwner.exportQaReviewReport(req.actorAlias, keyInput)
     const ooxmlExports = exportOoxmlQaReviewReports({
       outputDir: session.authority.outputRoot,
       inputDigests: session.inputDigests,
       findings: Array.from(session.findingsMap.values()),
       events: session.reviewOwner.events
     })
+    this.#persistSessionToDisk(session)
     return {
       outputDir: session.authority.outputRoot,
       exportedFiles: [
@@ -182,8 +259,73 @@ export class ClinArcMainCoordinator {
         textExports.jsonPath,
         textExports.csvPath,
         ...(textExports.encryptedBundlePath ? [textExports.encryptedBundlePath] : [])
-      ]
+      ],
+      encryptedBundlePath: textExports.encryptedBundlePath,
+      keyDerivation: textExports.keyDerivation
     }
+  }
+
+  verifyEvidenceBundle(req: {
+    bundlePath: string
+    passphrase: string
+  }): ClinArcEvidenceVerificationOutcome {
+    return verifyEncryptedEvidenceBundleWithPassphrase(req.bundlePath, req.passphrase)
+  }
+
+  listSessions(): readonly ClinArcSavedSessionSummary[] {
+    const indexPath = join(this.#sessionIndexDir, 'sessions-index.json')
+    if (!existsSync(indexPath)) return []
+    try {
+      const parsed = JSON.parse(readFileSync(indexPath, 'utf8')) as ClinArcSavedSessionSummary[]
+      return Array.isArray(parsed)
+        ? parsed
+            .filter((item) => existsSync(item.stateFilePath))
+            .sort((a, b) => b.updatedAtIso.localeCompare(a.updatedAtIso))
+        : []
+    } catch {
+      return []
+    }
+  }
+
+  loadSession(req: { stateFilePath: string }): ClinArcPreCheckSnapshot {
+    const raw = readFileSync(req.stateFilePath, 'utf8')
+    const data = JSON.parse(raw) as PersistedCoordinatorSessionFile
+    if (data.schemaVersion !== 1 || !data.sessionId) {
+      throw new Error('Invalid persisted ClinArc session file.')
+    }
+
+    const authority = new ImmutableInputAuthority(data.reviewOwner.outputDirReal)
+    for (const src of data.sources) {
+      const lease = authority.registerReadOnlySource(src.documentId, src.role, src.filePath)
+      const expected = data.inputDigests.find((d) => d.documentId === src.documentId)
+      if (expected && lease.sha256 !== expected.sha256) {
+        throw new Error(
+          `Source file "${src.filePath}" was modified on disk since pre-check (SHA-256 mismatch).`
+        )
+      }
+    }
+
+    // Re-verifies full SHA-256 review event hash chain before restoring
+    const reviewOwner = HumanReviewSessionOwner.fromPersistedSnapshot(data.reviewOwner)
+    const findingsMap = new Map<string, ClinArcWorkbenchFinding>()
+    for (const f of data.workbenchFindings) {
+      findingsMap.set(f.findingId, f)
+    }
+
+    const restored: ActiveClinArcSession = {
+      sessionId: data.sessionId,
+      authority,
+      reviewOwner,
+      rulePackVersion: data.rulePackVersion,
+      rulePackSha256: data.rulePackSha256,
+      sources: data.sources,
+      inputDigests: data.inputDigests,
+      irBundles: data.irBundles,
+      documentPreviews: data.documentPreviews,
+      findingsMap
+    }
+    this.#sessions.set(restored.sessionId, restored)
+    return this.#snapshotOf(restored)
   }
 
   exportEdcDraft(req: { sessionId: string; studyOid: string }): ClinArcExportOutcome {
@@ -192,10 +334,34 @@ export class ClinArcMainCoordinator {
       .filter((b) => b.documentRole === 'SOA')
       .flatMap((b) => b.facts)
 
-    const visitsMap = new Map<string, { visitOid: string; visitLabel: string; nominalDay: number; windowMinusDays: number; windowPlusDays: number; sourceQuoteId: string }>()
-    const formsMap = new Map<string, { formOid: string; formName: string; repeating: boolean; sourceQuoteId: string }>()
-    const fields: Array<{ formOid: string; fieldOid: string; questionText: string; dataType: 'TEXT'; sourceQuoteId: string }> = []
-    const matrix: Array<{ visitOid: string; formOid: string; isConditional: boolean; sourceQuoteId: string }> = []
+    const visitsMap = new Map<
+      string,
+      {
+        visitOid: string
+        visitLabel: string
+        nominalDay: number
+        windowMinusDays: number
+        windowPlusDays: number
+        sourceQuoteId: string
+      }
+    >()
+    const formsMap = new Map<
+      string,
+      { formOid: string; formName: string; repeating: boolean; sourceQuoteId: string }
+    >()
+    const fields: Array<{
+      formOid: string
+      fieldOid: string
+      questionText: string
+      dataType: 'TEXT'
+      sourceQuoteId: string
+    }> = []
+    const matrix: Array<{
+      visitOid: string
+      formOid: string
+      isConditional: boolean
+      sourceQuoteId: string
+    }> = []
 
     for (const f of soaFacts) {
       const vLabel = f.visitLabel ?? 'V_UNSPEC'
@@ -286,6 +452,56 @@ export class ClinArcMainCoordinator {
     return { outputDir: session.authority.outputRoot, exportedFiles: writtenPaths }
   }
 
+  #persistSessionToDisk(session: ActiveClinArcSession): string {
+    const stateFilePath = session.authority.assertWriteTargetAllowed(
+      join(session.authority.outputRoot, 'ClinArc_Session_State.json')
+    )
+    const updatedAtIso = new Date().toISOString()
+    const findingsList = Array.from(session.findingsMap.values())
+    const payload: PersistedCoordinatorSessionFile = {
+      schemaVersion: 1,
+      sessionId: session.sessionId,
+      updatedAtIso,
+      rulePackVersion: session.rulePackVersion,
+      rulePackSha256: session.rulePackSha256,
+      sources: session.sources,
+      inputDigests: session.inputDigests,
+      irBundles: session.irBundles,
+      documentPreviews: session.documentPreviews,
+      workbenchFindings: findingsList,
+      reviewOwner: session.reviewOwner.toPersistedSnapshot()
+    }
+    writeFileSync(stateFilePath, JSON.stringify(payload, null, 2), 'utf8')
+
+    mkdirSync(this.#sessionIndexDir, { recursive: true })
+    const indexPath = join(this.#sessionIndexDir, 'sessions-index.json')
+    let existing: ClinArcSavedSessionSummary[] = []
+    if (existsSync(indexPath)) {
+      try {
+        const rawIdx = JSON.parse(readFileSync(indexPath, 'utf8'))
+        if (Array.isArray(rawIdx)) existing = rawIdx as ClinArcSavedSessionSummary[]
+      } catch {
+        existing = []
+      }
+    }
+    const summary: ClinArcSavedSessionSummary = {
+      sessionId: session.sessionId,
+      outputDir: session.authority.outputRoot,
+      stateFilePath,
+      updatedAtIso,
+      findingCount: findingsList.length,
+      pendingCount: findingsList.filter((f) => !f.disposition).length,
+      latestEventHash: session.reviewOwner.events.at(-1)?.eventHash ?? '',
+      roles: session.inputDigests.map((d) => d.role)
+    }
+    const merged = [
+      summary,
+      ...existing.filter((item) => item.stateFilePath !== stateFilePath)
+    ].slice(0, 30)
+    writeFileSync(indexPath, JSON.stringify(merged, null, 2), 'utf8')
+    return stateFilePath
+  }
+
   #requireSession(sessionId: string): ActiveClinArcSession {
     const s = this.#sessions.get(sessionId)
     if (!s) throw new Error(`Unknown ClinArc pre-check session: ${sessionId}`)
@@ -300,14 +516,18 @@ export class ClinArcMainCoordinator {
       rulePackSha256: session.rulePackSha256,
       parseBlindSpots: session.inputDigests.filter((d) => d.parseStatus !== 'PARSED_CLEAN'),
       findings: Array.from(session.findingsMap.values()),
-      latestEventHash: session.reviewOwner.events.at(-1)?.eventHash ?? ''
+      documentPreviews: session.documentPreviews,
+      sources: session.sources,
+      latestEventHash: session.reviewOwner.events.at(-1)?.eventHash ?? '',
+      eventCount: session.reviewOwner.events.length
     }
   }
 }
 
 export function registerClinArcIpcHandlers(
   handle: (channel: string, listener: (_event: unknown, payload: never) => unknown) => void,
-  coordinator = new ClinArcMainCoordinator()
+  coordinator = new ClinArcMainCoordinator(),
+  dialogPort?: ClinArcNativeDialogPort
 ): void {
   handle(CLINARC_IPC_CHANNELS.runPreCheck, (_ev, req: ClinArcRunPreCheckRequest) =>
     coordinator.runPreCheck(req)
@@ -315,10 +535,55 @@ export function registerClinArcIpcHandlers(
   handle(CLINARC_IPC_CHANNELS.recordDisposition, (_ev, req: ClinArcRecordDispositionRequest) =>
     coordinator.recordDisposition(req)
   )
-  handle(CLINARC_IPC_CHANNELS.exportQaReport, (_ev, req: { sessionId: string; actorAlias: string }) =>
-    coordinator.exportQaReport(req)
+  handle(
+    CLINARC_IPC_CHANNELS.exportQaReport,
+    (_ev, req: { sessionId: string; actorAlias: string; passphrase?: string }) =>
+      coordinator.exportQaReport(req)
   )
   handle(CLINARC_IPC_CHANNELS.exportEdcDraft, (_ev, req: { sessionId: string; studyOid: string }) =>
     coordinator.exportEdcDraft(req)
   )
+  handle(CLINARC_IPC_CHANNELS.listSessions, () => coordinator.listSessions())
+  handle(CLINARC_IPC_CHANNELS.loadSession, (_ev, req: { stateFilePath: string }) =>
+    coordinator.loadSession(req)
+  )
+  handle(
+    CLINARC_IPC_CHANNELS.verifyEvidenceBundle,
+    (_ev, req: { bundlePath: string; passphrase: string }) => coordinator.verifyEvidenceBundle(req)
+  )
+  handle(
+    CLINARC_IPC_CHANNELS.pickClinicalFile,
+    async (_ev, req: { role: 'PROTOCOL' | 'SOA' | 'ICF' }) => {
+      if (!dialogPort) {
+        return { canceled: true, filePath: null }
+      }
+      const res = await dialogPort.showOpenDialog({
+        title: `Select read-only ${req.role} file`,
+        properties: ['openFile'],
+        filters: [
+          {
+            name: 'Clinical Documents',
+            extensions: ['pdf', 'docx', 'xlsx', 'csv', 'tsv', 'md', 'txt']
+          }
+        ]
+      })
+      return {
+        canceled: res.canceled || res.filePaths.length === 0,
+        filePath: res.filePaths[0] ?? null
+      }
+    }
+  )
+  handle(CLINARC_IPC_CHANNELS.pickOutputDirectory, async () => {
+    if (!dialogPort) {
+      return { canceled: true, directoryPath: null }
+    }
+    const res = await dialogPort.showOpenDialog({
+      title: 'Select disjoint ClinArc output directory',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    return {
+      canceled: res.canceled || res.filePaths.length === 0,
+      directoryPath: res.filePaths[0] ?? null
+    }
+  })
 }

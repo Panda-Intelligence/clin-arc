@@ -9109,6 +9109,18 @@
     "Rationale note": "사유 메모",
     "Confirm issue": "문제 확정",
     "Dismiss false positive": "오탐 제외",
-    "Defer with note": "메모와 함께 보류"
+    "Defer with note": "메모와 함께 보류",
+    "Browse file": "파일 선택",
+    "Select folder": "폴더 선택",
+    "Drop clinical file here or browse": "임상 문서를 여기에 놓거나 찾아보기",
+    "Saved review sessions": "저장된 검토 세션",
+    "Evidence bundle passphrase (min 8 chars)": "증거 번들 암호문구 (최소 8자)",
+    "Verify bundle": "번들 검증",
+    "Bundle chain verified": "증거 번들 및 해시 체인 검증 완료",
+    "Bundle verification failed": "번들 검증 실패",
+    "Document anchor preview": "원문 구조 및 앵커 미리보기",
+    "Jump to anchor": "앵커로 이동",
+    "Event chain": "이벤트 체인",
+    "Resolve verification": "검증 완료 처리"
   }
 }

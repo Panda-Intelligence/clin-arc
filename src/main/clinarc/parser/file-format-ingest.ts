@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
-import { extname } from 'node:path'
+import { basename, extname } from 'node:path'
 import type { ClinicalDocumentRole, DocumentFactIrBundle } from '../../../shared/clinarc/fact-ir.ts'
+import type { ClinArcDocumentPreviewModel } from '../../../shared/clinarc/ipc-contract.ts'
 import {
   parseClinicalDocumentToFactIr,
   type RawSectionInput,
@@ -9,12 +10,15 @@ import {
 import { readZipArchiveEntries, unescapeXml } from './ooxml-zip.ts'
 
 // Real multi-format clinical file adapter (.docx, .xlsx, .csv/.tsv, .md/.txt, .pdf)
+// Produces both structured Fact IR and read-only Document Preview Models with exact R{r}C{c} coordinates.
 
 function extractWordParagraphText(pXml: string): string {
+  // Strip deleted Track Changes (<w:del>) so superseded protocol text never pollutes active checks
+  const withoutDeletions = pXml.replace(/<w:del\b[\s\S]*?<\/w:del>/g, '')
   const parts: string[] = []
   const tokenRe = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:footnoteReference[^>]*w:id="([^"]+)"[^>]*\/>/g
   let m: RegExpExecArray | null
-  while ((m = tokenRe.exec(pXml)) !== null) {
+  while ((m = tokenRe.exec(withoutDeletions)) !== null) {
     if (m[1] !== undefined) parts.push(unescapeXml(m[1]))
     else if (m[2] !== undefined) parts.push(`[${m[2]}]`)
   }
@@ -42,7 +46,6 @@ function parseDocxBuffer(buf: Buffer): {
     if (body) footnoteLines.push(`[${id}] ${body}`)
   }
 
-  // Extract tables first, then strip tables from docXml for section paragraphs
   const tables: RawTablePageSlice[] = []
   let tblIndex = 0
   const tblRe = /<w:tbl\b[\s\S]*?<\/w:tbl>/g
@@ -50,20 +53,32 @@ function parseDocxBuffer(buf: Buffer): {
   while ((tm = tblRe.exec(docXml)) !== null) {
     tblIndex += 1
     const rowsRaw: string[][] = []
+    const prevRowCarry: string[] = []
     const trRe = /<w:tr\b[\s\S]*?<\/w:tr>/g
     let trm: RegExpExecArray | null
     while ((trm = trRe.exec(tm[0])) !== null) {
       const cells: string[] = []
       const tcRe = /<w:tc\b[\s\S]*?<\/w:tc>/g
       let tcm: RegExpExecArray | null
+      let colCursor = 0
       while ((tcm = tcRe.exec(trm[0])) !== null) {
-        const spanMatch = tcm[0].match(/<w:gridSpan[^>]*w:val="(\d+)"/)
+        const tcXml = tcm[0]
+        const spanMatch = tcXml.match(/<w:gridSpan[^>]*w:val="(\d+)"/)
         const span = spanMatch ? Math.max(1, Number.parseInt(spanMatch[1], 10)) : 1
-        const cellText = Array.from(tcm[0].matchAll(/<w:p\b[\s\S]*?<\/w:p>/g))
+        const isVMergeContinue =
+          /<w:vMerge\b(?![^>]*w:val="restart")[^>]*\/?>/.test(tcXml)
+        let cellText = Array.from(tcXml.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g))
           .map((pm) => extractWordParagraphText(pm[0]))
           .filter(Boolean)
           .join(' ')
-        for (let s = 0; s < span; s += 1) cells.push(cellText)
+        if (isVMergeContinue && !cellText && prevRowCarry[colCursor]) {
+          cellText = prevRowCarry[colCursor]
+        }
+        for (let s = 0; s < span; s += 1) {
+          cells.push(cellText)
+          prevRowCarry[colCursor + s] = cellText
+        }
+        colCursor += span
       }
       if (cells.length > 0) rowsRaw.push(cells)
     }
@@ -82,14 +97,22 @@ function parseDocxBuffer(buf: Buffer): {
   const sections: RawSectionInput[] = []
   let currentHeading = 'Document Overview'
   let currentParas: string[] = []
+  let currentPage = 1
   for (const pm of withoutTables.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)) {
     const pXml = pm[0]
+    if (/<w:lastRenderedPageBreak\s*\/>|<w:br[^>]*w:type="page"/.test(pXml)) {
+      if (currentParas.length > 0) {
+        sections.push({ pageNumber: currentPage, heading: currentHeading, paragraphs: currentParas })
+        currentParas = []
+      }
+      currentPage += 1
+    }
     const text = extractWordParagraphText(pXml)
     if (!text) continue
     const isHeading = /<w:pStyle[^>]*w:val="Heading\d+"/i.test(pXml)
     if (isHeading) {
       if (currentParas.length > 0) {
-        sections.push({ pageNumber: 1, heading: currentHeading, paragraphs: currentParas })
+        sections.push({ pageNumber: currentPage, heading: currentHeading, paragraphs: currentParas })
         currentParas = []
       }
       currentHeading = text
@@ -98,7 +121,7 @@ function parseDocxBuffer(buf: Buffer): {
     }
   }
   if (currentParas.length > 0) {
-    sections.push({ pageNumber: 1, heading: currentHeading, paragraphs: currentParas })
+    sections.push({ pageNumber: currentPage, heading: currentHeading, paragraphs: currentParas })
   }
 
   return { sections, tables }
@@ -113,54 +136,64 @@ function parseXlsxBuffer(buf: Buffer): { tables: RawTablePageSlice[] } {
       .join('')
   )
 
-  const sheetXml = entries.get('xl/worksheets/sheet1.xml')?.toString('utf8') ?? ''
-  const allRows: string[][] = []
-  const footnotes: string[] = []
-  for (const rm of sheetXml.matchAll(/<row\b[\s\S]*?<\/row>/g)) {
-    const rowCells: string[] = []
-    for (const cm of rm[0].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)) {
-      const attrs = cm[1]
-      const inner = cm[2]
-      const typeMatch = attrs.match(/\bt="([^"]+)"/)
-      const cType = typeMatch?.[1] ?? 'n'
-      let val = ''
-      if (cType === 's') {
-        const idx = Number.parseInt(inner.match(/<v>(\d+)<\/v>/)?.[1] ?? '-1', 10)
-        val = idx >= 0 ? (sharedStrings[idx] ?? '') : ''
-      } else if (cType === 'inlineStr') {
-        val = unescapeXml(inner.match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/)?.[1] ?? '')
+  const sheetEntries = Array.from(entries.entries())
+    .filter(([name]) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name))
+    .sort(([a], [b]) => a.localeCompare(b))
+
+  const tables: RawTablePageSlice[] = []
+  let sheetIdx = 0
+  for (const [, sheetBuf] of sheetEntries) {
+    sheetIdx += 1
+    const sheetXml = sheetBuf.toString('utf8')
+    const allRows: string[][] = []
+    const footnotes: string[] = []
+    for (const rm of sheetXml.matchAll(/<row\b[\s\S]*?<\/row>/g)) {
+      const rowCells: string[] = []
+      for (const cm of rm[0].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)) {
+        const attrs = cm[1]
+        const inner = cm[2]
+        const typeMatch = attrs.match(/\bt="([^"]+)"/)
+        const cType = typeMatch?.[1] ?? 'n'
+        let val = ''
+        if (cType === 's') {
+          const idx = Number.parseInt(inner.match(/<v>(\d+)<\/v>/)?.[1] ?? '-1', 10)
+          val = idx >= 0 ? (sharedStrings[idx] ?? '') : ''
+        } else if (cType === 'inlineStr') {
+          val = unescapeXml(inner.match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/)?.[1] ?? '')
+        } else {
+          val = unescapeXml(inner.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? '')
+        }
+        rowCells.push(val.trim())
+      }
+      if (rowCells.every((c) => !c)) continue
+      if (
+        rowCells.filter(Boolean).length === 1 &&
+        /^([*†‡]|\[\w+\]|[a-z0-9][.)])\s+/i.test(rowCells[0])
+      ) {
+        footnotes.push(rowCells[0])
       } else {
-        val = unescapeXml(inner.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? '')
+        allRows.push(rowCells)
       }
-      rowCells.push(val.trim())
     }
-    if (rowCells.every((c) => !c)) continue
-    if (rowCells.filter(Boolean).length === 1 && /^([*†‡]|\[\w+\]|[a-z0-9][.)])\s+/i.test(rowCells[0])) {
-      footnotes.push(rowCells[0])
-    } else {
-      allRows.push(rowCells)
-    }
+
+    if (allRows.length < 2) continue
+    const width = allRows[0].length
+    const normalizedRows = allRows.slice(1).map((r) => {
+      const padded = [...r]
+      while (padded.length < width) padded.push('')
+      return padded.slice(0, width)
+    })
+
+    tables.push({
+      tableId: `XLSX-SOA-${sheetIdx}`,
+      pageNumber: sheetIdx,
+      headers: allRows[0],
+      rows: normalizedRows,
+      footnoteLines: footnotes
+    })
   }
 
-  if (allRows.length < 2) return { tables: [] }
-  const width = allRows[0].length
-  const normalizedRows = allRows.slice(1).map((r) => {
-    const padded = [...r]
-    while (padded.length < width) padded.push('')
-    return padded.slice(0, width)
-  })
-
-  return {
-    tables: [
-      {
-        tableId: 'XLSX-SOA-1',
-        pageNumber: 1,
-        headers: allRows[0],
-        rows: normalizedRows,
-        footnoteLines: footnotes
-      }
-    ]
-  }
+  return { tables }
 }
 
 function parsePdfBuffer(buf: Buffer): { sections: RawSectionInput[] } {
@@ -189,84 +222,132 @@ function parsePdfBuffer(buf: Buffer): { sections: RawSectionInput[] } {
   }
 }
 
+function buildPreviewModel(options: {
+  ir: DocumentFactIrBundle
+  filePath: string
+  role: 'PROTOCOL' | 'SOA' | 'ICF'
+  sections: readonly RawSectionInput[]
+  tables: readonly RawTablePageSlice[]
+}): ClinArcDocumentPreviewModel {
+  return {
+    documentId: options.ir.documentId,
+    role: options.role,
+    fileName: basename(options.filePath),
+    filePath: options.filePath,
+    sha256: options.ir.sha256,
+    parseStatus: options.ir.parseStatus,
+    sections: options.sections.map((s) => ({
+      pageNumber: s.pageNumber,
+      heading: s.heading,
+      paragraphs: s.paragraphs
+    })),
+    tables: options.tables.map((t) => ({
+      tableId: t.tableId,
+      pageNumber: t.pageNumber,
+      headers: t.headers ?? [],
+      rows: t.rows.map((row, rIdx) => ({
+        rowIndex: rIdx,
+        cells: row.map((cellText, cIdx) => ({
+          colIndex: cIdx,
+          cellRef: `R${rIdx + 1}C${cIdx + 1}`,
+          text: cellText
+        }))
+      })),
+      footnotes: [...(t.footnoteLines ?? [])]
+    }))
+  }
+}
+
+export function ingestClinicalFileWithPreview(options: {
+  documentId: string
+  documentRole: 'PROTOCOL' | 'SOA' | 'ICF'
+  versionId: string
+  filePath: string
+}): {
+  readonly ir: DocumentFactIrBundle
+  readonly preview: ClinArcDocumentPreviewModel
+} {
+  const ext = extname(options.filePath).toLowerCase()
+  const rawBuf = readFileSync(options.filePath)
+  const rawHashSeed = rawBuf.toString('base64')
+
+  let sections: RawSectionInput[] = []
+  let tables: RawTablePageSlice[] = []
+  let hashInput = rawHashSeed
+
+  if (ext === '.docx') {
+    const parsed = parseDocxBuffer(rawBuf)
+    sections = parsed.sections
+    tables = parsed.tables
+  } else if (ext === '.xlsx') {
+    const parsed = parseXlsxBuffer(rawBuf)
+    tables = parsed.tables
+  } else if (ext === '.pdf') {
+    const parsed = parsePdfBuffer(rawBuf)
+    sections = parsed.sections
+  } else {
+    const text = rawBuf.toString('utf8').replace(/^\uFEFF/, '')
+    hashInput = text
+    if (ext === '.csv' || ext === '.tsv') {
+      const delim = ext === '.tsv' ? '\t' : ','
+      const lines = text
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && !l.startsWith('#'))
+      const grid = lines.map((l) => l.split(delim).map((c) => c.replace(/^"|"$/g, '').trim()))
+      if (grid.length >= 2) {
+        tables = [{ tableId: 'CSV-SOA-1', pageNumber: 1, headers: grid[0], rows: grid.slice(1) }]
+      }
+    } else {
+      const paras = text
+        .split(/\r?\n\r?\n+/)
+        .map((p) => p.trim())
+        .filter(Boolean)
+      if (paras.length > 0) {
+        sections = [{ pageNumber: 1, heading: 'Document Body', paragraphs: paras }]
+      }
+    }
+  }
+
+  const ir = parseClinicalDocumentToFactIr({
+    documentId: options.documentId,
+    documentRole: options.documentRole,
+    versionId: options.versionId,
+    rawContentForHash: hashInput,
+    sections,
+    tables
+  })
+
+  return {
+    ir,
+    preview: buildPreviewModel({
+      ir,
+      filePath: options.filePath,
+      role: options.documentRole,
+      sections,
+      tables
+    })
+  }
+}
+
 export function ingestClinicalFileToFactIr(options: {
   documentId: string
   documentRole: ClinicalDocumentRole
   versionId: string
   filePath: string
 }): DocumentFactIrBundle {
-  const ext = extname(options.filePath).toLowerCase()
-  const rawBuf = readFileSync(options.filePath)
-  const rawHashSeed = rawBuf.toString('base64')
-
-  if (ext === '.docx') {
-    const { sections, tables } = parseDocxBuffer(rawBuf)
-    return parseClinicalDocumentToFactIr({
-      documentId: options.documentId,
-      documentRole: options.documentRole,
-      versionId: options.versionId,
-      rawContentForHash: rawHashSeed,
-      sections,
-      tables
-    })
-  }
-
-  if (ext === '.xlsx') {
-    const { tables } = parseXlsxBuffer(rawBuf)
-    return parseClinicalDocumentToFactIr({
-      documentId: options.documentId,
-      documentRole: options.documentRole,
-      versionId: options.versionId,
-      rawContentForHash: rawHashSeed,
-      sections: [],
-      tables
-    })
-  }
-
-  if (ext === '.pdf') {
-    const { sections } = parsePdfBuffer(rawBuf)
-    return parseClinicalDocumentToFactIr({
-      documentId: options.documentId,
-      documentRole: options.documentRole,
-      versionId: options.versionId,
-      rawContentForHash: rawHashSeed,
-      sections,
-      tables: []
-    })
-  }
-
-  // .csv / .tsv / .md / .txt
-  const text = rawBuf.toString('utf8').replace(/^\uFEFF/, '')
-  if (ext === '.csv' || ext === '.tsv') {
-    const delim = ext === '.tsv' ? '\t' : ','
-    const lines = text
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter((l) => l && !l.startsWith('#'))
-    const grid = lines.map((l) => l.split(delim).map((c) => c.replace(/^"|"$/g, '').trim()))
-    return parseClinicalDocumentToFactIr({
-      documentId: options.documentId,
-      documentRole: options.documentRole,
-      versionId: options.versionId,
-      rawContentForHash: text,
-      sections: [],
-      tables:
-        grid.length >= 2
-          ? [{ tableId: 'CSV-SOA-1', pageNumber: 1, headers: grid[0], rows: grid.slice(1) }]
-          : []
-    })
-  }
-
-  const paras = text
-    .split(/\r?\n\r?\n+/)
-    .map((p) => p.trim())
-    .filter(Boolean)
-  return parseClinicalDocumentToFactIr({
+  const role: 'PROTOCOL' | 'SOA' | 'ICF' =
+    options.documentRole === 'SOA' || options.documentRole === 'ICF'
+      ? options.documentRole
+      : 'PROTOCOL'
+  const { ir } = ingestClinicalFileWithPreview({
     documentId: options.documentId,
-    documentRole: options.documentRole,
+    documentRole: role,
     versionId: options.versionId,
-    rawContentForHash: text,
-    sections: paras.length > 0 ? [{ pageNumber: 1, heading: 'Document Body', paragraphs: paras }] : [],
-    tables: []
+    filePath: options.filePath
   })
+  if (options.documentRole === 'OTHER') {
+    return { ...ir, documentRole: 'OTHER' }
+  }
+  return ir
 }

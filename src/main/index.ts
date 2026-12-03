@@ -1,5 +1,5 @@
 import { netFetchStandard } from './network-fetch-electron'
-import { registerClinArcIpcHandlers } from './clinarc/ipc-handlers.ts'
+import { ClinArcMainCoordinator, registerClinArcIpcHandlers } from './clinarc/ipc-handlers.ts'
 import { isRuntimeProcessAlive } from './runtime-stop-confirmation'
 import { readServiceLifetime } from './local-service-lifetime'
 import { assertDesktopRuntimeRestartAllowed } from './desktop-runtime-recovery'
@@ -737,7 +737,18 @@ async function startDesktop(): Promise<void> {
   registerWindowsTitleBarIpc({ isMainWindow })
   registerWindowCloseIpcHandler()
   registerWindowFindIpcHandlers()
-  registerClinArcIpcHandlers(ipcMainHandle as (channel: string, listener: (_event: unknown, payload: never) => unknown) => void)
+  registerClinArcIpcHandlers(
+    ipcMainHandle as (channel: string, listener: (_event: unknown, payload: never) => unknown) => void,
+    new ClinArcMainCoordinator({ sessionIndexDir: join(profilePath, 'clinarc-sessions') }),
+    {
+      showOpenDialog: (opts) =>
+        dialog.showOpenDialog({
+          title: opts.title,
+          properties: [...opts.properties],
+          filters: opts.filters?.map((f) => ({ name: f.name, extensions: [...f.extensions] }))
+        })
+    }
+  )
   ipcMainHandle('window:open-connect-mobile', () => {
     throw new Error('Mobile pairing is disabled in ClinArc.')
   })

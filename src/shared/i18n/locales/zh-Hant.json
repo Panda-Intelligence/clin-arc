@@ -9111,6 +9111,18 @@
     "Rationale note": "裁決理由備註（駁回或延後必填）",
     "Confirm issue": "確認衝突",
     "Dismiss false positive": "駁回誤報",
-    "Defer with note": "附備註延後"
+    "Defer with note": "附備註延後",
+    "Browse file": "選擇檔案",
+    "Select folder": "選擇目錄",
+    "Drop clinical file here or browse": "將臨床文件拖入此處或點擊選擇",
+    "Saved review sessions": "已儲存審閱工作階段",
+    "Evidence bundle passphrase (min 8 chars)": "證據包加密口令（至少 8 位）",
+    "Verify bundle": "校驗加密證據包",
+    "Bundle chain verified": "證據包解密與雜湊鏈校驗通過",
+    "Bundle verification failed": "證據包校驗未通過",
+    "Document anchor preview": "原文結構與錨點定位預覽",
+    "Jump to anchor": "定位至原文錨點",
+    "Event chain": "審閱雜湊鏈",
+    "Resolve verification": "核實通過"
   }
 }

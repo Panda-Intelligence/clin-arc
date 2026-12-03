@@ -2740,7 +2740,7 @@
     "Restoring…": "Восстановление...",
     "Result": "Результат",
     "Resume": "Продолжить",
-    "Resume session": "Продолжить сессию",
+    "Resume session": "Возобновить сессию",
     "Resuming session": "Продолжение сессии",
     "Resuming…": "Продолжение...",
     "Retained entries begin {{time}}.": "Оставленные записи начинаются {{time}}.",
@@ -9628,6 +9628,18 @@
     "Rationale note": "Обоснование решения",
     "Confirm issue": "Подтвердить проблему",
     "Dismiss false positive": "Отклонить ложное срабатывание",
-    "Defer with note": "Отложить с примечанием"
+    "Defer with note": "Отложить с примечанием",
+    "Browse file": "Выбрать файл",
+    "Select folder": "Выбрать папку",
+    "Drop clinical file here or browse": "Перетащите клинический файл сюда или выберите",
+    "Saved review sessions": "Сохранённые сессии проверки",
+    "Evidence bundle passphrase (min 8 chars)": "Парольная фраза пакета (мин. 8 символов)",
+    "Verify bundle": "Проверить пакет",
+    "Bundle chain verified": "Пакет доказательств и хеш-цепочка подтверждены",
+    "Bundle verification failed": "Ошибка проверки пакета",
+    "Document anchor preview": "Предпросмотр документа и якорей",
+    "Jump to anchor": "Перейти к якорю",
+    "Event chain": "Цепочка событий",
+    "Resolve verification": "Подтвердить проверку"
   }
 }

@@ -9471,6 +9471,18 @@
     "Rationale note": "Nota de justificación",
     "Confirm issue": "Confirmar incidencia",
     "Dismiss false positive": "Descartar falso positivo",
-    "Defer with note": "Posponer con nota"
+    "Defer with note": "Posponer con nota",
+    "Browse file": "Seleccionar archivo",
+    "Select folder": "Seleccionar carpeta",
+    "Drop clinical file here or browse": "Arrastre el archivo clínico aquí o selecciónelo",
+    "Saved review sessions": "Sesiones de revisión guardadas",
+    "Evidence bundle passphrase (min 8 chars)": "Frase de contraseña del paquete (mín. 8 caracteres)",
+    "Verify bundle": "Verificar paquete",
+    "Bundle chain verified": "Paquete y cadena hash verificados",
+    "Bundle verification failed": "Falló la verificación del paquete",
+    "Document anchor preview": "Vista previa de documento y anclajes",
+    "Jump to anchor": "Ir al anclaje",
+    "Event chain": "Cadena de eventos",
+    "Resolve verification": "Resolver verificación"
   }
 }

@@ -1,15 +1,33 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft, AlertTriangle, CheckCircle2, FileSpreadsheet, FileText, Play } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  FileSpreadsheet,
+  FileText,
+  FolderOpen,
+  History,
+  KeyRound,
+  LocateFixed,
+  Play,
+  ShieldCheck,
+  Upload
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useNavigationStore } from '@/stores/navigation-store'
 import type {
+  ClinArcDocumentPreviewModel,
+  ClinArcEvidenceVerificationOutcome,
+  ClinArcFindingAnchor,
   ClinArcPreCheckSnapshot,
+  ClinArcSavedSessionSummary,
   ClinArcWorkbenchFinding
 } from '../../../../shared/clinarc/ipc-contract'
 
 type FilterState = 'ALL' | 'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION' | 'INSUFFICIENT_EVIDENCE'
+type DocRole = 'PROTOCOL' | 'SOA' | 'ICF'
 
 export const ClinArcReviewWorkbench = (): React.JSX.Element => {
   const { t } = useTranslation()
@@ -19,22 +37,123 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
   const [soaPath, setSoaPath] = useState('')
   const [icfPath, setIcfPath] = useState('')
   const [outputDir, setOutputDir] = useState('')
+  const [sessionIdInput, setSessionIdInput] = useState(() => `session-${Date.now()}`)
+
+  const [savedSessions, setSavedSessions] = useState<readonly ClinArcSavedSessionSummary[]>([])
   const [snapshot, setSnapshot] = useState<ClinArcPreCheckSnapshot | null>(null)
   const [selectedFindingId, setSelectedFindingId] = useState<string | null>(null)
+  const [activePreviewRole, setActivePreviewRole] = useState<DocRole>('PROTOCOL')
+  const [activeAnchor, setActiveAnchor] = useState<ClinArcFindingAnchor | null>(null)
+
   const [filter, setFilter] = useState<FilterState>('ALL')
   const [rationale, setRationale] = useState('')
+  const [bundlePassphrase, setBundlePassphrase] = useState('')
+  const [lastEncryptedBundlePath, setLastEncryptedBundlePath] = useState<string | null>(null)
+  const [verificationOutcome, setVerificationOutcome] =
+    useState<ClinArcEvidenceVerificationOutcome | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  const visibleFindings: readonly ClinArcWorkbenchFinding[] =
-    snapshot?.findings.filter((f) => filter === 'ALL' || f.state === filter) ?? []
+  const previewContainerRef = useRef<HTMLDivElement | null>(null)
 
-  const selectedFinding =
-    visibleFindings.find((f) => f.findingId === selectedFindingId) ?? visibleFindings[0] ?? null
+  const refreshSavedSessions = useCallback(async () => {
+    if (!window.clinarc?.listSessions) return
+    try {
+      const list = await window.clinarc.listSessions()
+      setSavedSessions(list)
+    } catch {
+      // Ignore if registry is empty before first run
+    }
+  }, [])
+
+  useEffect(() => {
+    void refreshSavedSessions()
+  }, [refreshSavedSessions])
+
+  const visibleFindings: readonly ClinArcWorkbenchFinding[] = useMemo(
+    () => snapshot?.findings.filter((f) => filter === 'ALL' || f.state === filter) ?? [],
+    [snapshot, filter]
+  )
+
+  const selectedFinding = useMemo(
+    () => visibleFindings.find((f) => f.findingId === selectedFindingId) ?? visibleFindings[0] ?? null,
+    [visibleFindings, selectedFindingId]
+  )
+
+  const jumpToAnchor = useCallback((anchor: ClinArcFindingAnchor) => {
+    setActivePreviewRole(anchor.documentRole)
+    setActiveAnchor(anchor)
+    requestAnimationFrame(() => {
+      const container = previewContainerRef.current
+      if (!container) return
+      const selector = anchor.cellRef
+        ? `[data-anchor-cell="${anchor.tableId ?? ''}:${anchor.cellRef}"]`
+        : `[data-anchor-page="${anchor.pageNumber}"]`
+      const el = container.querySelector<HTMLElement>(selector)
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+  }, [])
+
+  const handleSelectFinding = (finding: ClinArcWorkbenchFinding): void => {
+    setSelectedFindingId(finding.findingId)
+    const firstAnchor = finding.anchors?.[0]
+    if (firstAnchor) {
+      jumpToAnchor(firstAnchor)
+    }
+  }
+
+  const handlePickClinicalFile = async (role: DocRole): Promise<void> => {
+    setErrorMessage(null)
+    const res = await window.clinarc.pickClinicalFile({ role })
+    if (res.canceled || !res.filePath) return
+    if (role === 'PROTOCOL') setProtocolPath(res.filePath)
+    else if (role === 'SOA') setSoaPath(res.filePath)
+    else setIcfPath(res.filePath)
+  }
+
+  const handleDropFile = (role: DocRole, event: DragEvent<HTMLDivElement>): void => {
+    event.preventDefault()
+    const file = event.dataTransfer.files?.[0]
+    if (!file || !window.clinarc.resolveDroppedFilePath) return
+    const resolved = window.clinarc.resolveDroppedFilePath(file)
+    if (!resolved) return
+    if (role === 'PROTOCOL') setProtocolPath(resolved)
+    else if (role === 'SOA') setSoaPath(resolved)
+    else setIcfPath(resolved)
+  }
+
+  const handlePickOutputDirectory = async (): Promise<void> => {
+    setErrorMessage(null)
+    const res = await window.clinarc.pickOutputDirectory()
+    if (!res.canceled && res.directoryPath) {
+      setOutputDir(res.directoryPath)
+    }
+  }
+
+  const applyLoadedSnapshot = (res: ClinArcPreCheckSnapshot): void => {
+    setSnapshot(res)
+    setOutputDir(res.outputDir)
+    for (const src of res.sources ?? []) {
+      if (src.role === 'PROTOCOL') setProtocolPath(src.filePath)
+      else if (src.role === 'SOA') setSoaPath(src.filePath)
+      else if (src.role === 'ICF') setIcfPath(src.filePath)
+    }
+    const firstFinding = res.findings[0] ?? null
+    setSelectedFindingId(firstFinding?.findingId ?? null)
+    const firstAnchor = firstFinding?.anchors?.[0] ?? null
+    if (firstAnchor) {
+      setActivePreviewRole(firstAnchor.documentRole)
+      setActiveAnchor(firstAnchor)
+    } else if (res.documentPreviews?.[0]) {
+      setActivePreviewRole(res.documentPreviews[0].role)
+      setActiveAnchor(null)
+    }
+  }
 
   const handleRunPreCheck = async (): Promise<void> => {
     setErrorMessage(null)
     setStatusMessage(null)
+    setVerificationOutcome(null)
     try {
       const sources = [
         protocolPath.trim()
@@ -49,20 +168,38 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
       ].filter((item): item is NonNullable<typeof item> => item !== null)
 
       const res = await window.clinarc.runPreCheck({
-        sessionId: 'local-workbench-session',
+        sessionId: sessionIdInput.trim() || `session-${Date.now()}`,
         outputDir: outputDir.trim(),
         actorAlias: 'local.reviewer',
         sources
       })
-      setSnapshot(res)
-      setSelectedFindingId(res.findings[0]?.findingId ?? null)
+      applyLoadedSnapshot(res)
+      await refreshSavedSessions()
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleResumeSavedSession = async (stateFilePath: string): Promise<void> => {
+    setErrorMessage(null)
+    setStatusMessage(null)
+    setVerificationOutcome(null)
+    try {
+      const restored = await window.clinarc.loadSession({ stateFilePath })
+      setSessionIdInput(restored.sessionId)
+      applyLoadedSnapshot(restored)
+      setStatusMessage(restored.outputDir)
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err))
     }
   }
 
   const handleDisposition = async (
-    action: 'ACCEPT_CONFLICT' | 'DISMISS_FALSE_POSITIVE' | 'DEFER_WITH_NOTE'
+    action:
+      | 'ACCEPT_CONFLICT'
+      | 'DISMISS_FALSE_POSITIVE'
+      | 'DEFER_WITH_NOTE'
+      | 'RESOLVE_VERIFICATION'
   ): Promise<void> => {
     if (!snapshot || !selectedFinding) return
     setErrorMessage(null)
@@ -76,6 +213,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
       })
       setSnapshot(updated)
       setRationale('')
+      await refreshSavedSessions()
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err))
     }
@@ -84,12 +222,35 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
   const handleExportQa = async (): Promise<void> => {
     if (!snapshot) return
     setErrorMessage(null)
+    setVerificationOutcome(null)
     try {
       const out = await window.clinarc.exportQaReport({
         sessionId: snapshot.sessionId,
-        actorAlias: 'local.reviewer'
+        actorAlias: 'local.reviewer',
+        passphrase: bundlePassphrase.trim() || undefined
       })
       setStatusMessage(out.outputDir)
+      if (out.encryptedBundlePath) {
+        setLastEncryptedBundlePath(out.encryptedBundlePath)
+      }
+      await refreshSavedSessions()
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleVerifyBundle = async (): Promise<void> => {
+    const targetPath =
+      lastEncryptedBundlePath ??
+      (snapshot ? `${snapshot.outputDir}/ClinArc_Evidence_Bundle.enc.json` : '')
+    if (!targetPath || !bundlePassphrase.trim()) return
+    setErrorMessage(null)
+    try {
+      const result = await window.clinarc.verifyEvidenceBundle({
+        bundlePath: targetPath,
+        passphrase: bundlePassphrase.trim()
+      })
+      setVerificationOutcome(result)
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err))
     }
@@ -109,9 +270,14 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
     }
   }
 
+  const activeDocumentPreview: ClinArcDocumentPreviewModel | null = useMemo(() => {
+    const previews = snapshot?.documentPreviews ?? []
+    return previews.find((d) => d.role === activePreviewRole) ?? previews[0] ?? null
+  }, [snapshot, activePreviewRole])
+
   return (
     <main className="flex h-svh flex-col overflow-hidden bg-bg-10 text-text-000">
-      <header className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-3.5">
         <div className="flex items-center gap-3">
           <Button
             type="button"
@@ -127,8 +293,25 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
           <span className="rounded-md bg-bg-300 px-2 py-0.5 text-xs text-text-100">
             {t('Local consistency pre-check')}
           </span>
+          {snapshot?.latestEventHash ? (
+            <span className="rounded-md border border-border px-2 py-0.5 font-mono text-[11px] text-text-100">
+              {t('Event chain')}: {snapshot.eventCount ?? 1} · {snapshot.latestEventHash.slice(0, 12)}
+            </span>
+          ) : null}
         </div>
-        <div className="flex items-center gap-2">
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <KeyRound className="size-3.5 text-text-100" aria-hidden="true" />
+            <Input
+              type="password"
+              value={bundlePassphrase}
+              onChange={(e) => setBundlePassphrase(e.target.value)}
+              placeholder={t('Evidence bundle passphrase (min 8 chars)')}
+              aria-label={t('Evidence bundle passphrase (min 8 chars)')}
+              className="h-8 w-56 text-xs"
+            />
+          </div>
           <Button
             type="button"
             variant="outline"
@@ -138,6 +321,16 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
           >
             <FileText className="size-3.5" aria-hidden="true" />
             <span>{t('Export QA report')}</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!bundlePassphrase.trim() || (!snapshot && !lastEncryptedBundlePath)}
+            onClick={() => void handleVerifyBundle()}
+          >
+            <ShieldCheck className="size-3.5" aria-hidden="true" />
+            <span>{t('Verify bundle')}</span>
           </Button>
           <Button
             type="button"
@@ -153,19 +346,53 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
       </header>
 
       {errorMessage ? (
-        <div role="alert" className="mx-6 mt-3 rounded-xl border border-danger-000/40 bg-danger-900 px-4 py-2.5 text-xs text-danger-000">
+        <div
+          role="alert"
+          className="mx-6 mt-3 rounded-xl border border-danger-000/40 bg-danger-900 px-4 py-2 text-xs text-danger-000"
+        >
           {errorMessage}
         </div>
       ) : null}
+
       {statusMessage ? (
-        <div role="status" className="mx-6 mt-3 flex items-center gap-2 rounded-xl border border-border bg-bg-000 px-4 py-2.5 text-xs text-text-000">
+        <div
+          role="status"
+          className="mx-6 mt-3 flex items-center gap-2 rounded-xl border border-border bg-bg-000 px-4 py-2 text-xs text-text-000"
+        >
           <CheckCircle2 className="size-4 text-success-000" aria-hidden="true" />
           <span>{statusMessage}</span>
         </div>
       ) : null}
 
+      {verificationOutcome ? (
+        <div
+          role="status"
+          className={`mx-6 mt-3 flex items-center justify-between gap-2 rounded-xl border px-4 py-2 text-xs ${
+            verificationOutcome.valid
+              ? 'border-border bg-bg-000 text-text-000'
+              : 'border-danger-000/40 bg-danger-900 text-danger-000'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
+            <span className="font-medium">
+              {verificationOutcome.valid ? t('Bundle chain verified') : t('Bundle verification failed')}
+            </span>
+            <span>
+              {verificationOutcome.valid
+                ? `${verificationOutcome.eventCount} events · SHA-256 ${verificationOutcome.latestEventHash.slice(0, 16)}...`
+                : verificationOutcome.failureReason}
+            </span>
+          </div>
+          <span className="font-mono text-[11px]">{verificationOutcome.kdf}</span>
+        </div>
+      ) : null}
+
       {snapshot && snapshot.parseBlindSpots.length > 0 ? (
-        <div role="alert" className="mx-6 mt-3 flex items-center gap-2 rounded-xl border border-danger-000/40 bg-danger-900 px-4 py-2.5 text-xs text-danger-000">
+        <div
+          role="alert"
+          className="mx-6 mt-3 flex items-center gap-2 rounded-xl border border-danger-000/40 bg-danger-900 px-4 py-2 text-xs text-danger-000"
+        >
           <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
           <span className="font-medium">{t('Parse blind-spot warning')}</span>
           <span>
@@ -175,58 +402,237 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
       ) : null}
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-6 lg:grid-cols-12">
-        {/* Left Pane: Read-Only Source Paths & Verbatim Evidence Anchors */}
-        <section className="flex min-h-0 flex-col gap-4 rounded-2xl bg-bg-000 p-4 shadow-card lg:col-span-5">
-          <h2 className="text-sm font-semibold">{t('Source files')}</h2>
-          <div className="space-y-2.5">
-            <Input
-              value={protocolPath}
-              onChange={(e) => setProtocolPath(e.target.value)}
-              placeholder={t('Protocol file path')}
-              aria-label={t('Protocol file path')}
-            />
-            <Input
-              value={soaPath}
-              onChange={(e) => setSoaPath(e.target.value)}
-              placeholder={t('SoA file path')}
-              aria-label={t('SoA file path')}
-            />
-            <Input
-              value={icfPath}
-              onChange={(e) => setIcfPath(e.target.value)}
-              placeholder={t('ICF file path')}
-              aria-label={t('ICF file path')}
-            />
-            <Input
-              value={outputDir}
-              onChange={(e) => setOutputDir(e.target.value)}
-              placeholder={t('Output directory')}
-              aria-label={t('Output directory')}
-            />
-            <Button type="button" size="sm" className="w-full gap-1.5" onClick={() => void handleRunPreCheck()}>
-              <Play className="size-3.5" aria-hidden="true" />
-              <span>{t('Run pre-check')}</span>
-            </Button>
+        {/* Left Pane: Native Source Pickers + Saved Sessions + Structured Anchor Document Preview */}
+        <section className="flex min-h-0 flex-col gap-3 rounded-2xl bg-bg-000 p-4 shadow-card lg:col-span-6">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">{t('Source files')}</h2>
+            {savedSessions.length > 0 ? (
+              <div className="flex items-center gap-1.5 text-xs">
+                <History className="size-3.5 text-text-100" aria-hidden="true" />
+                <span className="text-text-100">{t('Saved review sessions')}:</span>
+                {savedSessions.slice(0, 2).map((sess) => (
+                  <Button
+                    key={sess.stateFilePath}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => void handleResumeSavedSession(sess.stateFilePath)}
+                    title={sess.outputDir}
+                  >
+                    {t('Resume session')} ({sess.sessionId})
+                  </Button>
+                ))}
+              </div>
+            ) : null}
           </div>
 
-          <div className="mt-2 flex min-h-0 flex-1 flex-col border-t border-border pt-3">
-            <h3 className="mb-2 text-xs font-semibold text-text-100">{t('Source quotes and anchors')}</h3>
-            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto text-xs">
-              {selectedFinding ? (
-                selectedFinding.verbatimQuotes.map((quote, idx) => (
-                  <div key={idx} className="rounded-lg border border-border bg-bg-10 p-3 leading-5">
-                    {quote}
-                  </div>
-                ))
+          <div className="grid gap-2">
+            {(
+              [
+                ['PROTOCOL', protocolPath, setProtocolPath, t('Protocol file path')],
+                ['SOA', soaPath, setSoaPath, t('SoA file path')],
+                ['ICF', icfPath, setIcfPath, t('ICF file path')]
+              ] as const
+            ).map(([role, val, setter, placeholder]) => (
+              <div
+                key={role}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => handleDropFile(role, e)}
+                className="flex items-center gap-2 rounded-lg border border-dashed border-border p-1.5"
+                title={t('Drop clinical file here or browse')}
+              >
+                <span className="w-16 shrink-0 rounded bg-bg-200 px-1.5 py-1 text-center font-mono text-[11px] font-medium">
+                  {role}
+                </span>
+                <Input
+                  value={val}
+                  onChange={(e) => setter(e.target.value)}
+                  placeholder={placeholder}
+                  aria-label={placeholder}
+                  className="h-7 flex-1 text-xs"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 shrink-0 gap-1 px-2 text-xs"
+                  onClick={() => void handlePickClinicalFile(role)}
+                >
+                  <Upload className="size-3" aria-hidden="true" />
+                  <span>{t('Browse file')}</span>
+                </Button>
+              </div>
+            ))}
+
+            <div className="flex items-center gap-2">
+              <Input
+                value={outputDir}
+                onChange={(e) => setOutputDir(e.target.value)}
+                placeholder={t('Output directory')}
+                aria-label={t('Output directory')}
+                className="h-8 flex-1 text-xs"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 shrink-0 gap-1 px-2.5 text-xs"
+                onClick={() => void handlePickOutputDirectory()}
+              >
+                <FolderOpen className="size-3.5" aria-hidden="true" />
+                <span>{t('Select folder')}</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 shrink-0 gap-1.5 px-3 text-xs"
+                onClick={() => void handleRunPreCheck()}
+              >
+                <Play className="size-3.5" aria-hidden="true" />
+                <span>{t('Run pre-check')}</span>
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex min-h-0 flex-1 flex-col border-t border-border pt-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-text-100">
+                {t('Document anchor preview')}
+              </h3>
+              <div className="flex items-center gap-1">
+                {(snapshot?.documentPreviews ?? []).map((doc) => (
+                  <Button
+                    key={doc.documentId}
+                    type="button"
+                    size="sm"
+                    variant={activeDocumentPreview?.documentId === doc.documentId ? 'default' : 'outline'}
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => setActivePreviewRole(doc.role)}
+                  >
+                    {doc.role} · {doc.fileName}
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            <div
+              ref={previewContainerRef}
+              className="min-h-0 flex-1 space-y-3 overflow-y-auto rounded-xl border border-border bg-bg-10 p-3 text-xs"
+            >
+              {!activeDocumentPreview ? (
+                <div className="space-y-2">
+                  <p className="text-muted-foreground">{t('Source quotes and anchors')}</p>
+                  {selectedFinding?.verbatimQuotes.map((quote, idx) => (
+                    <div key={idx} className="rounded-lg border border-border bg-bg-000 p-3 leading-5">
+                      {quote}
+                    </div>
+                  ))}
+                </div>
               ) : (
-                <p className="text-muted-foreground">{t('No findings match the current filter.')}</p>
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-[11px] text-text-100">
+                    <span className="font-medium">
+                      {activeDocumentPreview.fileName} ({activeDocumentPreview.parseStatus})
+                    </span>
+                    <span className="font-mono">
+                      SHA-256 {activeDocumentPreview.sha256.slice(0, 16)}...
+                    </span>
+                  </div>
+
+                  {activeDocumentPreview.sections.map((sec, sIdx) => (
+                    <div
+                      key={`sec-${sIdx}`}
+                      data-anchor-page={sec.pageNumber}
+                      className="space-y-1.5 rounded-lg bg-bg-000 p-2.5"
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-text-100">
+                        <span>{sec.heading}</span>
+                        <span className="font-mono">P{sec.pageNumber}</span>
+                      </div>
+                      {sec.paragraphs.map((para, pIdx) => {
+                        const isMatchedQuote =
+                          activeAnchor?.documentRole === activeDocumentPreview.role &&
+                          !activeAnchor.cellRef &&
+                          activeAnchor.verbatimQuote === para
+                        return (
+                          <p
+                            key={`p-${pIdx}`}
+                            className={`rounded px-2 py-1 leading-5 ${
+                              isMatchedQuote
+                                ? 'bg-bg-300 font-medium ring-2 ring-text-000'
+                                : ''
+                            }`}
+                          >
+                            {para}
+                          </p>
+                        )
+                      })}
+                    </div>
+                  ))}
+
+                  {activeDocumentPreview.tables.map((tbl) => (
+                    <div key={tbl.tableId} className="space-y-2 rounded-lg bg-bg-000 p-2.5">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-text-100">
+                        <span>{tbl.tableId}</span>
+                        <span className="font-mono">P{tbl.pageNumber}</span>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse text-left text-[11px]">
+                          <thead>
+                            <tr className="border-b border-border bg-bg-200">
+                              {tbl.headers.map((h, hIdx) => (
+                                <th key={hIdx} className="px-2 py-1.5 font-semibold">
+                                  {h}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {tbl.rows.map((row) => (
+                              <tr key={row.rowIndex} className="border-b border-border/60">
+                                {row.cells.map((cell) => {
+                                  const isHighlightedCell =
+                                    activeAnchor?.documentRole === activeDocumentPreview.role &&
+                                    activeAnchor.tableId === tbl.tableId &&
+                                    activeAnchor.cellRef === cell.cellRef
+                                  return (
+                                    <td
+                                      key={cell.colIndex}
+                                      data-anchor-cell={`${tbl.tableId}:${cell.cellRef}`}
+                                      className={`px-2 py-1.5 ${
+                                        isHighlightedCell
+                                          ? 'bg-bg-300 font-semibold ring-2 ring-text-000'
+                                          : ''
+                                      }`}
+                                      title={cell.cellRef}
+                                    >
+                                      {cell.text || '—'}
+                                    </td>
+                                  )
+                                })}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      {tbl.footnotes.length > 0 ? (
+                        <div className="space-y-0.5 border-t border-border pt-1.5 text-[11px] text-text-100">
+                          {tbl.footnotes.map((fn, fIdx) => (
+                            <p key={fIdx}>{fn}</p>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </>
               )}
             </div>
           </div>
         </section>
 
-        {/* Right Pane: Tri-State Findings & Human Disposition Controls */}
-        <section className="flex min-h-0 flex-col gap-3 rounded-2xl bg-bg-000 p-4 shadow-card lg:col-span-7">
+        {/* Right Pane: Tri-State Findings, Clickable Anchor Chips & Human Disposition Controls */}
+        <section className="flex min-h-0 flex-col gap-3 rounded-2xl bg-bg-000 p-4 shadow-card lg:col-span-6">
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
@@ -255,27 +661,60 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
                 {t('No findings match the current filter.')}
               </p>
             ) : (
-              visibleFindings.map((f) => (
-                <button
-                  key={f.findingId}
-                  type="button"
-                  onClick={() => setSelectedFindingId(f.findingId)}
-                  className="flex w-full flex-col gap-1 rounded-xl border border-border p-3 text-left hover:bg-bg-200"
-                >
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold">{f.ruleId}</span>
-                    <span className="rounded bg-bg-300 px-1.5 py-0.5 text-[11px]">
-                      {f.disposition ?? f.state}
-                    </span>
+              visibleFindings.map((f) => {
+                const isSelected = selectedFinding?.findingId === f.findingId
+                return (
+                  <div
+                    key={f.findingId}
+                    onClick={() => handleSelectFinding(f)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') handleSelectFinding(f)
+                    }}
+                    className={`flex w-full cursor-pointer flex-col gap-1.5 rounded-xl border p-3 text-left hover:bg-bg-200 ${
+                      isSelected ? 'border-text-000 bg-bg-10' : 'border-border'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold">{f.ruleId}</span>
+                      <span className="rounded bg-bg-300 px-1.5 py-0.5 text-[11px]">
+                        {f.disposition ?? f.state}
+                      </span>
+                    </div>
+                    <p className="text-xs text-text-100">{f.summary}</p>
+                    {f.anchors && f.anchors.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {f.anchors.map((anc, aIdx) => (
+                          <button
+                            key={aIdx}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setSelectedFindingId(f.findingId)
+                              jumpToAnchor(anc)
+                            }}
+                            className="inline-flex items-center gap-1 rounded border border-border bg-bg-000 px-1.5 py-0.5 font-mono text-[10px] hover:bg-bg-300"
+                            title={t('Jump to anchor')}
+                          >
+                            <LocateFixed className="size-2.5" aria-hidden="true" />
+                            <span>
+                              {anc.documentRole} · P{anc.pageNumber}
+                              {anc.cellRef ? ` · ${anc.cellRef}` : ''}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
-                  <p className="text-xs text-text-100">{f.summary}</p>
-                </button>
-              ))
+                )
+              })
             )}
           </div>
 
           {selectedFinding ? (
             <div className="space-y-2 border-t border-border pt-3">
+              <p className="text-[11px] text-text-100">{selectedFinding.remediationGuidance}</p>
               <Input
                 value={rationale}
                 onChange={(e) => setRationale(e.target.value)}
@@ -290,6 +729,14 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
                   onClick={() => void handleDisposition('ACCEPT_CONFLICT')}
                 >
                   {t('Confirm issue')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleDisposition('RESOLVE_VERIFICATION')}
+                >
+                  {t('Resolve verification')}
                 </Button>
                 <Button
                   type="button"

@@ -98,6 +98,17 @@ const prs = [
       '- Enforce `cloudflare/kumo@kumo-design` design rules via automated static audit (`test/kumo-dashboard.node.test.ts`): `@source` + `@import "@cloudflare/kumo/styles"` before `@import "tailwindcss"`, `#root { isolation: isolate; }`, 14px body text, sentence-case headings, zero `font-bold` / `tracking-*` / `transition-colors` / `dark:*` / raw Tailwind colors, non-nested `LayerCard`, and always-mounted `Dialog.Root`.',
       '- Add constant-time SHA-256 `timingSafeEqual` bearer-authenticated `/v1/admin/*` endpoints and normalize rejected ingress field reasons so caller strings never enter admin metrics (zero clinical document text, quotes, or paths).'
     ].join('\n')
+  },
+  {
+    branch: 'clinarc/w5-workbench-persistence-and-preview',
+    title: 'feat(workbench): native file dialogs, durable session recovery, passphrase bundle verifier, and anchor preview',
+    body: [
+      '## Summary',
+      '- Wire Electron native dialog.showOpenDialog file/output-folder pickers and drag-and-drop path resolution (webUtils.getPathForFile).',
+      '- Persist ClinArc_Session_State.json and session registry index across restarts with fail-closed SHA-256 source-file and review-event hash-chain verification.',
+      '- Upgrade encrypted evidence bundle to scrypt-n16384-r8-p1 passphrase key derivation + AES-256-GCM with inline bundle verifier.',
+      '- Render structured read-only Protocol/SoA/ICF sections and R{r}C{c} table previews with click-to-jump anchor highlighting.'
+    ].join('\n')
   }
 ]
 

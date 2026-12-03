@@ -1,9 +1,15 @@
-import { createHash, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
-import { mkdirSync, writeFileSync, realpathSync } from 'node:fs'
+import {
+  createHash,
+  createCipheriv,
+  createDecipheriv,
+  randomBytes,
+  scryptSync
+} from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 
 // Master Plan v004 §3, §4.3, §6, §9.5:
-// Human Review State Machine + Hash-Chained Verifiable Review Event Log + Non-CSR QA Review Report Exporter
+// Human Review State Machine + Durable Session Snapshot + Passphrase-Derived AES-256-GCM Bundle & Verifier
 
 export const QA_REPORT_BANNER_ZH =
   'ClinArc 本地方案一致性预审 · QA 审阅报告（非 CSR 临床研究报告，仅供人工审阅辅助，不声明 21 CFR Part 11 认证）' as const
@@ -41,6 +47,41 @@ export interface VerifiableReviewEventRecord {
   readonly eventHash: string
 }
 
+export interface PersistedReviewOwnerSnapshot {
+  readonly sourceDirReal: string
+  readonly outputDirReal: string
+  readonly inputDigests: ReadonlyArray<{
+    readonly documentId: string
+    readonly role: string
+    readonly sha256: string
+    readonly parseStatus: string
+  }>
+  readonly findings: readonly ReviewableFinding[]
+  readonly events: readonly VerifiableReviewEventRecord[]
+}
+
+export interface EncryptedEvidenceEnvelope {
+  readonly cipher: 'aes-256-gcm'
+  readonly kdf?: 'scrypt-n16384-r8-p1' | 'raw-key'
+  readonly saltHex?: string
+  readonly ivHex: string
+  readonly authTagHex: string
+  readonly ciphertextBase64: string
+}
+
+const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 } as const
+
+export function deriveEvidenceBundleKey(passphrase: string, salt16Bytes: Buffer): Buffer {
+  const normalized = passphrase.normalize('NFKC')
+  if (normalized.trim().length < 8) {
+    throw new Error('Evidence bundle passphrase must be at least 8 characters.')
+  }
+  if (salt16Bytes.length !== 16) {
+    throw new Error('Evidence bundle salt must be 16 bytes.')
+  }
+  return scryptSync(normalized, salt16Bytes, 32, SCRYPT_PARAMS)
+}
+
 function computeChainHash(payloadWithoutHash: Omit<VerifiableReviewEventRecord, 'eventHash'>): string {
   const canonical = JSON.stringify({
     sequence: payloadWithoutHash.sequence,
@@ -73,38 +114,90 @@ export function verifyReviewEventChain(events: readonly VerifiableReviewEventRec
   return { valid: true }
 }
 
+function assertDisjointDirectories(sourceDirReal: string, outputDirReal: string): void {
+  if (
+    outputDirReal === sourceDirReal ||
+    outputDirReal.startsWith(`${sourceDirReal}${sep}`) ||
+    sourceDirReal.startsWith(`${outputDirReal}${sep}`)
+  ) {
+    throw new Error(
+      'Output directory for QA 审阅报告 must be strictly disjoint from input source directory.'
+    )
+  }
+}
+
 export class HumanReviewSessionOwner {
   readonly #sourceDirReal: string
   readonly #outputDirReal: string
   readonly #findings = new Map<string, ReviewableFinding>()
   readonly #events: VerifiableReviewEventRecord[] = []
-  readonly #inputDigests: ReadonlyArray<{ documentId: string; role: string; sha256: string; parseStatus: string }>
+  readonly #inputDigests: ReadonlyArray<{
+    documentId: string
+    role: string
+    sha256: string
+    parseStatus: string
+  }>
 
   constructor(options: {
     sourceDir: string
     outputDir: string
     actorAlias: string
-    inputDigests: ReadonlyArray<{ documentId: string; role: string; sha256: string; parseStatus: string }>
+    inputDigests: ReadonlyArray<{
+      documentId: string
+      role: string
+      sha256: string
+      parseStatus: string
+    }>
     initialFindings: readonly ReviewableFinding[]
+    restoredEvents?: readonly VerifiableReviewEventRecord[]
   }) {
     mkdirSync(options.outputDir, { recursive: true })
     this.#sourceDirReal = realpathSync(resolve(options.sourceDir))
     this.#outputDirReal = realpathSync(resolve(options.outputDir))
-    if (
-      this.#outputDirReal === this.#sourceDirReal ||
-      this.#outputDirReal.startsWith(`${this.#sourceDirReal}${sep}`) ||
-      this.#sourceDirReal.startsWith(`${this.#outputDirReal}${sep}`)
-    ) {
-      throw new Error('Output directory for QA 审阅报告 must be strictly disjoint from input source directory.')
-    }
+    assertDisjointDirectories(this.#sourceDirReal, this.#outputDirReal)
     this.#inputDigests = options.inputDigests
     for (const f of options.initialFindings) {
       this.#findings.set(f.findingId, { ...f })
     }
-    this.#appendEvent({
-      eventType: 'SESSION_INITIALIZED',
-      actorAlias: options.actorAlias
+
+    if (options.restoredEvents) {
+      if (options.restoredEvents.length === 0) {
+        throw new Error('Restored review session must contain at least one event record.')
+      }
+      const chainCheck = verifyReviewEventChain(options.restoredEvents)
+      if (!chainCheck.valid) {
+        throw new Error(
+          `Tampered review event chain detected at sequence ${chainCheck.brokenAtSequence ?? 'unknown'}.`
+        )
+      }
+      this.#events.push(...options.restoredEvents)
+    } else {
+      this.#appendEvent({
+        eventType: 'SESSION_INITIALIZED',
+        actorAlias: options.actorAlias
+      })
+    }
+  }
+
+  static fromPersistedSnapshot(snapshot: PersistedReviewOwnerSnapshot): HumanReviewSessionOwner {
+    return new HumanReviewSessionOwner({
+      sourceDir: snapshot.sourceDirReal,
+      outputDir: snapshot.outputDirReal,
+      actorAlias: snapshot.events[0]?.actorAlias ?? 'restored.reviewer',
+      inputDigests: snapshot.inputDigests,
+      initialFindings: snapshot.findings,
+      restoredEvents: snapshot.events
     })
+  }
+
+  toPersistedSnapshot(): PersistedReviewOwnerSnapshot {
+    return {
+      sourceDirReal: this.#sourceDirReal,
+      outputDirReal: this.#outputDirReal,
+      inputDigests: this.#inputDigests,
+      findings: Array.from(this.#findings.values()),
+      events: [...this.#events]
+    }
   }
 
   recordDisposition(input: {
@@ -120,7 +213,9 @@ export class HumanReviewSessionOwner {
       (input.action === 'DISMISS_FALSE_POSITIVE' || input.action === 'DEFER_WITH_NOTE') &&
       (!input.rationale || input.rationale.trim().length < 5)
     ) {
-      throw new Error(`Action ${input.action} requires an explicit human reviewer rationale (>= 5 chars).`)
+      throw new Error(
+        `Action ${input.action} requires an explicit human reviewer rationale (>= 5 chars).`
+      )
     }
 
     target.disposition = input.action
@@ -137,12 +232,43 @@ export class HumanReviewSessionOwner {
     return { ...target }
   }
 
-  exportQaReviewReport(actorAlias: string, encryptionKey32Bytes?: Buffer): {
+  exportQaReviewReport(
+    actorAlias: string,
+    encryptionKeyOrPassphrase?: Buffer | { readonly passphrase: string }
+  ): {
     readonly markdownPath: string
     readonly jsonPath: string
     readonly csvPath: string
     readonly encryptedBundlePath?: string
+    readonly keyDerivation?: 'scrypt-passphrase' | 'ephemeral-random'
   } {
+    // Validate and derive key BEFORE appending QA_REPORT_EXPORTED so rejected passphrases never mutate the hash chain.
+    let preparedCrypto:
+      | {
+          readonly key32Bytes: Buffer
+          readonly saltHex?: string
+          readonly kdf: 'scrypt-n16384-r8-p1' | 'raw-key'
+          readonly keyDerivation: 'scrypt-passphrase' | 'ephemeral-random'
+        }
+      | undefined
+    if (encryptionKeyOrPassphrase) {
+      if (Buffer.isBuffer(encryptionKeyOrPassphrase)) {
+        preparedCrypto = {
+          key32Bytes: encryptionKeyOrPassphrase,
+          kdf: 'raw-key',
+          keyDerivation: 'ephemeral-random'
+        }
+      } else {
+        const salt = randomBytes(16)
+        preparedCrypto = {
+          key32Bytes: deriveEvidenceBundleKey(encryptionKeyOrPassphrase.passphrase, salt),
+          saltHex: salt.toString('hex'),
+          kdf: 'scrypt-n16384-r8-p1',
+          keyDerivation: 'scrypt-passphrase'
+        }
+      }
+    }
+
     this.#appendEvent({ eventType: 'QA_REPORT_EXPORTED', actorAlias })
 
     const findingsList = Array.from(this.#findings.values())
@@ -201,25 +327,26 @@ export class HumanReviewSessionOwner {
     writeFileSync(csvPath, `\uFEFF${csvRows}\r\n`, 'utf8')
 
     let encryptedBundlePath: string | undefined
-    if (encryptionKey32Bytes) {
+    let keyDerivation: 'scrypt-passphrase' | 'ephemeral-random' | undefined
+    if (preparedCrypto) {
       const iv = randomBytes(12)
-      const cipher = createCipheriv('aes-256-gcm', encryptionKey32Bytes, iv)
+      const cipher = createCipheriv('aes-256-gcm', preparedCrypto.key32Bytes, iv)
       const encrypted = Buffer.concat([cipher.update(reportJson, 'utf8'), cipher.final()])
       const tag = cipher.getAuthTag()
       encryptedBundlePath = join(this.#outputDirReal, 'ClinArc_Evidence_Bundle.enc.json')
-      writeFileSync(
-        encryptedBundlePath,
-        JSON.stringify({
-          cipher: 'aes-256-gcm',
-          ivHex: iv.toString('hex'),
-          authTagHex: tag.toString('hex'),
-          ciphertextBase64: encrypted.toString('base64')
-        }),
-        'utf8'
-      )
+      keyDerivation = preparedCrypto.keyDerivation
+      const envelope: EncryptedEvidenceEnvelope = {
+        cipher: 'aes-256-gcm',
+        kdf: preparedCrypto.kdf,
+        ...(preparedCrypto.saltHex ? { saltHex: preparedCrypto.saltHex } : {}),
+        ivHex: iv.toString('hex'),
+        authTagHex: tag.toString('hex'),
+        ciphertextBase64: encrypted.toString('base64')
+      }
+      writeFileSync(encryptedBundlePath, JSON.stringify(envelope, null, 2), 'utf8')
     }
 
-    return { markdownPath, jsonPath, csvPath, encryptedBundlePath }
+    return { markdownPath, jsonPath, csvPath, encryptedBundlePath, keyDerivation }
   }
 
   get events(): readonly VerifiableReviewEventRecord[] {
@@ -247,21 +374,85 @@ export class HumanReviewSessionOwner {
   }
 }
 
-export function decryptEvidenceBundle(bundleRawJson: string, key32Bytes: Buffer): string {
-  const parsed = JSON.parse(bundleRawJson) as {
-    ivHex: string
-    authTagHex: string
-    ciphertextBase64: string
+export function decryptEvidenceBundle(
+  bundleRawJson: string,
+  keyOrPassphrase: Buffer | string
+): string {
+  const parsed = JSON.parse(bundleRawJson) as EncryptedEvidenceEnvelope
+  let key32Bytes: Buffer
+  if (typeof keyOrPassphrase === 'string') {
+    if (!parsed.saltHex) {
+      throw new Error('This evidence bundle was not encrypted with a passphrase salt.')
+    }
+    key32Bytes = deriveEvidenceBundleKey(keyOrPassphrase, Buffer.from(parsed.saltHex, 'hex'))
+  } else {
+    key32Bytes = keyOrPassphrase
   }
-  const decipher = createDecipheriv(
-    'aes-256-gcm',
-    key32Bytes,
-    Buffer.from(parsed.ivHex, 'hex')
-  )
+
+  const decipher = createDecipheriv('aes-256-gcm', key32Bytes, Buffer.from(parsed.ivHex, 'hex'))
   decipher.setAuthTag(Buffer.from(parsed.authTagHex, 'hex'))
   const out = Buffer.concat([
     decipher.update(Buffer.from(parsed.ciphertextBase64, 'base64')),
     decipher.final()
   ])
   return out.toString('utf8')
+}
+
+export function verifyEncryptedEvidenceBundleWithPassphrase(
+  bundlePath: string,
+  passphrase: string
+): {
+  readonly valid: boolean
+  readonly bundlePath: string
+  readonly eventCount: number
+  readonly latestEventHash: string
+  readonly findingCount: number
+  readonly parseBlindSpotCount: number
+  readonly kdf: string
+  readonly failureReason?: string
+} {
+  try {
+    const raw = readFileSync(bundlePath, 'utf8')
+    const envelope = JSON.parse(raw) as EncryptedEvidenceEnvelope
+    const plaintext = decryptEvidenceBundle(raw, passphrase)
+    const report = JSON.parse(plaintext) as {
+      findings?: unknown[]
+      parseBlindSpotCount?: number
+      verifiableReviewEvents?: VerifiableReviewEventRecord[]
+    }
+    const events = report.verifiableReviewEvents ?? []
+    const chainCheck = verifyReviewEventChain(events)
+    if (!chainCheck.valid) {
+      return {
+        valid: false,
+        bundlePath,
+        eventCount: events.length,
+        latestEventHash: events.at(-1)?.eventHash ?? '',
+        findingCount: Array.isArray(report.findings) ? report.findings.length : 0,
+        parseBlindSpotCount: report.parseBlindSpotCount ?? 0,
+        kdf: envelope.kdf ?? 'unknown',
+        failureReason: `HASH_CHAIN_BROKEN_AT_SEQ_${chainCheck.brokenAtSequence ?? 0}`
+      }
+    }
+    return {
+      valid: true,
+      bundlePath,
+      eventCount: events.length,
+      latestEventHash: events.at(-1)?.eventHash ?? '',
+      findingCount: Array.isArray(report.findings) ? report.findings.length : 0,
+      parseBlindSpotCount: report.parseBlindSpotCount ?? 0,
+      kdf: envelope.kdf ?? 'scrypt-n16384-r8-p1'
+    }
+  } catch (err) {
+    return {
+      valid: false,
+      bundlePath,
+      eventCount: 0,
+      latestEventHash: '',
+      findingCount: 0,
+      parseBlindSpotCount: 0,
+      kdf: 'scrypt-n16384-r8-p1',
+      failureReason: err instanceof Error ? err.message : String(err)
+    }
+  }
 }

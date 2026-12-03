@@ -16,6 +16,9 @@ export interface RuleFactAnchor {
   readonly versionId: string
   readonly sha256: string
   readonly pageNumber: number
+  readonly sectionHeading?: string
+  readonly tableId?: string
+  readonly cellRef?: string
   readonly verbatimQuote: string
   readonly footnoteMarkers: readonly string[]
 }

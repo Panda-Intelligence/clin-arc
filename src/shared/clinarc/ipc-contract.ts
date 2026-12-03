@@ -4,7 +4,12 @@ export const CLINARC_IPC_CHANNELS = {
   runPreCheck: 'clinarc:run-pre-check',
   recordDisposition: 'clinarc:record-disposition',
   exportQaReport: 'clinarc:export-qa-report',
-  exportEdcDraft: 'clinarc:export-edc-draft'
+  exportEdcDraft: 'clinarc:export-edc-draft',
+  pickClinicalFile: 'clinarc:pick-clinical-file',
+  pickOutputDirectory: 'clinarc:pick-output-directory',
+  listSessions: 'clinarc:list-sessions',
+  loadSession: 'clinarc:load-session',
+  verifyEvidenceBundle: 'clinarc:verify-evidence-bundle'
 } as const
 
 export interface ClinArcSourceInputItem {
@@ -20,6 +25,17 @@ export interface ClinArcRunPreCheckRequest {
   readonly sources: readonly ClinArcSourceInputItem[]
 }
 
+export interface ClinArcFindingAnchor {
+  readonly documentId: string
+  readonly documentRole: 'PROTOCOL' | 'SOA' | 'ICF'
+  readonly pageNumber: number
+  readonly sectionHeading?: string
+  readonly tableId?: string
+  readonly cellRef?: string
+  readonly verbatimQuote: string
+  readonly footnoteMarkers: readonly string[]
+}
+
 export interface ClinArcWorkbenchFinding {
   readonly findingId: string
   readonly ruleId: string
@@ -28,12 +44,47 @@ export interface ClinArcWorkbenchFinding {
   readonly summary: string
   readonly remediationGuidance: string
   readonly verbatimQuotes: readonly string[]
+  readonly anchors?: readonly ClinArcFindingAnchor[]
   readonly disposition?:
     | 'ACCEPT_CONFLICT'
     | 'DISMISS_FALSE_POSITIVE'
     | 'DEFER_WITH_NOTE'
     | 'RESOLVE_VERIFICATION'
   readonly reviewerRationale?: string
+}
+
+export interface ClinArcDocumentPreviewSection {
+  readonly pageNumber: number
+  readonly heading: string
+  readonly paragraphs: readonly string[]
+}
+
+export interface ClinArcDocumentPreviewTableCell {
+  readonly colIndex: number
+  readonly cellRef: string
+  readonly text: string
+}
+
+export interface ClinArcDocumentPreviewTable {
+  readonly tableId: string
+  readonly pageNumber: number
+  readonly headers: readonly string[]
+  readonly rows: ReadonlyArray<{
+    readonly rowIndex: number
+    readonly cells: readonly ClinArcDocumentPreviewTableCell[]
+  }>
+  readonly footnotes: readonly string[]
+}
+
+export interface ClinArcDocumentPreviewModel {
+  readonly documentId: string
+  readonly role: 'PROTOCOL' | 'SOA' | 'ICF'
+  readonly fileName: string
+  readonly filePath: string
+  readonly sha256: string
+  readonly parseStatus: 'PARSED_CLEAN' | 'PARSE_DEGRADED' | 'PARSE_FAILED'
+  readonly sections: readonly ClinArcDocumentPreviewSection[]
+  readonly tables: readonly ClinArcDocumentPreviewTable[]
 }
 
 export interface ClinArcPreCheckSnapshot {
@@ -48,7 +99,10 @@ export interface ClinArcPreCheckSnapshot {
     readonly parseStatus: 'PARSED_CLEAN' | 'PARSE_DEGRADED' | 'PARSE_FAILED'
   }>
   readonly findings: readonly ClinArcWorkbenchFinding[]
+  readonly documentPreviews?: readonly ClinArcDocumentPreviewModel[]
+  readonly sources?: readonly ClinArcSourceInputItem[]
   readonly latestEventHash: string
+  readonly eventCount?: number
 }
 
 export interface ClinArcRecordDispositionRequest {
@@ -66,11 +120,53 @@ export interface ClinArcRecordDispositionRequest {
 export interface ClinArcExportOutcome {
   readonly outputDir: string
   readonly exportedFiles: readonly string[]
+  readonly encryptedBundlePath?: string
+  readonly keyDerivation?: 'scrypt-passphrase' | 'ephemeral-random'
+}
+
+export interface ClinArcSavedSessionSummary {
+  readonly sessionId: string
+  readonly outputDir: string
+  readonly stateFilePath: string
+  readonly updatedAtIso: string
+  readonly findingCount: number
+  readonly pendingCount: number
+  readonly latestEventHash: string
+  readonly roles: ReadonlyArray<'PROTOCOL' | 'SOA' | 'ICF'>
+}
+
+export interface ClinArcEvidenceVerificationOutcome {
+  readonly valid: boolean
+  readonly bundlePath: string
+  readonly eventCount: number
+  readonly latestEventHash: string
+  readonly findingCount: number
+  readonly parseBlindSpotCount: number
+  readonly kdf: string
+  readonly failureReason?: string
 }
 
 export interface ClinArcBridgeApi {
   runPreCheck: (req: ClinArcRunPreCheckRequest) => Promise<ClinArcPreCheckSnapshot>
   recordDisposition: (req: ClinArcRecordDispositionRequest) => Promise<ClinArcPreCheckSnapshot>
-  exportQaReport: (req: { sessionId: string; actorAlias: string }) => Promise<ClinArcExportOutcome>
+  exportQaReport: (req: {
+    sessionId: string
+    actorAlias: string
+    passphrase?: string
+  }) => Promise<ClinArcExportOutcome>
   exportEdcDraft: (req: { sessionId: string; studyOid: string }) => Promise<ClinArcExportOutcome>
+  pickClinicalFile: (req: {
+    role: 'PROTOCOL' | 'SOA' | 'ICF'
+  }) => Promise<{ readonly canceled: boolean; readonly filePath: string | null }>
+  pickOutputDirectory: () => Promise<{
+    readonly canceled: boolean
+    readonly directoryPath: string | null
+  }>
+  listSessions: () => Promise<readonly ClinArcSavedSessionSummary[]>
+  loadSession: (req: { stateFilePath: string }) => Promise<ClinArcPreCheckSnapshot>
+  verifyEvidenceBundle: (req: {
+    bundlePath: string
+    passphrase: string
+  }) => Promise<ClinArcEvidenceVerificationOutcome>
+  resolveDroppedFilePath: (file: File) => string
 }
