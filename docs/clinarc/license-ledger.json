@@ -1,0 +1,84 @@
+{
+  "schemaVersion": "1.0.0",
+  "updatedAt": "2026-12-03",
+  "entries": [
+    {
+      "source": "ClinicalTrials.gov API v2 Study Metadata & Public Protocol PDFs",
+      "rightsHolder": "U.S. National Library of Medicine (NLM) / Study Sponsors",
+      "version": "API-v2-2026",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PROHIBITED",
+      "canTrain": "PENDING_COUNSEL_REVIEW",
+      "canRedistribute": "PROHIBITED",
+      "signingRequirementsAndEvidence": "NLM metadata is public domain, while sponsor-uploaded SAP/Protocol PDFs retain sponsor copyright; cleared for internal rule evaluation only until explicit license clearance."
+    },
+    {
+      "source": "EU Clinical Trials Information System (CTIS) Public Portal",
+      "rightsHolder": "European Medicines Agency (EMA) / Sponsors",
+      "version": "CTIS-2026",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PROHIBITED",
+      "canTrain": "PROHIBITED",
+      "canRedistribute": "PROHIBITED",
+      "signingRequirementsAndEvidence": "EMA legal notice prohibits commercial redistribution and third-party model weight training on sponsor filings without written authorization."
+    },
+    {
+      "source": "OpenFDA & DailyMed Structured Product Labeling (SPL)",
+      "rightsHolder": "U.S. FDA / NLM",
+      "version": "2026-Q4",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PERMITTED",
+      "canTrain": "PERMITTED",
+      "canRedistribute": "PERMITTED",
+      "signingRequirementsAndEvidence": "CC0 1.0 Universal / U.S. Federal public domain dataset per open.fda.gov terms."
+    },
+    {
+      "source": "PubMed Central Open Access Subset (CC0 / CC-BY Clinical Protocols)",
+      "rightsHolder": "Individual Authors (CC0 / CC-BY 4.0)",
+      "version": "PMC-OA-2026-12",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PERMITTED",
+      "canTrain": "PERMITTED",
+      "canRedistribute": "PERMITTED",
+      "signingRequirementsAndEvidence": "Filtered strictly to machine-verified CC0 1.0 and CC-BY 4.0 XML/PDF packages with attribution ledger retained."
+    },
+    {
+      "source": "CDISC Library (ODM / SDTM / Controlled Terminology)",
+      "rightsHolder": "Clinical Data Interchange Standards Consortium (CDISC)",
+      "version": "2026-Q3",
+      "canDownload": "REQUIRES_WRITTEN_LICENSE",
+      "canProcess": "REQUIRES_WRITTEN_LICENSE",
+      "canUploadThirdParty": "PROHIBITED",
+      "canTrain": "PROHIBITED",
+      "canRedistribute": "REQUIRES_WRITTEN_LICENSE",
+      "signingRequirementsAndEvidence": "CDISC corporate membership / commercial redistribution terms required before bundling proprietary CDISC CT tables."
+    },
+    {
+      "source": "Medidata Rave ALS & Veeva Vault CDMS Proprietary Specs",
+      "rightsHolder": "Dassault Systèmes Medidata / Veeva Systems",
+      "version": "Rave-ALS-Draft / Veeva-24R3",
+      "canDownload": "REQUIRES_WRITTEN_LICENSE",
+      "canProcess": "REQUIRES_WRITTEN_LICENSE",
+      "canUploadThirdParty": "PROHIBITED",
+      "canTrain": "PROHIBITED",
+      "canRedistribute": "PROHIBITED",
+      "signingRequirementsAndEvidence": "Vendor partner sandbox agreement required for Tier-3 round-trip verification; ClinArc ships generic CSV/Excel Draft Specification by default."
+    }
+  ],
+  "fixturePartitions": {
+    "dev": [
+      { "fixtureId": "DEV-ONC-001", "studyFamily": "PMC-CCBY-ONC-2024-A", "therapeuticArea": "Oncology" },
+      { "fixtureId": "DEV-IMM-002", "studyFamily": "PMC-CCBY-IMM-2024-B", "therapeuticArea": "Immunology" },
+      { "fixtureId": "DEV-CAR-003", "studyFamily": "PMC-CC0-CAR-2025-C", "therapeuticArea": "Cardiology" }
+    ],
+    "blindEval": [
+      { "fixtureId": "BLIND-ONC-101", "studyFamily": "PMC-CCBY-ONC-2025-X", "therapeuticArea": "Oncology" },
+      { "fixtureId": "BLIND-NEU-102", "studyFamily": "PMC-CC0-NEU-2025-Y", "therapeuticArea": "Neurology" },
+      { "fixtureId": "BLIND-MET-103", "studyFamily": "PMC-CCBY-MET-2025-Z", "therapeuticArea": "Metabolic" }
+    ]
+  }
+}
