@@ -3,7 +3,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createRoot } from 'react-dom/client'
 import { act, Children, isValidElement, type ReactElement, type ReactNode } from 'react'
-import { Cpu, Toolbox } from 'lucide-react'
+import { Toolbox } from 'lucide-react'
 import {
   resolveActionMenuEntries,
   type ActionMenuSpec,
@@ -866,18 +866,6 @@ describe('WorkspaceSidebar accessible render', () => {
         contentLoaded: false
       })
     ]
-    const firstRead = deferred<Record<string, never>>()
-    const status = vi.fn(() => firstRead.promise)
-    const start = vi.fn()
-    const loadOne = vi.fn(async () => ({
-      ...sessions[1],
-      conversationGraph: createDelegatedQuestionSession().conversationGraph
-    }))
-    vi.stubGlobal('api', {
-      ...window.api,
-      sessions: { ...window.api?.sessions, loadOne },
-      researchVideo: { status, start }
-    })
     const onOpenSession = vi.fn()
     const onRenameSession = vi.fn()
     const onTogglePin = vi.fn()
@@ -951,7 +939,6 @@ describe('WorkspaceSidebar accessible render', () => {
         'view-replay',
         'download-artifacts',
         'view-notebook',
-        'research-explanation',
         'archive',
         'delete'
       ])
@@ -960,38 +947,6 @@ describe('WorkspaceSidebar accessible render', () => {
       )
       expect(document.body.querySelector('[data-slot="session-hover-preview"]')).toBeNull()
       expect(onOpenSession).not.toHaveBeenCalled()
-
-      const film = menu?.querySelector<HTMLElement>('[data-action-id="research-explanation"]')
-      expect(film?.nextElementSibling?.textContent).toBe('Export')
-      expect(status).not.toHaveBeenCalled()
-      await act(async () => {
-        await clickRadixMenuItem(film)
-      })
-      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
-      expect(dialog?.querySelector('footer [role="status"]')?.textContent).toBe('Loading…')
-      expect(dialog?.textContent).toContain('Generating a film uses your token quota')
-      expect(dialog?.textContent).not.toContain('Start generation')
-      await act(async () => firstRead.resolve({}))
-      expect(dialog?.querySelector('footer [role="status"]')).toBeNull()
-      expect(dialog?.querySelector('footer')?.textContent).toContain('Start generation')
-      const scope = { projectId: sessions[1].projectId, sessionId: sessions[1].id }
-      expect(loadOne).toHaveBeenCalledExactlyOnceWith(scope)
-      expect(status).toHaveBeenCalledWith({
-        ...scope,
-        branchId: 'root-branch',
-        checkReadiness: true
-      })
-      expect(start).not.toHaveBeenCalled()
-      expect(onOpenSession).not.toHaveBeenCalled()
-      await act(async () =>
-        dialog?.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.click()
-      )
-      await vi.waitFor(() => expect(document.activeElement).toBe(targetButton))
-      expect(document.querySelector('[role="dialog"]')).toBeNull()
-
-      await act(async () =>
-        targetRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
-      )
       const edit = document.querySelector<HTMLElement>('[data-action-id="edit"]')
       if (!edit) throw new Error('Edit action did not render')
       await clickRadixMenuItem(edit)
@@ -1013,7 +968,6 @@ describe('WorkspaceSidebar accessible render', () => {
         'view-replay',
         'download-artifacts',
         'view-notebook',
-        'research-explanation',
         'archive',
         'delete'
       ])
@@ -1087,7 +1041,6 @@ describe('WorkspaceSidebar accessible render', () => {
         'discuss',
         'view-replay',
         'view-notebook',
-        'research-explanation',
         'archive',
         'delete'
       ])
@@ -2661,14 +2614,10 @@ describe('WorkspaceSidebar accessible render', () => {
     expect(onDeleteSession).toHaveBeenCalledWith(sessions[0])
   })
 
-  it('renders Customize, Files, Compute, Schedule, Literature, and Marketplace after New and wires their entries', async () => {
+  it('renders Customize and Files after New and omits non-MVP ClinArc surfaces', async () => {
     const { WorkspaceSidebarView } = await import('./WorkspaceSidebar')
     const onOpenFiles = vi.fn()
-    const onOpenLiterature = vi.fn()
-    const onOpenMarketplace = vi.fn()
     const onOpenSettings = vi.fn()
-    const onOpenCompute = vi.fn()
-    const onOpenSchedule = vi.fn()
     const tree = WorkspaceSidebarView({
       now: Date.now(),
       projectName: 'Example project',
@@ -2681,13 +2630,6 @@ describe('WorkspaceSidebar accessible render', () => {
       onNewConversation: vi.fn(),
       isFilesOpen: true,
       onOpenFiles,
-      onOpenLiterature,
-      onOpenMarketplace,
-      isMarketplaceOpen: true,
-      isLibraryOpen: true,
-      isComputeOpen: false,
-      onOpenCompute,
-      onOpenSchedule,
       onOpenSession: vi.fn(),
       onRenameSession: vi.fn(),
       canDownloadArtifacts: true,
@@ -2706,36 +2648,19 @@ describe('WorkspaceSidebar accessible render', () => {
     const newButtonIndex = buttons.findIndex((button) => getTextContent(button).trim() === 'New')
     const customizeButton = buttons.find((button) => getTextContent(button).trim() === 'Customize')
     const filesButton = buttons.find((button) => getTextContent(button).trim() === 'Files')
-    const literatureButton = buttons.find((button) => getTextContent(button).trim() === 'Library')
-    const computeButton = buttons.find((button) => getTextContent(button).trim() === 'Compute')
 
-    const scheduleButton = buttons.find((button) => getTextContent(button).trim() === 'Schedule')
-    const marketplaceButton = buttons.find(
-      (button) => getTextContent(button).trim() === 'Resource center'
-    )
-    expect(buttons[newButtonIndex + 6]).toBe(marketplaceButton)
-    expect(marketplaceButton?.props['aria-controls']).toBe('right-panel')
-    expect(marketplaceButton?.props['aria-pressed']).toBe(true)
-    expect(marketplaceButton?.props.title).toBe('Resource center')
-    const marketplaceLabel = collectElements(marketplaceButton).find(
-      (element) => element.type === 'span' && getTextContent(element).trim() === 'Resource center'
-    )
-    expect(String(marketplaceLabel?.props.className ?? '')).toContain('truncate')
-    ;(marketplaceButton?.props.onClick as () => void)()
-    expect(onOpenMarketplace).toHaveBeenCalledTimes(1)
     expect(newButtonIndex).toBeGreaterThanOrEqual(0)
     expect(buttons[newButtonIndex + 1]).toBe(customizeButton)
     expect(buttons[newButtonIndex + 2]).toBe(filesButton)
-    expect(buttons[newButtonIndex + 3]).toBe(computeButton)
-    expect(buttons[newButtonIndex + 4]).toBe(scheduleButton)
-    expect(buttons[newButtonIndex + 5]).toBe(literatureButton)
-    ;(scheduleButton?.props.onClick as () => void)()
-    expect(onOpenSchedule).toHaveBeenCalledOnce()
+    expect(buttons.find((button) => getTextContent(button).trim() === 'Compute')).toBeUndefined()
+    expect(buttons.find((button) => getTextContent(button).trim() === 'Schedule')).toBeUndefined()
+    expect(buttons.find((button) => getTextContent(button).trim() === 'Library')).toBeUndefined()
+    expect(
+      buttons.find((button) => getTextContent(button).trim() === 'Resource center')
+    ).toBeUndefined()
     expect(collectElements(customizeButton).some((element) => element.type === Toolbox)).toBe(true)
     expect(filesButton?.props['aria-controls']).toBe('right-panel')
     expect(filesButton?.props['aria-pressed']).toBe(true)
-    expect(collectElements(computeButton).some((element) => element.type === Cpu)).toBe(true)
-    expect(computeButton?.props['aria-pressed']).toBe(false)
 
     expect(customizeButton?.props.onClick).toBeTypeOf('function')
     ;(customizeButton?.props.onClick as () => void)()
@@ -2744,48 +2669,6 @@ describe('WorkspaceSidebar accessible render', () => {
     expect(filesButton?.props.onClick).toBeTypeOf('function')
     ;(filesButton?.props.onClick as () => void)()
     expect(onOpenFiles).toHaveBeenCalledTimes(1)
-    ;(computeButton?.props.onClick as () => void)()
-    expect(onOpenCompute).toHaveBeenCalledTimes(1)
-
-    expect(literatureButton?.props['aria-controls']).toBe('right-panel')
-    expect(literatureButton?.props['aria-pressed']).toBe(true)
-    expect(literatureButton?.props.onClick).toBeTypeOf('function')
-    ;(literatureButton?.props.onClick as () => void)()
-    expect(onOpenLiterature).toHaveBeenCalledTimes(1)
-  })
-
-  it('disables the Project Compute entry when its read capability is unavailable', async () => {
-    const { WorkspaceSidebarView } = await import('./WorkspaceSidebar')
-    const tree = WorkspaceSidebarView({
-      now: Date.now(),
-      projectName: 'Example project',
-      sessions: [],
-      activeSessionId: undefined,
-      canCreateConversation: true,
-      canMutateConversations: true,
-      canDeleteConversations: true,
-      onGoHome: vi.fn(),
-      onNewConversation: vi.fn(),
-      isFilesOpen: false,
-      onOpenFiles: vi.fn(),
-      onOpenSession: vi.fn(),
-      onRenameSession: vi.fn(),
-      canDownloadArtifacts: false,
-      onDownloadArtifacts: vi.fn(),
-      onViewNotebook: vi.fn(),
-      onTogglePin: vi.fn(),
-      onDeleteSession: vi.fn(),
-      onOpenSettings: vi.fn(),
-      onOpenProjectSettings: vi.fn(),
-      onNewProject: vi.fn(),
-      canDownloadProjectArtifacts: false,
-      onDownloadProjectArtifacts: vi.fn()
-    })
-    const computeButton = collectElements(tree)
-      .filter((element) => element.type === 'button')
-      .find((button) => getTextContent(button).trim() === 'Compute')
-
-    expect(computeButton?.props.disabled).toBe(true)
   })
 
   it('wires the View notebook menu item to the matching session', async () => {

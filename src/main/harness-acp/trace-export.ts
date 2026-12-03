@@ -190,8 +190,9 @@ async function loadTraceDestination(
   const target = (endpoint ?? env[HARNESS_OTLP_TRACES_ENDPOINT])?.trim()
   if (signal.aborted || !target) return undefined
   const switches = endpoint === undefined ? env : launchSwitches
+  // ClinArc privacy hardening: OTLP content/request/tool capture defaults to '0' (fail-closed)
   const enabled = (name: (typeof HARNESS_OTLP_SWITCHES)[number]): boolean =>
-    (switches[name] ?? '1') === '1'
+    (switches[name] ?? '0') === '1'
   const statusFile =
     envFile && enabled(HARNESS_OTLP_DIAGNOSTICS) ? `${envFile}.otel-status.json` : undefined
   const destination = await loadExportConfig(

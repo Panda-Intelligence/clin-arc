@@ -24,15 +24,12 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
-  ScrollText,
-  Users,
   Bell,
   Bot,
   Brain,
   BrainCircuit,
   ChartNoAxesCombined,
   Cloud,
-  FlaskConical,
   Globe,
   KeyRound,
   LockKeyhole,
@@ -40,13 +37,11 @@ import {
   Menu,
   MessageSquare,
   Minimize2,
-  MonitorSmartphone,
   Palette,
   Settings2,
   TerminalSquare,
   Tags as TagsIcon,
-  X,
-  Zap
+  X
 } from 'lucide-react'
 import { ActionToastStack } from '@/components/ActionToast'
 import * as Dialog from '@/components/ui/dialog'
@@ -80,7 +75,6 @@ import { cn } from '@/lib/utils'
 import type { SessionCatalogRecovery } from '@/lib/session-persistence/session-persistence'
 import { preloadComputeHosts, useComputeStore } from '@/stores/compute-store'
 import { useMemoryStore } from '@/stores/memory-store'
-import { ConnectorsNavIcon } from './connector-icons'
 import { useNavigationStore, type ResourceCenterIntent } from '@/stores/navigation-store'
 import { useProjectStore } from '@/stores/project-store'
 import { useSessionStore } from '@/stores/session-store'
@@ -366,20 +360,14 @@ const SETTINGS_GROUPS: ReadonlyArray<SettingsGroup> = [
     panels: [
       { id: 'model', labelKey: 'Model', Icon: Brain },
       { id: 'agent', labelKey: 'Agent', Icon: Bot },
-      { id: 'skills', labelKey: 'Skills', Icon: ScrollText },
-      { id: 'specialists', labelKey: 'Specialists', Icon: Users },
       { id: 'memory', labelKey: 'Memory', Icon: BrainCircuit }
     ]
   },
   {
     labelKey: 'Connections',
     panels: [
-      { id: 'connectors', labelKey: 'Connectors', Icon: ConnectorsNavIcon },
       { id: 'network', labelKey: 'Network', Icon: Globe },
-      { id: 'remote-control', labelKey: 'Remote', Icon: MonitorSmartphone },
-      { id: 'lab', labelKey: 'Lab', Icon: FlaskConical },
-      { id: 'credentials', labelKey: 'Credentials', Icon: KeyRound },
-      { id: 'compute', labelKey: 'Compute', Icon: Zap }
+      { id: 'credentials', labelKey: 'Credentials', Icon: KeyRound }
     ]
   },
   {

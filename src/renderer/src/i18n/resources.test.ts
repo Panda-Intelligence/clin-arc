@@ -4999,6 +4999,7 @@ const bareJsxExpressionValues = (source: string): BareCopy[] => {
 // Proper nouns, product names and literal keystrokes. These render identically in every locale, so
 // wrapping them would add a catalog entry that can only ever be copied verbatim.
 const NOT_TRANSLATABLE = new Set([
+  'ClinArc',
   'Open-Science',
   'Open-Science Remote',
   'Remote.It',

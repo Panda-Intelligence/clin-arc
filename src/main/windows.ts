@@ -313,7 +313,7 @@ const createMainWindow = (
     height: size.height,
     minWidth: size.minWidth,
     minHeight: size.minHeight,
-    title: 'Open-Science',
+    title: 'ClinArc',
     ...(process.platform === 'win32'
       ? { titleBarStyle: 'hidden', titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT } }
       : {}),
@@ -435,7 +435,7 @@ const createMainWindow = (
         buttons: [translate('Reload', { context: 'window' }), translate('Close window')],
         defaultId: 0,
         cancelId: 1,
-        title: 'Open-Science',
+        title: 'ClinArc',
         message: translate('The app window stopped responding repeatedly.'),
         detail: translate(
           'Automatic recovery has been paused. Reloading returns this window to the home screen; background work may still be running.'

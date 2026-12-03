@@ -1,13 +1,13 @@
 {
   "name": "open-science",
-  "productName": "Open-Science",
-  "desktopName": "open-science.desktop",
+  "productName": "ClinArc",
+  "desktopName": "clinarc.desktop",
   "version": "1.4.1",
-  "description": "Open-Science — an open-source, model-agnostic AI workbench for scientific discovery.",
+  "description": "ClinArc — local-first clinical protocol consistency pre-review workbench.",
   "main": "./out/main/index.js",
-  "author": "aipoch",
+  "author": "ClinArc",
   "license": "Apache-2.0",
-  "homepage": "https://www.aipoch.com/open-science",
+  "homepage": "https://clinarc.local",
   "bin": {
     "open-science": "cli/index.mjs"
   },

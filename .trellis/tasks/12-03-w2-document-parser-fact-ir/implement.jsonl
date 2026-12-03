@@ -1,0 +1,6 @@
+{"file": ".trellis/tasks/12-03-clinarc-mvp-v1/research/master-plan-v004-baseline.md", "reason": "Authoritative ClinArc Master Plan v004 decisions, scope guardrails, and clin-arc reuse map"}
+{"file": "AGENTS.md", "reason": "Repository-wide coding, CLI/MCP, 8-locale i18n, and ErrorNotice rules"}
+{"file": "docs/development-quick-reference.md", "reason": "Build, typecheck, test, and Prisma migration rules"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Cross-layer contract and boundary checklist"}
+{"file": "packages/pdf-structure/README.md", "reason": "Apache-2.0 PDF table/bbox extraction and disposable snapshot contract"}
+{"file": "docs/package-workflows.md", "reason": "In-repo package build and isolation rules"}

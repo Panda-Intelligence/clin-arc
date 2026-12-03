@@ -1,10 +1,10 @@
-appId: com.aipoch.open-science
+appId: com.clinarc.desktop
 protocols:
-  - name: Open-Science browser import
+  - name: ClinArc browser import
     schemes:
-      - open-science
-productName: Open-Science
-copyright: Copyright © 2026 AIPOCH
+      - clinarc
+productName: ClinArc
+copyright: Copyright © 2026 ClinArc
 directories:
   buildResources: build
 # Apply a valid deep ad-hoc signature on macOS (no Developer ID available). Without this,
@@ -26,7 +26,7 @@ files:
   # the app to multiple GB AND leaking local agent state into the shipped bundle.
   - '!.claude{,/**/*}'
   - '!.codex{,/**/*}'
-  - '!**/{.worktree,.worktrees,.codegraph,.agents}{,/**/*}'
+  - '!**/{.worktree,.worktrees,.codegraph,.agents,.agent,.trellis}{,/**/*}'
   # Runtime source builds, diagnostic traces and internal plans are local-only artifacts.
   - '!tmp{,/**/*}'
   # An output-directory override only excludes that destination. Never package old default outputs.
@@ -180,8 +180,8 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     # Electron locates its Helper bundles using this internal name. Keep it aligned with productName.
-    CFBundleName: Open-Science
-    CFBundleDisplayName: Open-Science
+    CFBundleName: ClinArc
+    CFBundleDisplayName: ClinArc
     NSCameraUsageDescription: Application requests access to the device's camera.
     NSMicrophoneUsageDescription: Application requests access to the device's microphone.
     NSDesktopFolderUsageDescription: Open-Science needs access to Desktop files to browse, open, and save your research files.
@@ -194,14 +194,14 @@ mac:
 dmg:
   # Bzip2 reduces the full desktop payload without changing the installed application.
   format: UDBZ
-  title: Open-Science
+  title: ClinArc
   background: build/dmg-background.png
   iconSize: 88
   iconTextSize: 12
   contents:
     - x: 130
       y: 286
-      name: Open-Science.app
+      name: ClinArc.app
     - x: 530
       y: 286
       type: link
@@ -267,7 +267,7 @@ npmRebuild: false
 # after optional notarization. --publish never means this configuration does not upload anything.
 publish:
   provider: generic
-  url: https://statics.aipoch.com/open-science/app/stable
+  url: https://updates.clinarc.local/clinarc/app/stable
   channel: latest
 electronDownload:
   mirror: https://npmmirror.com/mirrors/electron/

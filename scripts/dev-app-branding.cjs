@@ -22,7 +22,7 @@ const plistPath = path.join(appPath, 'Contents', 'Info.plist')
 
 if (!fs.existsSync(plistPath)) process.exit(0)
 
-const DEV_NAME = 'Open-Science (DEV)'
+const DEV_NAME = 'ClinArc (DEV)'
 const PLIST_BUDDY = '/usr/libexec/PlistBuddy'
 
 const readKey = (key) => {

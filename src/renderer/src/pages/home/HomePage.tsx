@@ -1,4 +1,3 @@
-import { UseCaseCarousel } from './UseCaseCarousel'
 import { useHomeGalleryNavigation } from './use-home-gallery-navigation'
 import { ProjectPackageDropZone } from '@/components/ProjectPackageDropZone'
 import { ErrorNotice } from '@/components/error-notice'
@@ -12,8 +11,6 @@ import {
  */
 import {
   Archive,
-  BookOpenText,
-  Store,
   Check,
   CircleAlert,
   Clock,
@@ -57,7 +54,6 @@ import {
   type SessionPendingInteractionFacts
 } from '@/hooks/useSessionPendingInteractions'
 import { startWslSetupConversation } from '@/lib/wsl-support-handoff'
-import { GitHubStarBadge } from '@/components/GitHubStarBadge'
 import { NetworkStatusIndicator } from '@/components/NetworkStatusIndicator'
 import { NotificationBell } from '@/components/NotificationBell'
 import { ProjectDeletionCleanupNotice } from '@/components/ProjectDeletionCleanupNotice'
@@ -197,13 +193,7 @@ const HomePage = ({
   const {
     scrollRef,
     contentRef,
-    projectsRef,
-    galleryRef,
-    showJump,
-    activeSection,
-    viewportHeight,
-    scrollToProjects,
-    scrollToGallery
+    projectsRef
   } = useHomeGalleryNavigation()
   const projects = useProjectStore((state) => state.projects)
   const isProjectsLoaded = useProjectStore((state) => state.isLoaded)
@@ -221,8 +211,6 @@ const HomePage = ({
   const enqueueProjectArchive = useArchiveUndoStore((state) => state.enqueueProject)
   const openProject = useNavigationStore((state) => state.openProject)
   const openSession = useNavigationStore((state) => state.openSession)
-  const openResourceCenter = useNavigationStore((state) => state.openResourceCenter)
-  const openLibrary = useNavigationStore((state) => state.openLibrary)
   const pendingProjectCreation = useNavigationStore((state) => state.pendingProjectCreation)
   const pendingWslSetupAfterProjectCreation = useNavigationStore(
     (state) => state.pendingWslSetupAfterProjectCreation
@@ -662,7 +650,7 @@ const HomePage = ({
                       rel="noreferrer"
                       className="font-serif text-[26px] font-medium leading-none tracking-[-0.02em] text-text-000 hover:text-text-100"
                     >
-                      Open-Science
+                      ClinArc
                     </a>
                     {hasCompleteSessionCatalog &&
                     (activeSessionCounts.waiting > 0 || activeSessionCounts.running > 0) ? (
@@ -710,9 +698,6 @@ const HomePage = ({
                   <NetworkStatusIndicator variant="pill" withTooltipProvider={false} />
                   <PackageExportProgressButton iconOnly />
                   <PackageOperationIndicator iconOnly />
-                  <span className="hidden sm:inline-flex">
-                    <GitHubStarBadge variant="home" withTooltipProvider={false} />
-                  </span>
                   <Tooltip>
                     <TooltipTrigger
                       asChild
@@ -731,44 +716,6 @@ const HomePage = ({
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent side="bottom">{t('Search (Cmd/Ctrl+K)')}</TooltipContent>
-                  </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger
-                      asChild
-                      onFocus={(event) => {
-                        if (!event.currentTarget.matches(':focus-visible')) event.preventDefault()
-                      }}
-                    >
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-9 rounded-lg text-text-300"
-                        onClick={() => openLibrary('user')}
-                        aria-label={t('Library')}
-                      >
-                        <BookOpenText className="size-4" strokeWidth={2} aria-hidden="true" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="bottom">{t('Library')}</TooltipContent>
-                  </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger
-                      asChild
-                      onFocus={(event) => {
-                        if (!event.currentTarget.matches(':focus-visible')) event.preventDefault()
-                      }}
-                    >
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-9 rounded-lg text-text-300"
-                        onClick={() => openResourceCenter('user')}
-                        aria-label={t('Resource center')}
-                      >
-                        <Store className="size-4" strokeWidth={2} aria-hidden="true" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="bottom">{t('Resource center')}</TooltipContent>
                   </Tooltip>
                   <NotificationBell withTooltipProvider={false} />
                   <Tooltip>
@@ -1284,64 +1231,6 @@ const HomePage = ({
                     )}
                   </section>
                 </div>
-                <UseCaseCarousel sectionRef={galleryRef} />
-              </div>
-
-              <div className="relative w-11 shrink-0">
-                {showJump && (
-                  // A viewport-height sticky rail keeps the controls centered even at the list end.
-                  <div
-                    role="navigation"
-                    aria-label={t('Home section navigation')}
-                    data-home-navigation
-                    className="sticky top-0 z-20 flex flex-col justify-center"
-                    style={{ height: viewportHeight }}
-                  >
-                    {[
-                      {
-                        label: t('Projects'),
-                        onClick: scrollToProjects,
-                        active: activeSection === 'projects'
-                      },
-                      {
-                        label: t('Use Cases'),
-                        onClick: scrollToGallery,
-                        active: activeSection === 'examples'
-                      }
-                    ].map(({ label, onClick, active }, index) => (
-                      <Tooltip key={label}>
-                        <TooltipTrigger asChild>
-                          <button
-                            type="button"
-                            className="group relative flex h-6 w-11 cursor-pointer items-center justify-center rounded-full outline-none"
-                            aria-label={label}
-                            aria-current={active ? 'location' : undefined}
-                            onClick={onClick}
-                          >
-                            {/* Keep geometry fixed; reveal the capsule without resizing or shifting its edges. */}
-                            <span
-                              data-home-navigation-capsule
-                              aria-hidden="true"
-                              style={{ top: index === 0 ? 'calc(100% - 4.5px)' : '4.5px' }}
-                              className="pointer-events-none absolute right-5 h-[7px] w-6 -translate-y-1/2 rounded-full group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-bg-10"
-                            >
-                              <span
-                                data-home-navigation-shape
-                                className={cn(
-                                  'absolute inset-0 rounded-full [clip-path:inset(1.5px_0_1.5px_20px_round_999px)] transition-[clip-path,background-color] duration-[240ms] ease-[cubic-bezier(0.4,0,0.2,1)] group-hover:[clip-path:inset(0_round_999px)] group-hover:bg-[color-mix(in_oklch,var(--text-300),white_5%)] group-focus-visible:[clip-path:inset(0_round_999px)] group-focus-visible:bg-[color-mix(in_oklch,var(--text-300),white_5%)] motion-reduce:transition-none',
-                                  active
-                                    ? 'bg-[color-mix(in_oklch,var(--text-300),white_20%)]'
-                                    : 'bg-[color-mix(in_oklch,var(--text-300),white_45%)]'
-                                )}
-                              />
-                            </span>
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent side="left">{label}</TooltipContent>
-                      </Tooltip>
-                    ))}
-                  </div>
-                )}
               </div>
             </div>
           </div>

@@ -4,7 +4,7 @@ import {
 } from '@/components/runtime-update-outcome-notice'
 import { SideChatProvider } from './pages/workspace/use-side-chat-controller'
 import { WorkspaceComposerDraftsProvider } from './pages/workspace/workspace-composer-drafts'
-import { lazy, memo, Suspense, useCallback, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DeferredPresentationOwner } from '@/components/DeferredPresentationOwner'
@@ -31,7 +31,6 @@ import { useApplicationStartup } from '@/hooks/useApplicationStartup'
 import { WorkspaceAgentRuntimeProvider } from '@/lib/acp/useWorkspaceAgentRuntime'
 import { WorkspaceComputeRecoveryBridge } from '@/lib/compute/WorkspaceComputeRecoveryBridge'
 import { HomePage } from '@/pages/home/HomePage'
-import { SharingMarketplacePage } from '@/pages/marketplace/SharingMarketplacePage'
 import type { SettingsPageHandle } from '@/pages/settings/SettingsPage'
 import { NotebookMemoryPressureNotice } from '@/pages/workspace/NotebookMemoryNoticeBridge'
 import { EnvStatusBanner } from '@/pages/workspace/EnvStatusBanner'
@@ -45,13 +44,6 @@ const WorkspacePage = lazy(() =>
     default: WorkspacePage
   }))
 )
-const LiteratureLibraryPage = lazy(() =>
-  import('@/pages/literature/public/page').then(({ LiteratureLibraryPage }) => ({
-    default: LiteratureLibraryPage
-  }))
-)
-
-const StableLiteratureLibraryPage = memo(LiteratureLibraryPage)
 
 const OnboardingWizard = lazy(() =>
   import('@/pages/onboarding/OnboardingWizard').then(({ OnboardingWizard }) => ({
@@ -419,10 +411,6 @@ const ApplicationPresentationContent = ({
                     catalogRecovery={sessions.catalogRecovery}
                     onOpenGlobalSearch={events.globalSearch.open}
                   />
-                ) : events.navigation.view === 'marketplace' ? (
-                  <SharingMarketplacePage />
-                ) : events.navigation.view === 'library' ? (
-                  <StableLiteratureLibraryPage />
                 ) : (
                   <WorkspacePage
                     isSessionPersistenceHydrated={sessions.isHydrated}

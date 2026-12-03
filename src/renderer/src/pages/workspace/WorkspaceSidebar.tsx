@@ -1,5 +1,3 @@
-import { ResearchVideoDialog } from '@/components/research-video-button'
-import type { ResearchVideoPresentationRequest } from '../../../../shared/research-video-presentation'
 import type { ScheduleSummary } from '../../../../shared/session-schedules'
 import { OverlayLayerProvider } from '@/components/ui/overlay-layer'
 import { SchedulePage } from './schedules/SchedulePage'
@@ -13,7 +11,6 @@ import {
 } from './workspace-session-actions'
 import { SessionPackageImportMenu } from '@/components/SessionPackageImportMenu'
 import {
-  BookOpen,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -21,8 +18,6 @@ import {
   CopyPlus,
   Download,
   Files,
-  Clock,
-  Cpu,
   Lock,
   FolderOpen,
   MoreVertical,
@@ -31,7 +26,6 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
-  Store,
   Toolbox,
   Video,
   X
@@ -52,7 +46,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
 import { cn } from '@/lib/utils'
-import { GitHubStarBadge } from '@/components/GitHubStarBadge'
 import { NetworkStatusIndicator } from '@/components/NetworkStatusIndicator'
 import { UpdateCapsule } from '@/components/UpdateCapsule'
 import { sessionWaitReasonLabelKeys } from '@/lib/session-wait-reason-labels'
@@ -1184,14 +1177,8 @@ const WorkspaceSidebarView = (props: WorkspaceSidebarViewProps): React.JSX.Eleme
     onNewConversation,
     isFilesOpen,
     onOpenFiles,
-    isLibraryOpen = false,
-    onOpenLiterature,
-    isMarketplaceOpen = false,
-    onOpenMarketplace,
     isScheduleOpen = false,
     onOpenSchedule,
-    isComputeOpen = false,
-    onOpenCompute,
     onPreviewSession,
     onRenameSessionTitle,
     canDownloadArtifacts,
@@ -1687,90 +1674,6 @@ const WorkspaceSidebarView = (props: WorkspaceSidebarViewProps): React.JSX.Eleme
               <span>{t('Files')}</span>
             </button>
           </div>
-          <div className="flex h-9 items-center gap-1 px-1.5">
-            <button
-              type="button"
-              className={cn(
-                'flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-left text-sm text-text-000 hover:bg-bg-300 disabled:cursor-not-allowed disabled:opacity-50',
-                isComputeOpen && 'bg-bg-300',
-                sidebarInteractiveTransitionClassName
-              )}
-              disabled={!canCreateConversation || !onOpenCompute}
-              aria-controls="right-panel"
-              aria-pressed={isComputeOpen}
-              onClick={onOpenCompute}
-            >
-              <span
-                className="flex size-3.5 shrink-0 items-center justify-center"
-                aria-hidden="true"
-              >
-                <Cpu className="size-3.5" strokeWidth={2} />
-              </span>
-              <span>{t('Compute')}</span>
-            </button>
-          </div>
-          <div className="flex h-9 items-center gap-1 px-1.5">
-            <button
-              type="button"
-              className={cn(
-                'flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-left text-sm text-text-000 hover:bg-bg-300 disabled:cursor-not-allowed disabled:opacity-50',
-                isScheduleOpen && 'bg-bg-300',
-                sidebarInteractiveTransitionClassName
-              )}
-              aria-expanded={isScheduleOpen}
-              disabled={!onOpenSchedule}
-              onClick={onOpenSchedule}
-            >
-              <span
-                className="flex size-3.5 shrink-0 items-center justify-center"
-                aria-hidden="true"
-              >
-                <Clock className="size-3.5" strokeWidth={2} />
-              </span>
-              <span>{t('Schedule')}</span>
-            </button>
-          </div>
-          <div className="flex h-9 items-center gap-1 px-1.5">
-            <button
-              type="button"
-              className={cn(
-                'flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-left text-sm text-text-000 hover:bg-bg-300 disabled:cursor-not-allowed disabled:opacity-50',
-                isLibraryOpen && 'bg-bg-300',
-                sidebarInteractiveTransitionClassName
-              )}
-              aria-controls="right-panel"
-              aria-pressed={isLibraryOpen}
-              disabled={!onOpenLiterature}
-              onClick={onOpenLiterature}
-            >
-              <span
-                className="flex size-3.5 shrink-0 items-center justify-center"
-                aria-hidden="true"
-              >
-                <BookOpen className="size-3.5" strokeWidth={2} />
-              </span>
-              <span>{t('Library')}</span>
-            </button>
-          </div>
-
-          <div className="flex h-9 items-center gap-1 px-1.5">
-            <button
-              type="button"
-              title={t('Resource center')}
-              className={cn(
-                'flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-left text-sm text-text-000 hover:bg-bg-300 disabled:cursor-not-allowed disabled:opacity-50',
-                isMarketplaceOpen && 'bg-bg-300',
-                sidebarInteractiveTransitionClassName
-              )}
-              aria-controls="right-panel"
-              aria-pressed={isMarketplaceOpen}
-              disabled={!onOpenMarketplace}
-              onClick={onOpenMarketplace}
-            >
-              <Store className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-              <span className="min-w-0 truncate">{t('Resource center')}</span>
-            </button>
-          </div>
 
           <div className="mx-2 my-1 h-px bg-border-300/15" />
 
@@ -1899,7 +1802,6 @@ const WorkspaceSidebarView = (props: WorkspaceSidebarViewProps): React.JSX.Eleme
                 className="size-8 rounded-md"
                 onOpen={mobileMode ? onMobileClose : undefined}
               />
-              <GitHubStarBadge variant="workspace" />
               <NetworkStatusIndicator variant="icon" />
             </div>
           </div>
@@ -1911,9 +1813,6 @@ const WorkspaceSidebarView = (props: WorkspaceSidebarViewProps): React.JSX.Eleme
 
 const WorkspaceSidebarConnectedView = (props: WorkspaceSidebarViewProps): React.JSX.Element => {
   const { t } = useTranslation()
-  const [film, setFilm] = useState<ResearchVideoPresentationRequest>()
-  const filmInvocation = useRef(0)
-  const filmReturnFocus = useRef<HTMLElement | null>(null)
   const mounted = useRef(true)
   const pendingOpen = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const cancelPendingOpen = useCallback(() => {
@@ -1969,29 +1868,6 @@ const WorkspaceSidebarConnectedView = (props: WorkspaceSidebarViewProps): React.
   })
   const rowActions = useMemo<SessionRowCallbacks>(
     () => ({
-      onOpenResearchFilm: async (session) => {
-        const revision = ++filmInvocation.current
-        const sidebar = latestProps.current
-        filmReturnFocus.current = sidebar.mobileMode
-          ? (sidebar.onMobileClose?.() ?? null)
-          : document.getElementById(sessionButtonId(session.id, false))
-        const request = { projectId: session.projectId, sessionId: session.id }
-        const source =
-          session.contentLoaded === false ? await window.api.sessions.loadOne(request) : session
-        if (
-          !mounted.current ||
-          revision !== filmInvocation.current ||
-          !latestProps.current.sessions.some(
-            (row) => row.id === session.id && row.projectId === session.projectId
-          )
-        )
-          return
-        const graph = source?.conversationGraph
-        setFilm({
-          ...request,
-          branchId: graph?.frames.find((frame) => frame.id === graph.rootFrameId)?.activeBranchId
-        })
-      },
       onSessionContextMenu: cancelPendingOpen,
       onOpenSession: (sessionId, clickDetail = 0) => {
         cancelPendingOpen()
@@ -2041,22 +1917,7 @@ const WorkspaceSidebarConnectedView = (props: WorkspaceSidebarViewProps): React.
     }),
     [cancelPendingOpen]
   )
-  return (
-    <>
-      <WorkspaceSidebarView {...props} rowActions={rowActions} />
-      {film && (
-        <ResearchVideoDialog
-          key={JSON.stringify(film)}
-          {...film}
-          onDismiss={() => {
-            setFilm(undefined)
-            filmReturnFocus.current?.focus()
-            filmReturnFocus.current = null
-          }}
-        />
-      )}
-    </>
-  )
+  return <WorkspaceSidebarView {...props} rowActions={rowActions} />
 }
 
 const WorkspaceSidebar = (props: WorkspaceSidebarProps): React.JSX.Element => {

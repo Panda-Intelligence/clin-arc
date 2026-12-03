@@ -165,8 +165,8 @@ import {
 } from './renderer-diagnostics'
 import type { DiagnosticOperation } from '@aipoch/diagnostics/node'
 
-const APP_NAME = 'Open-Science'
-const APP_USER_MODEL_ID = 'com.aipoch.open-science'
+const APP_NAME = 'ClinArc'
+const APP_USER_MODEL_ID = 'com.clinarc.desktop'
 const bootstrapLog = createLogger('desktop-bootstrap')
 const webServiceLog = createLogger('web-service')
 // macOS can deliver a launch URL before ready or any asynchronous backend initialization.
@@ -736,7 +736,10 @@ async function startDesktop(): Promise<void> {
   registerWindowsTitleBarIpc({ isMainWindow })
   registerWindowCloseIpcHandler()
   registerWindowFindIpcHandlers()
-  ipcMainHandle('window:open-connect-mobile', () => openConnectMobileWindow())
+  ipcMainHandle('window:open-connect-mobile', () => {
+    throw new Error('Mobile pairing is disabled in ClinArc.')
+  })
+  void openConnectMobileWindow
   startupDiagnostics?.phase('native-shell-configured')
   const isApplicationWindow = (sender: WebContents): boolean => {
     const window = BrowserWindow.fromWebContents(sender)
