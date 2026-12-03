@@ -8,9 +8,14 @@ import {
   type RawTablePageSlice
 } from './document-parser.ts'
 import { readZipArchiveEntries, unescapeXml } from './ooxml-zip.ts'
+import {
+  parsePdfBufferWithLayout,
+  type OfflineOcrPageProvider
+} from './pdf-flate-layout-parser.ts'
 
 // Real multi-format clinical file adapter (.docx, .xlsx, .csv/.tsv, .md/.txt, .pdf)
-// Produces both structured Fact IR and read-only Document Preview Models with exact R{r}C{c} coordinates.
+// Produces both structured Fact IR (with PDF [xMin,yMin,xMax,yMax] bboxes & cross-page tables)
+// and read-only Document Preview Models with exact R{r}C{c} coordinates.
 
 function extractWordParagraphText(pXml: string): string {
   // Strip deleted Track Changes (<w:del>) so superseded protocol text never pollutes active checks
@@ -196,32 +201,6 @@ function parseXlsxBuffer(buf: Buffer): { tables: RawTablePageSlice[] } {
   return { tables }
 }
 
-function parsePdfBuffer(buf: Buffer): { sections: RawSectionInput[] } {
-  const latin = buf.toString('latin1')
-  const textMatches = Array.from(latin.matchAll(/\(([^()\\]{2,200})\)\s*Tj/g)).map((m) =>
-    m[1].trim()
-  )
-  const hasImageXObject = /\/Subtype\s*\/Image\b/.test(latin)
-  if (textMatches.length === 0 && hasImageXObject) {
-    return {
-      sections: [
-        {
-          pageNumber: 1,
-          heading: 'Scanned PDF Page 1',
-          paragraphs: [],
-          isScannedWithoutText: true
-        }
-      ]
-    }
-  }
-  return {
-    sections:
-      textMatches.length > 0
-        ? [{ pageNumber: 1, heading: 'PDF Extracted Content', paragraphs: textMatches }]
-        : []
-  }
-}
-
 function buildPreviewModel(options: {
   ir: DocumentFactIrBundle
   filePath: string
@@ -229,6 +208,7 @@ function buildPreviewModel(options: {
   sections: readonly RawSectionInput[]
   tables: readonly RawTablePageSlice[]
 }): ClinArcDocumentPreviewModel {
+  let inheritedHeaders: readonly string[] = []
   return {
     documentId: options.ir.documentId,
     role: options.role,
@@ -241,20 +221,26 @@ function buildPreviewModel(options: {
       heading: s.heading,
       paragraphs: s.paragraphs
     })),
-    tables: options.tables.map((t) => ({
-      tableId: t.tableId,
-      pageNumber: t.pageNumber,
-      headers: t.headers ?? [],
-      rows: t.rows.map((row, rIdx) => ({
-        rowIndex: rIdx,
-        cells: row.map((cellText, cIdx) => ({
-          colIndex: cIdx,
-          cellRef: `R${rIdx + 1}C${cIdx + 1}`,
-          text: cellText
-        }))
-      })),
-      footnotes: [...(t.footnoteLines ?? [])]
-    }))
+    tables: options.tables.map((t) => {
+      if (t.headers && t.headers.length > 0) {
+        inheritedHeaders = t.headers
+      }
+      return {
+        tableId: t.tableId,
+        pageNumber: t.pageNumber,
+        headers: t.headers ?? inheritedHeaders,
+        rows: t.rows.map((row, rIdx) => ({
+          rowIndex: rIdx,
+          cells: row.map((cellText, cIdx) => ({
+            colIndex: cIdx,
+            cellRef: `R${rIdx + 1}C${cIdx + 1}`,
+            text: cellText,
+            ...(t.cellBboxes?.[rIdx]?.[cIdx] ? { bbox: t.cellBboxes[rIdx][cIdx] } : {})
+          }))
+        })),
+        footnotes: [...(t.footnoteLines ?? [])]
+      }
+    })
   }
 }
 
@@ -263,6 +249,8 @@ export function ingestClinicalFileWithPreview(options: {
   documentRole: 'PROTOCOL' | 'SOA' | 'ICF'
   versionId: string
   filePath: string
+  ocrProvider?: OfflineOcrPageProvider
+  extraSynonyms?: Readonly<Record<string, readonly string[]>>
 }): {
   readonly ir: DocumentFactIrBundle
   readonly preview: ClinArcDocumentPreviewModel
@@ -283,8 +271,9 @@ export function ingestClinicalFileWithPreview(options: {
     const parsed = parseXlsxBuffer(rawBuf)
     tables = parsed.tables
   } else if (ext === '.pdf') {
-    const parsed = parsePdfBuffer(rawBuf)
+    const parsed = parsePdfBufferWithLayout(rawBuf, { ocrProvider: options.ocrProvider })
     sections = parsed.sections
+    tables = parsed.tables
   } else {
     const text = rawBuf.toString('utf8').replace(/^\uFEFF/, '')
     hashInput = text
@@ -315,7 +304,8 @@ export function ingestClinicalFileWithPreview(options: {
     versionId: options.versionId,
     rawContentForHash: hashInput,
     sections,
-    tables
+    tables,
+    extraSynonyms: options.extraSynonyms
   })
 
   return {
@@ -335,6 +325,8 @@ export function ingestClinicalFileToFactIr(options: {
   documentRole: ClinicalDocumentRole
   versionId: string
   filePath: string
+  ocrProvider?: OfflineOcrPageProvider
+  extraSynonyms?: Readonly<Record<string, readonly string[]>>
 }): DocumentFactIrBundle {
   const role: 'PROTOCOL' | 'SOA' | 'ICF' =
     options.documentRole === 'SOA' || options.documentRole === 'ICF'
@@ -344,7 +336,9 @@ export function ingestClinicalFileToFactIr(options: {
     documentId: options.documentId,
     documentRole: role,
     versionId: options.versionId,
-    filePath: options.filePath
+    filePath: options.filePath,
+    ocrProvider: options.ocrProvider,
+    extraSynonyms: options.extraSynonyms
   })
   if (options.documentRole === 'OTHER') {
     return { ...ir, documentRole: 'OTHER' }

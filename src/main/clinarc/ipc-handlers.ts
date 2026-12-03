@@ -16,7 +16,12 @@ import {
   type ClinArcWorkbenchFinding
 } from '../../shared/clinarc/ipc-contract.ts'
 import { ImmutableInputAuthority } from './immutable-input-authority.ts'
+import {
+  BUILTIN_CLINICAL_CONCEPTS,
+  isInvasiveClinicalProcedure
+} from './parser/clinical-synonyms.ts'
 import { ingestClinicalFileWithPreview } from './parser/file-format-ingest.ts'
+import type { OfflineOcrPageProvider } from './parser/pdf-flate-layout-parser.ts'
 import {
   evaluateConsistencyBundle,
   loadVersionedRulePack,
@@ -80,8 +85,17 @@ export class ClinArcMainCoordinator {
   readonly #sessions = new Map<string, ActiveClinArcSession>()
   readonly #rulePackPath: string
   readonly #sessionIndexDir: string
+  readonly #ocrProvider?: OfflineOcrPageProvider
 
-  constructor(options?: string | { rulePackPath?: string; sessionIndexDir?: string }) {
+  constructor(
+    options?:
+      | string
+      | {
+          rulePackPath?: string
+          sessionIndexDir?: string
+          ocrProvider?: OfflineOcrPageProvider
+        }
+  ) {
     if (typeof options === 'string') {
       this.#rulePackPath = options
       this.#sessionIndexDir = join(tmpdir(), 'clinarc-session-registry')
@@ -90,6 +104,7 @@ export class ClinArcMainCoordinator {
         options?.rulePackPath ?? join(process.cwd(), 'resources/clinarc-rules/core-consistency-v1.json')
       this.#sessionIndexDir =
         options?.sessionIndexDir ?? join(tmpdir(), 'clinarc-session-registry')
+      this.#ocrProvider = options?.ocrProvider
     }
   }
 
@@ -99,6 +114,11 @@ export class ClinArcMainCoordinator {
     }
     const authority = new ImmutableInputAuthority(req.outputDir)
     const sourceDir = dirname(req.sources[0].filePath)
+    const packInfo = loadVersionedRulePack(this.#rulePackPath)
+    const knownConceptKeys = new Set<string>([
+      ...BUILTIN_CLINICAL_CONCEPTS.map((c) => c.canonicalKey),
+      ...Object.keys(packInfo.pack.synonyms ?? {})
+    ])
 
     const irBundles: DocumentFactIrBundle[] = []
     const documentPreviews: ClinArcDocumentPreviewModel[] = []
@@ -115,7 +135,9 @@ export class ClinArcMainCoordinator {
         documentId: lease.documentId,
         documentRole: src.role,
         versionId: 'v1.0',
-        filePath: lease.realPath
+        filePath: lease.realPath,
+        ocrProvider: this.#ocrProvider,
+        extraSynonyms: packInfo.pack.synonyms
       })
       irBundles.push(ir)
       documentPreviews.push({ ...preview, sha256: lease.sha256 })
@@ -127,7 +149,6 @@ export class ClinArcMainCoordinator {
       })
     }
 
-    const packInfo = loadVersionedRulePack(this.#rulePackPath)
     const ruleDocs: RuleEvaluationDocument[] = irBundles.map((ir) => ({
       documentId: ir.documentId,
       role: ir.documentRole as 'PROTOCOL' | 'SOA' | 'ICF',
@@ -142,8 +163,19 @@ export class ClinArcMainCoordinator {
         unit: f.timepoint?.unit,
         operator: f.operator,
         threshold: f.numericThreshold,
+        expectedCount: f.expectedCount,
+        isProcedureMention:
+          f.category === 'PROTOCOL_STATEMENT' &&
+          f.requirementLevel !== 'OPTIONAL' &&
+          knownConceptKeys.has(f.procedureKey),
+        totalVisits: f.totalVisits,
+        bloodVolumeMl: f.bloodVolumeMl,
+        sampleSizeN: f.sampleSizeN,
+        armRatio: f.armRatio,
+        armCount: f.armCount,
         isConditional: f.requirementLevel === 'CONDITIONAL',
-        isInvasive: /biopsy|puncture|marrow|aspirate/i.test(f.procedureLabel),
+        isInvasive:
+          f.isInvasive ?? isInvasiveClinicalProcedure(f.procedureLabel, packInfo.pack.synonyms),
         parseStatus: f.parseStatus,
         evidence: {
           documentId: f.evidence.documentId,
@@ -155,6 +187,7 @@ export class ClinArcMainCoordinator {
           tableId: f.evidence.tableId,
           cellRef: f.evidence.cellRef,
           verbatimQuote: f.evidence.verbatimQuote,
+          ...(f.evidence.bbox ? { bbox: f.evidence.bbox } : {}),
           footnoteMarkers: f.evidence.footnoteMarkers
         }
       }))
@@ -171,6 +204,7 @@ export class ClinArcMainCoordinator {
         tableId: e.tableId,
         cellRef: e.cellRef,
         verbatimQuote: e.verbatimQuote,
+        ...(e.bbox ? { bbox: e.bbox } : {}),
         footnoteMarkers: e.footnoteMarkers
       }))
       findingsMap.set(rf.findingId, {

@@ -8,16 +8,26 @@ import type {
 } from '../../../shared/clinarc/fact-ir.ts'
 import { mergeParseStatuses } from '../../../shared/clinarc/fact-ir.ts'
 import {
+  canonicalizeClinicalKey,
+  detectMentionedProceduresInProse,
+  extractParticipantBurdenFromProse,
+  extractSampleSizeAndArmsFromProse,
+  isInvasiveClinicalProcedure
+} from './clinical-synonyms.ts'
+import {
   extractCellAndFootnotes,
   parseFootnoteBlock,
   parseTimepointExpression
 } from './timepoint-and-footnotes.ts'
+
+export type BoundingBoxTuple = readonly [number, number, number, number]
 
 export interface RawTablePageSlice {
   readonly tableId: string
   readonly pageNumber: number
   readonly headers?: readonly string[]
   readonly rows: readonly (readonly string[])[]
+  readonly cellBboxes?: readonly (readonly (BoundingBoxTuple | undefined)[])[]
   readonly footnoteLines?: readonly string[]
   readonly ocrConfidence?: number
 }
@@ -26,6 +36,7 @@ export interface RawSectionInput {
   readonly pageNumber: number
   readonly heading: string
   readonly paragraphs: readonly string[]
+  readonly paragraphBboxes?: readonly (BoundingBoxTuple | undefined)[]
   readonly ocrConfidence?: number
   readonly isScannedWithoutText?: boolean
 }
@@ -37,13 +48,21 @@ export interface StructuredDocumentParseInput {
   readonly rawContentForHash: string
   readonly sections: readonly RawSectionInput[]
   readonly tables: readonly RawTablePageSlice[]
+  readonly extraSynonyms?: Readonly<Record<string, readonly string[]>>
 }
 
-function normalizeProcedureKey(label: string): string {
-  return label
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
+function inferProseRequirementLevel(
+  para: string
+): 'REQUIRED' | 'CONDITIONAL' | 'OPTIONAL' {
+  if (/\boptional\b/i.test(para)) return 'OPTIONAL'
+  if (
+    /\b(?:if\s+clinically\s+indicated|pk\s+subset|subset\s+only|wocbp|women\s+of\s+childbearing\s+potential)\b/i.test(
+      para
+    )
+  ) {
+    return 'CONDITIONAL'
+  }
+  return 'REQUIRED'
 }
 
 export function parseClinicalDocumentToFactIr(
@@ -73,8 +92,22 @@ export function parseClinicalDocumentToFactIr(
   }
 
   let factCounter = 0
+  const nextFactId = (): string => {
+    factCounter += 1
+    return `${input.documentId}-F-${factCounter}`
+  }
 
-  // 1. Parse sections & threshold/ICF statements
+  const opMap: Record<string, '>=' | '<=' | '>' | '<' | '='> = {
+    '>=': '>=',
+    '≥': '>=',
+    '<=': '<=',
+    '≤': '<=',
+    '>': '>',
+    '<': '<',
+    '=': '='
+  }
+
+  // 1. Parse sections & threshold / procedure / burden / sample-size statements
   for (const sec of input.sections) {
     let secStatus: ParseStatus = 'PARSED_CLEAN'
     if (sec.isScannedWithoutText) {
@@ -99,7 +132,10 @@ export function parseClinicalDocumentToFactIr(
       })
     }
 
-    for (const para of sec.paragraphs) {
+    for (let pIdx = 0; pIdx < sec.paragraphs.length; pIdx += 1) {
+      const para = sec.paragraphs[pIdx]
+      const paraBbox = sec.paragraphBboxes?.[pIdx]
+
       if (para.includes('\uFFFD')) {
         diagnostics.push({
           status: 'PARSE_FAILED',
@@ -111,53 +147,134 @@ export function parseClinicalDocumentToFactIr(
         continue
       }
 
-      // Extract inequality eligibility thresholds (e.g., "Age >= 18 years", "ANC >= 1.5 x10^9/L")
-      const threshMatch = para.match(
-        /\b(Age|ANC|Platelets|Hemoglobin|eGFR)\s*(>=|<=|>|<|≥|≤)\s*(\d+(?:\.\d+)?)\s*([A-Za-z0-9/^%]+)?/i
-      )
-      const opMap: Record<string, '>=' | '<=' | '>' | '<'> = {
-        '>=': '>=',
-        '≥': '>=',
-        '<=': '<=',
-        '≤': '<=',
-        '>': '>',
-        '<': '<'
+      const baseEvidence = {
+        documentId: input.documentId,
+        documentRole: input.documentRole,
+        versionId: input.versionId,
+        sha256,
+        pageNumber: sec.pageNumber,
+        sectionHeading: sec.heading,
+        verbatimQuote: para,
+        ...(paraBbox ? { bbox: paraBbox } : {}),
+        footnoteMarkers: [] as readonly string[]
       }
-      factCounter += 1
+
+      // Extract inequality eligibility thresholds (e.g., "Age >= 18 years", "ANC >= 1.5 x10^9/L", "ECOG <= 1")
+      const threshMatch = para.match(
+        /\b(Age|ANC|Platelets|Hemoglobin|eGFR|ECOG|ALT|AST|Bilirubin)\s*(>=|<=|>|<|≥|≤|=)\s*(\d+(?:\.\d+)?)\s*([A-Za-z0-9/^%]+)?/i
+      )
+      const reqLevel = inferProseRequirementLevel(para)
+      const primaryKey = threshMatch
+        ? canonicalizeClinicalKey(threshMatch[1], input.extraSynonyms)
+        : canonicalizeClinicalKey(sec.heading, input.extraSynonyms)
+      const primaryLabel = threshMatch ? threshMatch[1] : sec.heading
+
+      // Check if paragraph defines an explicit visit window (e.g., "Visit 2: Day 15 ± 2 days")
+      const visitProseMatch = para.match(
+        /\b((?:Visit\s+\d+|Screening|Baseline|Cycle\s+\d+\s+Day\s+\d+|C\d+D\d+|End\s+of\s+Treatment|Follow[- ]?Up))\s*[:(]\s*([^).]+)/i
+      )
+      const proseTimepoint = visitProseMatch
+        ? parseTimepointExpression(
+            `${visitProseMatch[1]} (${visitProseMatch[2]})`,
+            visitProseMatch[1].trim(),
+            []
+          )
+        : undefined
+
+      const mentionedProcedures = detectMentionedProceduresInProse(para, input.extraSynonyms)
+      const primaryMention = mentionedProcedures.find((m) => m.canonicalKey === primaryKey)
+
       facts.push({
-        factId: `${input.documentId}-F-${factCounter}`,
+        factId: nextFactId(),
         category:
           input.documentRole === 'ICF'
             ? 'ICF_PROCEDURE_DISCLOSURE'
             : threshMatch
               ? 'ELIGIBILITY_CRITERION'
-              : 'PROTOCOL_STATEMENT',
-        procedureKey: threshMatch
-          ? normalizeProcedureKey(threshMatch[1])
-          : normalizeProcedureKey(sec.heading),
-        procedureLabel: threshMatch ? threshMatch[1] : sec.heading,
+              : proseTimepoint
+                ? 'VISIT_WINDOW'
+                : 'PROTOCOL_STATEMENT',
+        procedureKey: primaryKey,
+        procedureLabel: primaryLabel,
+        visitLabel: proseTimepoint?.visitLabel,
         operator: threshMatch ? opMap[threshMatch[2]] : undefined,
         numericThreshold: threshMatch ? Number.parseFloat(threshMatch[3]) : undefined,
         thresholdUnit: threshMatch?.[4],
-        requirementLevel: /\boptional\b/i.test(para) ? 'OPTIONAL' : 'REQUIRED',
+        expectedCount: primaryMention?.expectedCount,
+        isInvasive: isInvasiveClinicalProcedure(primaryLabel, input.extraSynonyms),
+        requirementLevel: reqLevel,
+        timepoint: proseTimepoint,
         boundFootnotes: [],
         unresolvedFootnoteMarkers: [],
         parseStatus: secStatus,
-        evidence: {
-          documentId: input.documentId,
-          documentRole: input.documentRole,
-          versionId: input.versionId,
-          sha256,
-          pageNumber: sec.pageNumber,
-          sectionHeading: sec.heading,
-          verbatimQuote: para,
-          footnoteMarkers: []
-        }
+        evidence: baseEvidence
       })
+
+      // Emit canonical clinical procedure mentions found inside body prose
+      for (const proc of mentionedProcedures) {
+        if (proc.canonicalKey === primaryKey) continue
+        facts.push({
+          factId: nextFactId(),
+          category:
+            input.documentRole === 'ICF' ? 'ICF_PROCEDURE_DISCLOSURE' : 'PROTOCOL_STATEMENT',
+          procedureKey: proc.canonicalKey,
+          procedureLabel: proc.displayLabel,
+          visitLabel: proseTimepoint?.visitLabel,
+          expectedCount: proc.expectedCount,
+          isInvasive: proc.isInvasive,
+          requirementLevel: reqLevel,
+          timepoint: proseTimepoint,
+          boundFootnotes: [],
+          unresolvedFootnoteMarkers: [],
+          parseStatus: secStatus,
+          evidence: baseEvidence
+        })
+      }
+
+      // Extract participant visit count & total blood draw volume (mL)
+      const burden = extractParticipantBurdenFromProse(para)
+      if (burden.totalVisits !== undefined || burden.totalBloodVolumeMl !== undefined) {
+        facts.push({
+          factId: nextFactId(),
+          category: 'PARTICIPANT_BURDEN',
+          procedureKey: 'study_visit_burden',
+          procedureLabel: 'Participant Study Burden',
+          totalVisits: burden.totalVisits,
+          bloodVolumeMl: burden.totalBloodVolumeMl,
+          requirementLevel: 'REQUIRED',
+          boundFootnotes: [],
+          unresolvedFootnoteMarkers: [],
+          parseStatus: secStatus,
+          evidence: baseEvidence
+        })
+      }
+
+      // Extract study sample size N and randomization arm ratio/count
+      const sampleArms = extractSampleSizeAndArmsFromProse(para)
+      if (
+        sampleArms.sampleSizeN !== undefined ||
+        sampleArms.armRatio !== undefined ||
+        sampleArms.armCount !== undefined
+      ) {
+        facts.push({
+          factId: nextFactId(),
+          category: 'SAMPLE_SIZE_ARMS',
+          procedureKey: 'study_sample_size_arms',
+          procedureLabel: 'Sample Size & Randomization Arms',
+          sampleSizeN: sampleArms.sampleSizeN,
+          armRatio: sampleArms.armRatio,
+          armCount: sampleArms.armCount,
+          requirementLevel: 'REQUIRED',
+          boundFootnotes: [],
+          unresolvedFootnoteMarkers: [],
+          parseStatus: secStatus,
+          evidence: baseEvidence
+        })
+      }
     }
   }
 
-  // 2. Group cross-page SoA table slices by tableId, stitch headers & footnotes
+  // 2. Group cross-page SoA table slices by tableId, stitch headers, cell bboxes & footnotes
   const byTable = new Map<string, RawTablePageSlice[]>()
   for (const slice of input.tables) {
     const arr = byTable.get(slice.tableId) ?? []
@@ -176,6 +293,17 @@ export function parseClinicalDocumentToFactIr(
     let activeHeaders: readonly string[] | undefined = slices[0]?.headers
     for (const slice of slices) {
       let sliceStatus: ParseStatus = 'PARSED_CLEAN'
+      if (slice.ocrConfidence !== undefined && slice.ocrConfidence < 0.85) {
+        sliceStatus = 'PARSE_DEGRADED'
+        diagnostics.push({
+          status: 'PARSE_DEGRADED',
+          reasonCode: 'LOW_OCR_CONFIDENCE',
+          pageRange: { startPage: slice.pageNumber, endPage: slice.pageNumber },
+          tableId,
+          message: `Low OCR confidence (${slice.ocrConfidence}) in table "${tableId}" on page ${slice.pageNumber}.`
+        })
+      }
+
       if (slice.headers && slice.headers.length > 0) {
         if (activeHeaders && slice.headers.length !== activeHeaders.length) {
           diagnostics.push({
@@ -189,7 +317,7 @@ export function parseClinicalDocumentToFactIr(
         }
         activeHeaders = slice.headers
       } else if (activeHeaders) {
-        sliceStatus = 'PARSE_DEGRADED'
+        sliceStatus = mergeParseStatuses([sliceStatus, 'PARSE_DEGRADED'])
         diagnostics.push({
           status: 'PARSE_DEGRADED',
           reasonCode: 'CROSS_PAGE_HEADER_MISMATCH',
@@ -224,6 +352,12 @@ export function parseClinicalDocumentToFactIr(
         }
 
         const procParsed = extractCellAndFootnotes(row[0])
+        const rawProcKey = procParsed.cleanValue
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+        const invasiveFlag = isInvasiveClinicalProcedure(procParsed.cleanValue, input.extraSynonyms)
+
         for (let c = 1; c < row.length; c += 1) {
           const rawCell = row[c].trim()
           if (!rawCell || rawCell === '-' || rawCell === '—') continue
@@ -252,13 +386,15 @@ export function parseClinicalDocumentToFactIr(
           }
 
           const tp = parseTimepointExpression(headerParsed.cleanValue, headerParsed.cleanValue, bound)
-          factCounter += 1
+          const cellBbox = slice.cellBboxes?.[r]?.[c] ?? slice.cellBboxes?.[r]?.[0]
+
           facts.push({
-            factId: `${input.documentId}-F-${factCounter}`,
+            factId: nextFactId(),
             category: 'SOA_CELL_REQUIREMENT',
-            procedureKey: normalizeProcedureKey(procParsed.cleanValue),
+            procedureKey: rawProcKey,
             procedureLabel: procParsed.cleanValue,
             visitLabel: headerParsed.cleanValue,
+            isInvasive: invasiveFlag,
             requirementLevel: tp.isConditional ? 'CONDITIONAL' : 'REQUIRED',
             timepoint: tp,
             boundFootnotes: bound,
@@ -273,6 +409,7 @@ export function parseClinicalDocumentToFactIr(
               tableId,
               cellRef: `R${r + 1}C${c + 1}`,
               verbatimQuote: `${procParsed.cleanValue} @ ${activeHeaders[c]}: ${rawCell}`,
+              ...(cellBbox ? { bbox: cellBbox } : {}),
               footnoteMarkers: allMarkers
             }
           })

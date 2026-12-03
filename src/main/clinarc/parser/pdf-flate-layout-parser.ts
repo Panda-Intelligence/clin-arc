@@ -1,0 +1,1466 @@
+import { inflateRawSync, inflateSync } from 'node:zlib'
+import type { RawSectionInput, RawTablePageSlice } from './document-parser.ts'
+
+// Real multi-page PDF /FlateDecode + Predictor + /ToUnicode CMap + Form XObject + spatial SoA table parser (MVP-1).
+// Pure TypeScript + Node built-in zlib (zero AGPL / PyMuPDF dependencies).
+
+export type PdfBoundingBox = readonly [number, number, number, number]
+
+export interface OfflineOcrRecognizedLine {
+  readonly text: string
+  readonly bbox?: PdfBoundingBox
+}
+
+export interface OfflineOcrPageProvider {
+  recognizePage(input: {
+    readonly pageNumber: number
+    readonly pageImageStreams: readonly Buffer[]
+  }): {
+    readonly lines: readonly OfflineOcrRecognizedLine[]
+    readonly confidence: number
+  }
+}
+
+export interface PositionedTextSpan {
+  readonly pageNumber: number
+  readonly text: string
+  readonly bbox: PdfBoundingBox
+  readonly fontSize: number
+}
+
+interface PdfObjectEntry {
+  readonly objNum: number
+  readonly dictText: string
+  readonly rawStream?: Buffer
+  readonly decodedStream?: Buffer
+}
+
+interface FontToUnicodeCMap {
+  readonly prefersTwoByteCodes: boolean
+  readonly map: ReadonlyMap<number, string>
+}
+
+interface FormXObjectEntry {
+  readonly matrix: Matrix2D
+  readonly contentLatin: string
+  readonly fonts: ReadonlyMap<string, FontToUnicodeCMap>
+}
+
+type Matrix2D = [number, number, number, number, number, number]
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100
+}
+
+function multiplyMatrix(m1: Matrix2D, m2: Matrix2D): Matrix2D {
+  return [
+    m1[0] * m2[0] + m1[1] * m2[2],
+    m1[0] * m2[1] + m1[1] * m2[3],
+    m1[2] * m2[0] + m1[3] * m2[2],
+    m1[2] * m2[1] + m1[3] * m2[3],
+    m1[4] * m2[0] + m1[5] * m2[2] + m2[4],
+    m1[4] * m2[1] + m1[5] * m2[3] + m2[5]
+  ]
+}
+
+function decodeAsciiHex(buf: Buffer): Buffer {
+  const hex = buf.toString('latin1').replace(/\s+/g, '').replace(/>.*$/, '')
+  const padded = hex.length % 2 === 1 ? `${hex}0` : hex
+  return Buffer.from(padded, 'hex')
+}
+
+function inflatePdfBuffer(raw: Buffer): Buffer | undefined {
+  try {
+    return inflateSync(raw)
+  } catch {
+    try {
+      return inflateRawSync(raw)
+    } catch {
+      return undefined
+    }
+  }
+}
+
+function paethPredictor(a: number, b: number, c: number): number {
+  const p = a + b - c
+  const pa = Math.abs(p - a)
+  const pb = Math.abs(p - b)
+  const pc = Math.abs(p - c)
+  if (pa <= pb && pa <= pc) return a
+  if (pb <= pc) return b
+  return c
+}
+
+function applyPngPredictor(data: Buffer, dictText: string): Buffer {
+  const predMatch = dictText.match(/\/Predictor\s+(\d+)/)
+  if (!predMatch) return data
+  const predictor = Number.parseInt(predMatch[1], 10)
+  if (predictor < 10 || predictor > 15) return data
+
+  const columns = Math.max(
+    1,
+    Number.parseInt(dictText.match(/\/Columns\s+(\d+)/)?.[1] ?? '1', 10)
+  )
+  const colors = Math.max(
+    1,
+    Number.parseInt(dictText.match(/\/Colors\s+(\d+)/)?.[1] ?? '1', 10)
+  )
+  const bpc = Math.max(
+    1,
+    Number.parseInt(dictText.match(/\/BitsPerComponent\s+(\d+)/)?.[1] ?? '8', 10)
+  )
+  const bpp = Math.max(1, Math.ceil((colors * bpc) / 8))
+  const rowBytes = Math.ceil((columns * colors * bpc) / 8)
+  const stride = rowBytes + 1
+  if (stride <= 1 || data.length < stride) return data
+
+  const rowCount = Math.floor(data.length / stride)
+  const out = Buffer.alloc(rowCount * rowBytes)
+  let prevRow: Buffer = Buffer.alloc(rowBytes, 0)
+
+  for (let r = 0; r < rowCount; r += 1) {
+    const filterType = data[r * stride]
+    const curRow = Buffer.alloc(rowBytes)
+    const srcBase = r * stride + 1
+    for (let x = 0; x < rowBytes; x += 1) {
+      const rawByte = data[srcBase + x]
+      const left = x >= bpp ? curRow[x - bpp] : 0
+      const up = prevRow[x]
+      const upLeft = x >= bpp ? prevRow[x - bpp] : 0
+      if (filterType === 1) {
+        curRow[x] = (rawByte + left) & 0xff
+      } else if (filterType === 2) {
+        curRow[x] = (rawByte + up) & 0xff
+      } else if (filterType === 3) {
+        curRow[x] = (rawByte + Math.floor((left + up) / 2)) & 0xff
+      } else if (filterType === 4) {
+        curRow[x] = (rawByte + paethPredictor(left, up, upLeft)) & 0xff
+      } else {
+        curRow[x] = rawByte
+      }
+    }
+    curRow.copy(out, r * rowBytes)
+    prevRow = curRow
+  }
+  return out
+}
+
+function decodePdfStream(dictText: string, rawStream: Buffer): Buffer {
+  const hasAsciiHex = /\/ASCIIHexDecode\b|\/AHx\b/.test(dictText)
+  const hasFlate = /\/FlateDecode\b|\/Fl\b/.test(dictText)
+  let current = rawStream
+  if (hasAsciiHex) {
+    current = decodeAsciiHex(current)
+  }
+  if (hasFlate) {
+    const inflated = inflatePdfBuffer(current)
+    if (inflated) {
+      return applyPngPredictor(inflated, dictText)
+    }
+  }
+  return current
+}
+
+function parsePdfObjects(buf: Buffer): Map<number, PdfObjectEntry> {
+  const latin = buf.toString('latin1')
+  const map = new Map<number, PdfObjectEntry>()
+  const objHeaderRe = /(?:^|[\r\n\s])(\d+)\s+(\d+)\s+obj\b/g
+  let m: RegExpExecArray | null
+
+  while ((m = objHeaderRe.exec(latin)) !== null) {
+    const objNum = Number.parseInt(m[1], 10)
+    const bodyStart = m.index + m[0].length
+    const endObjIdx = latin.indexOf('endobj', bodyStart)
+    if (endObjIdx === -1) continue
+
+    const sliceLatin = latin.slice(bodyStart, endObjIdx)
+    const streamMatch = /\bstream(?:\r\n|\n|\r)/.exec(sliceLatin)
+    if (!streamMatch) {
+      map.set(objNum, { objNum, dictText: sliceLatin })
+      continue
+    }
+
+    const dictText = sliceLatin.slice(0, streamMatch.index)
+    const streamDataStart = bodyStart + streamMatch.index + streamMatch[0].length
+
+    let streamDataEnd = -1
+    const directLenMatch = dictText.match(/\/Length\s+(\d+)(?!\s+\d+\s+R)\b/)
+    if (directLenMatch) {
+      const explicitLen = Number.parseInt(directLenMatch[1], 10)
+      const candidateEnd = streamDataStart + explicitLen
+      if (
+        candidateEnd <= endObjIdx &&
+        latin.slice(candidateEnd, candidateEnd + 16).includes('endstream')
+      ) {
+        streamDataEnd = candidateEnd
+      }
+    }
+    if (streamDataEnd === -1) {
+      const relEndStream = sliceLatin.lastIndexOf('endstream')
+      if (relEndStream > streamMatch.index) {
+        streamDataEnd = bodyStart + relEndStream
+        if (buf[streamDataEnd - 1] === 0x0a) {
+          streamDataEnd -= 1
+          if (buf[streamDataEnd - 1] === 0x0d) streamDataEnd -= 1
+        } else if (buf[streamDataEnd - 1] === 0x0d) {
+          streamDataEnd -= 1
+        }
+      }
+    }
+
+    if (streamDataEnd > streamDataStart) {
+      const rawStream = buf.subarray(streamDataStart, streamDataEnd)
+      const decodedStream = decodePdfStream(dictText, rawStream)
+      map.set(objNum, { objNum, dictText, rawStream, decodedStream })
+    } else {
+      map.set(objNum, { objNum, dictText: sliceLatin })
+    }
+  }
+
+  // Unpack PDF 1.5+ compressed Object Streams (/Type /ObjStm)
+  for (const entry of Array.from(map.values())) {
+    if (!/\/Type\s*\/ObjStm\b/.test(entry.dictText) || !entry.decodedStream) continue
+    const nMatch = entry.dictText.match(/\/N\s+(\d+)/)
+    const firstMatch = entry.dictText.match(/\/First\s+(\d+)/)
+    if (!nMatch || !firstMatch) continue
+    const count = Number.parseInt(nMatch[1], 10)
+    const firstOffset = Number.parseInt(firstMatch[1], 10)
+    const unpacked = entry.decodedStream.toString('latin1')
+    const headerTokens = unpacked
+      .slice(0, firstOffset)
+      .trim()
+      .split(/\s+/)
+      .map((t) => Number.parseInt(t, 10))
+    const pairs: Array<{ id: number; offset: number }> = []
+    for (let i = 0; i + 1 < headerTokens.length && pairs.length < count; i += 2) {
+      if (Number.isFinite(headerTokens[i]) && Number.isFinite(headerTokens[i + 1])) {
+        pairs.push({ id: headerTokens[i], offset: firstOffset + headerTokens[i + 1] })
+      }
+    }
+    for (let i = 0; i < pairs.length; i += 1) {
+      const start = pairs[i].offset
+      const end = i + 1 < pairs.length ? pairs[i + 1].offset : unpacked.length
+      if (!map.has(pairs[i].id) && end > start) {
+        map.set(pairs[i].id, {
+          objNum: pairs[i].id,
+          dictText: unpacked.slice(start, end)
+        })
+      }
+    }
+  }
+
+  return map
+}
+
+function decodeUtf16BeHex(hex: string): string {
+  const clean = hex.replace(/\s+/g, '')
+  if (!clean) return ''
+  if (clean.length <= 2) {
+    return String.fromCharCode(Number.parseInt(clean, 16))
+  }
+  const padded = clean.length % 4 === 0 ? clean : clean.padStart(Math.ceil(clean.length / 4) * 4, '0')
+  let out = ''
+  for (let i = 0; i + 3 < padded.length; i += 4) {
+    out += String.fromCharCode(Number.parseInt(padded.slice(i, i + 4), 16))
+  }
+  return out
+}
+
+function parseToUnicodeCMap(cmapLatin: string): FontToUnicodeCMap {
+  const map = new Map<number, string>()
+  let twoByteCount = 0
+  let oneByteCount = 0
+
+  for (const block of cmapLatin.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
+    for (const pair of block[1].matchAll(/<([0-9A-Fa-f\s]+)>\s*<([0-9A-Fa-f\s]+)>/g)) {
+      const srcClean = pair[1].replace(/\s+/g, '')
+      const code = Number.parseInt(srcClean, 16)
+      if (!Number.isFinite(code)) continue
+      if (srcClean.length >= 4) twoByteCount += 1
+      else oneByteCount += 1
+      map.set(code, decodeUtf16BeHex(pair[2]))
+    }
+  }
+
+  for (const block of cmapLatin.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
+    const body = block[1]
+    // Array form: <start> <end> [<dst1> <dst2> ...]
+    for (const arrRange of body.matchAll(
+      /<([0-9A-Fa-f\s]+)>\s*<([0-9A-Fa-f\s]+)>\s*\[([\s\S]*?)\]/g
+    )) {
+      const startClean = arrRange[1].replace(/\s+/g, '')
+      const start = Number.parseInt(startClean, 16)
+      const end = Number.parseInt(arrRange[2].replace(/\s+/g, ''), 16)
+      const targets = Array.from(arrRange[3].matchAll(/<([0-9A-Fa-f\s]+)>/g)).map((m) =>
+        decodeUtf16BeHex(m[1])
+      )
+      if (startClean.length >= 4) twoByteCount += 1
+      else oneByteCount += 1
+      for (let c = start; c <= end && c - start < targets.length; c += 1) {
+        map.set(c, targets[c - start])
+      }
+    }
+
+    // Scalar offset form: <start> <end> <dstStart>
+    const withoutArrays = body.replace(
+      /<([0-9A-Fa-f\s]+)>\s*<([0-9A-Fa-f\s]+)>\s*\[[\s\S]*?\]/g,
+      ''
+    )
+    for (const seqRange of withoutArrays.matchAll(
+      /<([0-9A-Fa-f\s]+)>\s*<([0-9A-Fa-f\s]+)>\s*<([0-9A-Fa-f\s]+)>/g
+    )) {
+      const startClean = seqRange[1].replace(/\s+/g, '')
+      const start = Number.parseInt(startClean, 16)
+      const end = Number.parseInt(seqRange[2].replace(/\s+/g, ''), 16)
+      const dstBase = decodeUtf16BeHex(seqRange[3])
+      if (!dstBase || !Number.isFinite(start) || !Number.isFinite(end)) continue
+      if (startClean.length >= 4) twoByteCount += 1
+      else oneByteCount += 1
+      const baseCp = dstBase.charCodeAt(dstBase.length - 1)
+      const prefix = dstBase.slice(0, -1)
+      for (let c = start; c <= end && c - start <= 1024; c += 1) {
+        map.set(c, `${prefix}${String.fromCharCode(baseCp + (c - start))}`)
+      }
+    }
+  }
+
+  return {
+    prefersTwoByteCodes: twoByteCount >= oneByteCount && twoByteCount > 0,
+    map
+  }
+}
+
+function resolveFontsFromScope(
+  scopeText: string,
+  objects: Map<number, PdfObjectEntry>
+): Map<string, FontToUnicodeCMap> {
+  const fonts = new Map<string, FontToUnicodeCMap>()
+  let expandedFontScope = scopeText
+
+  for (const fontDictRef of scopeText.matchAll(/\/Font\s+(\d+)\s+\d+\s+R\b/g)) {
+    const fObj = objects.get(Number.parseInt(fontDictRef[1], 10))
+    if (fObj) expandedFontScope += `\n${fObj.dictText}`
+  }
+
+  for (const fm of expandedFontScope.matchAll(/\/([A-Za-z0-9_.+-]+)\s+(\d+)\s+\d+\s+R\b/g)) {
+    const fontName = fm[1]
+    const fontObj = objects.get(Number.parseInt(fm[2], 10))
+    if (!fontObj || !/\/Type\s*\/Font\b|\/ToUnicode\b/.test(fontObj.dictText)) continue
+    const toUniMatch = fontObj.dictText.match(/\/ToUnicode\s+(\d+)\s+\d+\s+R\b/)
+    if (!toUniMatch) continue
+    const cmapObj = objects.get(Number.parseInt(toUniMatch[1], 10))
+    if (!cmapObj?.decodedStream) continue
+    const parsedCMap = parseToUnicodeCMap(cmapObj.decodedStream.toString('latin1'))
+    if (parsedCMap.map.size > 0) {
+      fonts.set(fontName, parsedCMap)
+    }
+  }
+
+  return fonts
+}
+
+function resolveFormXObjectsFromScope(
+  scopeText: string,
+  objects: Map<number, PdfObjectEntry>
+): Map<string, FormXObjectEntry> {
+  const forms = new Map<string, FormXObjectEntry>()
+  let expandedScope = scopeText
+  for (const xRef of scopeText.matchAll(/\/XObject\s+(\d+)\s+\d+\s+R\b/g)) {
+    const xObj = objects.get(Number.parseInt(xRef[1], 10))
+    if (xObj) expandedScope += `\n${xObj.dictText}`
+  }
+
+  for (const xm of expandedScope.matchAll(/\/([A-Za-z0-9_.+-]+)\s+(\d+)\s+\d+\s+R\b/g)) {
+    const name = xm[1]
+    const obj = objects.get(Number.parseInt(xm[2], 10))
+    if (!obj || !/\/Subtype\s*\/Form\b/.test(obj.dictText) || !obj.decodedStream) continue
+    let matrix: Matrix2D = [1, 0, 0, 1, 0, 0]
+    const matMatch = obj.dictText.match(
+      /\/Matrix\s*\[\s*([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s*\]/
+    )
+    if (matMatch) {
+      matrix = [
+        Number.parseFloat(matMatch[1]),
+        Number.parseFloat(matMatch[2]),
+        Number.parseFloat(matMatch[3]),
+        Number.parseFloat(matMatch[4]),
+        Number.parseFloat(matMatch[5]),
+        Number.parseFloat(matMatch[6])
+      ]
+    }
+    forms.set(name, {
+      matrix,
+      contentLatin: obj.decodedStream.toString('latin1'),
+      fonts: resolveFontsFromScope(`${scopeText}\n${obj.dictText}`, objects)
+    })
+  }
+  return forms
+}
+
+interface ResolvedPdfPage {
+  readonly pageNumber: number
+  readonly objNum: number
+  readonly dictText: string
+  readonly inheritedResources: string
+  readonly contentStreamBuffers: readonly Buffer[]
+  readonly imageStreams: readonly Buffer[]
+  readonly fonts: ReadonlyMap<string, FontToUnicodeCMap>
+  readonly formXObjects: ReadonlyMap<string, FormXObjectEntry>
+}
+
+function extractIndirectRefs(fragment: string): number[] {
+  return Array.from(fragment.matchAll(/(\d+)\s+\d+\s+R\b/g)).map((m) => Number.parseInt(m[1], 10))
+}
+
+function resolvePdfPagesInOrder(
+  objects: Map<number, PdfObjectEntry>
+): ResolvedPdfPage[] {
+  let rootPagesObjNum: number | undefined
+  for (const entry of objects.values()) {
+    if (/\/Type\s*\/Catalog\b/.test(entry.dictText)) {
+      const pm = entry.dictText.match(/\/Pages\s+(\d+)\s+\d+\s+R\b/)
+      if (pm) {
+        rootPagesObjNum = Number.parseInt(pm[1], 10)
+        break
+      }
+    }
+  }
+
+  const orderedPageEntries: Array<{ objNum: number; dictText: string; resources: string }> = []
+  const visited = new Set<number>()
+
+  const walkPagesNode = (objNum: number, inheritedResources: string): void => {
+    if (visited.has(objNum)) return
+    visited.add(objNum)
+    const node = objects.get(objNum)
+    if (!node) return
+
+    let effectiveResources = inheritedResources
+    const resRefMatch = node.dictText.match(/\/Resources\s+(\d+)\s+\d+\s+R\b/)
+    if (resRefMatch) {
+      const resObj = objects.get(Number.parseInt(resRefMatch[1], 10))
+      if (resObj) effectiveResources = `${inheritedResources}\n${resObj.dictText}`
+    } else if (/\/Resources\b/.test(node.dictText)) {
+      effectiveResources = `${inheritedResources}\n${node.dictText}`
+    }
+
+    if (/\/Type\s*\/Pages\b/.test(node.dictText)) {
+      let kidsText = ''
+      const inlineKids = node.dictText.match(/\/Kids\s*\[([\s\S]*?)\]/)
+      if (inlineKids) {
+        kidsText = inlineKids[1]
+      } else {
+        const refKids = node.dictText.match(/\/Kids\s+(\d+)\s+\d+\s+R\b/)
+        if (refKids) {
+          kidsText = objects.get(Number.parseInt(refKids[1], 10))?.dictText ?? ''
+        }
+      }
+      for (const childId of extractIndirectRefs(kidsText)) {
+        walkPagesNode(childId, effectiveResources)
+      }
+      return
+    }
+
+    if (/\/Type\s*\/Page\b(?!s)/.test(node.dictText)) {
+      orderedPageEntries.push({
+        objNum,
+        dictText: node.dictText,
+        resources: effectiveResources
+      })
+    }
+  }
+
+  if (rootPagesObjNum !== undefined) {
+    walkPagesNode(rootPagesObjNum, '')
+  }
+
+  if (orderedPageEntries.length === 0) {
+    const fallbackPages = Array.from(objects.values())
+      .filter((e) => /\/Type\s*\/Page\b(?!s)/.test(e.dictText))
+      .sort((a, b) => a.objNum - b.objNum)
+    for (const p of fallbackPages) {
+      orderedPageEntries.push({ objNum: p.objNum, dictText: p.dictText, resources: p.dictText })
+    }
+  }
+
+  return orderedPageEntries.map((pe, idx) => {
+    const contentBuffers: Buffer[] = []
+    const pageEntry = objects.get(pe.objNum)
+
+    const arrayContents = pe.dictText.match(/\/Contents\s*\[([\s\S]*?)\]/)
+    if (arrayContents) {
+      for (const refId of extractIndirectRefs(arrayContents[1])) {
+        const streamObj = objects.get(refId)
+        if (streamObj?.decodedStream) contentBuffers.push(streamObj.decodedStream)
+      }
+    } else {
+      const singleContent = pe.dictText.match(/\/Contents\s+(\d+)\s+\d+\s+R\b/)
+      if (singleContent) {
+        const refId = Number.parseInt(singleContent[1], 10)
+        const streamObj = objects.get(refId)
+        if (streamObj) {
+          if (streamObj.decodedStream) {
+            contentBuffers.push(streamObj.decodedStream)
+          } else if (streamObj.dictText.includes('[')) {
+            for (const subId of extractIndirectRefs(streamObj.dictText)) {
+              const subStream = objects.get(subId)
+              if (subStream?.decodedStream) contentBuffers.push(subStream.decodedStream)
+            }
+          }
+        }
+      } else if (pageEntry?.decodedStream) {
+        contentBuffers.push(pageEntry.decodedStream)
+      }
+    }
+
+    const imageStreams: Buffer[] = []
+    const combinedResourceScope = `${pe.dictText}\n${pe.resources}`
+    for (const refId of extractIndirectRefs(combinedResourceScope)) {
+      const candidate = objects.get(refId)
+      if (!candidate) continue
+      if (/\/Subtype\s*\/Image\b/.test(candidate.dictText)) {
+        imageStreams.push(candidate.decodedStream ?? candidate.rawStream ?? Buffer.alloc(0))
+      } else if (/\/XObject\b/.test(candidate.dictText)) {
+        for (const subId of extractIndirectRefs(candidate.dictText)) {
+          const subObj = objects.get(subId)
+          if (subObj && /\/Subtype\s*\/Image\b/.test(subObj.dictText)) {
+            imageStreams.push(subObj.decodedStream ?? subObj.rawStream ?? Buffer.alloc(0))
+          }
+        }
+      }
+    }
+    if (/\/Subtype\s*\/Image\b/.test(combinedResourceScope) && imageStreams.length === 0) {
+      imageStreams.push(Buffer.alloc(0))
+    }
+
+    return {
+      pageNumber: idx + 1,
+      objNum: pe.objNum,
+      dictText: pe.dictText,
+      inheritedResources: pe.resources,
+      contentStreamBuffers: contentBuffers,
+      imageStreams,
+      fonts: resolveFontsFromScope(combinedResourceScope, objects),
+      formXObjects: resolveFormXObjectsFromScope(combinedResourceScope, objects)
+    }
+  })
+}
+
+type PdfContentToken =
+  | { readonly kind: 'num'; readonly val: number }
+  | { readonly kind: 'str'; readonly val: string; readonly rawBytes: Buffer }
+  | { readonly kind: 'name'; readonly val: string }
+  | { readonly kind: 'arr'; readonly items: readonly PdfContentToken[] }
+  | { readonly kind: 'op'; readonly val: string }
+
+const WIN_ANSI_EXTRAS: Readonly<Record<number, string>> = {
+  0x80: '€',
+  0x85: '…',
+  0x86: '†',
+  0x87: '‡',
+  0x91: "'",
+  0x92: "'",
+  0x93: '"',
+  0x94: '"',
+  0x95: '•',
+  0x96: '–',
+  0x97: '—',
+  0xb1: '±',
+  0xb9: '¹',
+  0xb2: '²',
+  0xb3: '³'
+}
+
+function decodeFallbackWinAnsiBytes(bytes: Buffer): string {
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    let out = ''
+    for (let i = 2; i + 1 < bytes.length; i += 2) {
+      out += String.fromCharCode((bytes[i] << 8) | bytes[i + 1])
+    }
+    return out
+  }
+  let out = ''
+  for (let i = 0; i < bytes.length; i += 1) {
+    const b = bytes[i]
+    out += WIN_ANSI_EXTRAS[b] ?? String.fromCharCode(b)
+  }
+  return out
+}
+
+function decodeBytesWithFontCMap(
+  rawBytes: Buffer,
+  fallbackText: string,
+  cmap?: FontToUnicodeCMap
+): string {
+  if (!cmap || cmap.map.size === 0) return fallbackText
+  if (cmap.prefersTwoByteCodes && rawBytes.length >= 2 && rawBytes.length % 2 === 0) {
+    let out = ''
+    let matchedAny = false
+    for (let i = 0; i + 1 < rawBytes.length; i += 2) {
+      const cid = (rawBytes[i] << 8) | rawBytes[i + 1]
+      const hit = cmap.map.get(cid)
+      if (hit !== undefined) {
+        out += hit
+        matchedAny = true
+      } else {
+        out += String.fromCharCode(cid)
+      }
+    }
+    if (matchedAny) return out
+  }
+
+  let out1 = ''
+  let matched1 = false
+  for (let i = 0; i < rawBytes.length; i += 1) {
+    const hit = cmap.map.get(rawBytes[i])
+    if (hit !== undefined) {
+      out1 += hit
+      matched1 = true
+    } else {
+      out1 += WIN_ANSI_EXTRAS[rawBytes[i]] ?? String.fromCharCode(rawBytes[i])
+    }
+  }
+  return matched1 ? out1 : fallbackText
+}
+
+function decodePdfHexToken(hexRaw: string): { val: string; rawBytes: Buffer } {
+  const clean = hexRaw.replace(/\s+/g, '')
+  const padded = clean.length % 2 === 1 ? `${clean}0` : clean
+  const rawBytes = Buffer.from(padded, 'hex')
+  return { val: decodeFallbackWinAnsiBytes(rawBytes), rawBytes }
+}
+
+function tokenizeContentStream(src: string): PdfContentToken[] {
+  const tokens: PdfContentToken[] = []
+  let i = 0
+  const n = src.length
+
+  const readToken = (): PdfContentToken | null => {
+    while (i < n) {
+      const ch = src[i]
+      if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n' || ch === '\f' || ch === '\0') {
+        i += 1
+        continue
+      }
+      if (ch === '%') {
+        while (i < n && src[i] !== '\n' && src[i] !== '\r') i += 1
+        continue
+      }
+      break
+    }
+    if (i >= n) return null
+
+    const ch = src[i]
+
+    // Literal string (...)
+    if (ch === '(') {
+      i += 1
+      let depth = 1
+      const byteList: number[] = []
+      while (i < n && depth > 0) {
+        const c = src[i]
+        if (c === '\\') {
+          i += 1
+          if (i >= n) break
+          const esc = src[i]
+          if (esc === 'n') {
+            byteList.push(0x0a)
+            i += 1
+          } else if (esc === 'r') {
+            byteList.push(0x0d)
+            i += 1
+          } else if (esc === 't') {
+            byteList.push(0x09)
+            i += 1
+          } else if (esc === 'b') {
+            byteList.push(0x08)
+            i += 1
+          } else if (esc === 'f') {
+            byteList.push(0x0c)
+            i += 1
+          } else if (esc === '\r') {
+            i += 1
+            if (i < n && src[i] === '\n') i += 1
+          } else if (esc === '\n') {
+            i += 1
+          } else if (esc >= '0' && esc <= '7') {
+            let oct = esc
+            i += 1
+            if (i < n && src[i] >= '0' && src[i] <= '7') {
+              oct += src[i]
+              i += 1
+              if (i < n && src[i] >= '0' && src[i] <= '7') {
+                oct += src[i]
+                i += 1
+              }
+            }
+            byteList.push(Number.parseInt(oct, 8) & 0xff)
+          } else {
+            byteList.push(esc.charCodeAt(0) & 0xff)
+            i += 1
+          }
+        } else if (c === '(') {
+          depth += 1
+          byteList.push(0x28)
+          i += 1
+        } else if (c === ')') {
+          depth -= 1
+          if (depth > 0) byteList.push(0x29)
+          i += 1
+        } else {
+          byteList.push(c.charCodeAt(0) & 0xff)
+          i += 1
+        }
+      }
+      const rawBytes = Buffer.from(byteList)
+      return { kind: 'str', val: decodeFallbackWinAnsiBytes(rawBytes), rawBytes }
+    }
+
+    // Dictionary << ... >> or Hex string <...>
+    if (ch === '<') {
+      if (src[i + 1] === '<') {
+        i += 2
+        let dictDepth = 1
+        while (i < n && dictDepth > 0) {
+          if (src[i] === '<' && src[i + 1] === '<') {
+            dictDepth += 1
+            i += 2
+          } else if (src[i] === '>' && src[i + 1] === '>') {
+            dictDepth -= 1
+            i += 2
+          } else {
+            i += 1
+          }
+        }
+        return readToken()
+      }
+      i += 1
+      const endHex = src.indexOf('>', i)
+      if (endHex === -1) {
+        const rest = src.slice(i)
+        i = n
+        const decoded = decodePdfHexToken(rest)
+        return { kind: 'str', val: decoded.val, rawBytes: decoded.rawBytes }
+      }
+      const hexContent = src.slice(i, endHex)
+      i = endHex + 1
+      const decoded = decodePdfHexToken(hexContent)
+      return { kind: 'str', val: decoded.val, rawBytes: decoded.rawBytes }
+    }
+
+    if (ch === '>') {
+      i += src[i + 1] === '>' ? 2 : 1
+      return readToken()
+    }
+
+    // Array [ ... ]
+    if (ch === '[') {
+      i += 1
+      const items: PdfContentToken[] = []
+      while (i < n) {
+        while (i < n && /\s/.test(src[i])) i += 1
+        if (i >= n || src[i] === ']') {
+          i += 1
+          break
+        }
+        const sub = readToken()
+        if (!sub) break
+        items.push(sub)
+      }
+      return { kind: 'arr', items }
+    }
+
+    if (ch === ']') {
+      i += 1
+      return readToken()
+    }
+
+    // Name /Foo
+    if (ch === '/') {
+      i += 1
+      let name = ''
+      while (i < n && !/[\s()<>[\]{}/%]/.test(src[i])) {
+        name += src[i]
+        i += 1
+      }
+      return { kind: 'name', val: name }
+    }
+
+    // Number or Operator
+    let word = ''
+    if (ch === "'" || ch === '"') {
+      i += 1
+      return { kind: 'op', val: ch }
+    }
+    while (i < n && !/[\s()<>[\]{}/%'"]/.test(src[i])) {
+      word += src[i]
+      i += 1
+    }
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(word)) {
+      return { kind: 'num', val: Number.parseFloat(word) }
+    }
+    return { kind: 'op', val: word }
+  }
+
+  while (i < n) {
+    const tok = readToken()
+    if (!tok) break
+    if (tok.kind === 'op' && tok.val === 'BI') {
+      const eiIdx = src.indexOf('EI', i)
+      if (eiIdx !== -1) i = eiIdx + 2
+      continue
+    }
+    tokens.push(tok)
+  }
+  return tokens
+}
+
+function extractPositionedSpansFromStream(
+  pageNumber: number,
+  contentLatin: string,
+  options?: {
+    readonly fonts?: ReadonlyMap<string, FontToUnicodeCMap>
+    readonly formXObjects?: ReadonlyMap<string, FormXObjectEntry>
+    readonly initialCtm?: Matrix2D
+    readonly depth?: number
+  }
+): PositionedTextSpan[] {
+  const tokens = tokenizeContentStream(contentLatin)
+  const spans: PositionedTextSpan[] = []
+  const operands: PdfContentToken[] = []
+
+  let ctm: Matrix2D = options?.initialCtm ? [...options.initialCtm] : [1, 0, 0, 1, 0, 0]
+  const ctmStack: Matrix2D[] = []
+
+  let tm: Matrix2D = [1, 0, 0, 1, 72, 720]
+  let tlm: Matrix2D = [1, 0, 0, 1, 72, 720]
+  let activeFontName = ''
+  let fontSize = 11
+  let leading = 14
+  let charSpace = 0
+  let wordSpace = 0
+  let horizScale = 1
+
+  const decodeStrTok = (tok: Extract<PdfContentToken, { kind: 'str' }>): string =>
+    decodeBytesWithFontCMap(tok.rawBytes, tok.val, options?.fonts?.get(activeFontName))
+
+  const emitSpanAtCurrentTm = (rawText: string): void => {
+    const cleaned = rawText.replace(/[\r\n\t]+/g, ' ')
+    const effective = multiplyMatrix(tm, ctm)
+    const scaleY = Math.hypot(effective[2], effective[3]) || 1
+    const scaleX = Math.hypot(effective[0], effective[1]) || 1
+    const effHeight = Math.max(5, Math.abs(fontSize * scaleY) || scaleY)
+    const glyphAdvUser =
+      ((Math.abs(fontSize) || 1) * 0.52 + charSpace) * horizScale
+    const widthUser = Math.max(
+      (Math.abs(fontSize) || 1) * 0.4,
+      cleaned.length * glyphAdvUser + (cleaned.split(' ').length - 1) * wordSpace * horizScale
+    )
+    const widthPage = widthUser * scaleX
+
+    const x0 = effective[4]
+    const y0 = effective[5]
+
+    if (cleaned.trim().length > 0) {
+      spans.push({
+        pageNumber,
+        text: cleaned,
+        bbox: [
+          round2(x0),
+          round2(y0 - effHeight * 0.2),
+          round2(x0 + widthPage),
+          round2(y0 + effHeight * 0.85)
+        ],
+        fontSize: round2(effHeight)
+      })
+    }
+
+    tm = multiplyMatrix([1, 0, 0, 1, widthUser, 0], tm)
+  }
+
+  const moveNextLine = (): void => {
+    const step = leading !== 0 ? -leading : -(Math.abs(fontSize) || 12) * 1.2
+    tlm = multiplyMatrix([1, 0, 0, 1, 0, step], tlm)
+    tm = [...tlm]
+  }
+
+  const popNums = (count: number): number[] => {
+    const out: number[] = []
+    for (let k = operands.length - count; k < operands.length; k += 1) {
+      const item = operands[k]
+      out.push(item?.kind === 'num' ? item.val : 0)
+    }
+    return out
+  }
+
+  for (const tok of tokens) {
+    if (tok.kind !== 'op') {
+      operands.push(tok)
+      continue
+    }
+
+    switch (tok.val) {
+      case 'q':
+        ctmStack.push([...ctm])
+        break
+      case 'Q':
+        if (ctmStack.length > 0) ctm = ctmStack.pop()!
+        break
+      case 'cm':
+        if (operands.length >= 6) {
+          const [a, b, c, d, e, f] = popNums(6)
+          ctm = multiplyMatrix([a, b, c, d, e, f], ctm)
+        }
+        break
+      case 'Do': {
+        const nameTok = operands[operands.length - 1]
+        const curDepth = options?.depth ?? 0
+        if (nameTok?.kind === 'name' && curDepth < 4) {
+          const form = options?.formXObjects?.get(nameTok.val)
+          if (form) {
+            const formCtm = multiplyMatrix(form.matrix, ctm)
+            spans.push(
+              ...extractPositionedSpansFromStream(pageNumber, form.contentLatin, {
+                fonts: form.fonts.size > 0 ? form.fonts : options?.fonts,
+                formXObjects: options?.formXObjects,
+                initialCtm: formCtm,
+                depth: curDepth + 1
+              })
+            )
+          }
+        }
+        break
+      }
+      case 'BT':
+        tm = [1, 0, 0, 1, 0, 0]
+        tlm = [1, 0, 0, 1, 0, 0]
+        break
+      case 'ET':
+        break
+      case 'Tf':
+        if (operands.length >= 1) {
+          const fontNameOperand = operands[operands.length - 2]
+          if (fontNameOperand?.kind === 'name') {
+            activeFontName = fontNameOperand.val
+          }
+          const last = operands[operands.length - 1]
+          if (last.kind === 'num' && last.val !== 0) fontSize = last.val
+        }
+        break
+      case 'TL':
+        if (operands.length >= 1) {
+          const [tl] = popNums(1)
+          leading = tl
+        }
+        break
+      case 'Tc':
+        if (operands.length >= 1) charSpace = popNums(1)[0]
+        break
+      case 'Tw':
+        if (operands.length >= 1) wordSpace = popNums(1)[0]
+        break
+      case 'Tz':
+        if (operands.length >= 1) horizScale = (popNums(1)[0] || 100) / 100
+        break
+      case 'Tm':
+        if (operands.length >= 6) {
+          const [a, b, c, d, e, f] = popNums(6)
+          tm = [a, b, c, d, e, f]
+          tlm = [a, b, c, d, e, f]
+        }
+        break
+      case 'Td':
+        if (operands.length >= 2) {
+          const [tx, ty] = popNums(2)
+          tlm = multiplyMatrix([1, 0, 0, 1, tx, ty], tlm)
+          tm = [...tlm]
+        }
+        break
+      case 'TD':
+        if (operands.length >= 2) {
+          const [tx, ty] = popNums(2)
+          leading = -ty
+          tlm = multiplyMatrix([1, 0, 0, 1, tx, ty], tlm)
+          tm = [...tlm]
+        }
+        break
+      case 'T*':
+        moveNextLine()
+        break
+      case 'Tj': {
+        const arg = operands[operands.length - 1]
+        if (arg?.kind === 'str') {
+          emitSpanAtCurrentTm(decodeStrTok(arg))
+        }
+        break
+      }
+      case "'": {
+        moveNextLine()
+        const arg = operands[operands.length - 1]
+        if (arg?.kind === 'str') {
+          emitSpanAtCurrentTm(decodeStrTok(arg))
+        }
+        break
+      }
+      case '"': {
+        if (operands.length >= 3) {
+          const awTok = operands[operands.length - 3]
+          const acTok = operands[operands.length - 2]
+          const strTok = operands[operands.length - 1]
+          if (awTok.kind === 'num') wordSpace = awTok.val
+          if (acTok.kind === 'num') charSpace = acTok.val
+          moveNextLine()
+          if (strTok.kind === 'str') emitSpanAtCurrentTm(decodeStrTok(strTok))
+        }
+        break
+      }
+      case 'TJ': {
+        const arrTok = operands[operands.length - 1]
+        if (arrTok?.kind === 'arr') {
+          let pendingText = ''
+          let runStartMatrix: Matrix2D | null = null
+
+          const flushPending = (): void => {
+            if (pendingText && runStartMatrix) {
+              const savedTm = tm
+              tm = runStartMatrix
+              emitSpanAtCurrentTm(pendingText)
+              tm = savedTm
+            }
+            pendingText = ''
+            runStartMatrix = null
+          }
+
+          for (const item of arrTok.items) {
+            if (item.kind === 'str') {
+              if (!runStartMatrix) runStartMatrix = [...tm]
+              const decodedPiece = decodeStrTok(item)
+              pendingText += decodedPiece
+              const adv =
+                (decodedPiece.length * ((Math.abs(fontSize) || 1) * 0.52 + charSpace)) * horizScale
+              tm = multiplyMatrix([1, 0, 0, 1, adv, 0], tm)
+            } else if (item.kind === 'num') {
+              const shiftUser = (-item.val / 1000) * (Math.abs(fontSize) || 1) * horizScale
+              if (item.val <= -1400) {
+                flushPending()
+                tm = multiplyMatrix([1, 0, 0, 1, shiftUser, 0], tm)
+              } else {
+                if (item.val <= -180 && pendingText && !pendingText.endsWith(' ')) {
+                  pendingText += ' '
+                }
+                tm = multiplyMatrix([1, 0, 0, 1, shiftUser, 0], tm)
+              }
+            }
+          }
+          flushPending()
+        }
+        break
+      }
+      default:
+        break
+    }
+
+    operands.length = 0
+  }
+
+  return spans
+}
+
+interface VisualLine {
+  readonly yCenter: number
+  readonly maxFontSize: number
+  readonly cells: PositionedTextSpan[]
+}
+
+function unionBbox(a: PdfBoundingBox, b: PdfBoundingBox): PdfBoundingBox {
+  return [
+    round2(Math.min(a[0], b[0])),
+    round2(Math.min(a[1], b[1])),
+    round2(Math.max(a[2], b[2])),
+    round2(Math.max(a[3], b[3]))
+  ]
+}
+
+function groupSpansIntoVisualLines(spans: readonly PositionedTextSpan[]): VisualLine[] {
+  if (spans.length === 0) return []
+  const sortedByY = [...spans].sort((a, b) => b.bbox[1] - a.bbox[1] || a.bbox[0] - b.bbox[0])
+  const rawLines: PositionedTextSpan[][] = []
+
+  for (const sp of sortedByY) {
+    const yMid = (sp.bbox[1] + sp.bbox[3]) / 2
+    const existing = rawLines.find((line) => {
+      const lineMid = (line[0].bbox[1] + line[0].bbox[3]) / 2
+      return Math.abs(lineMid - yMid) <= 4.0
+    })
+    if (existing) {
+      existing.push(sp)
+    } else {
+      rawLines.push([sp])
+    }
+  }
+
+  return rawLines.map((lineSpans) => {
+    const byX = [...lineSpans].sort((a, b) => a.bbox[0] - b.bbox[0])
+    const mergedCells: PositionedTextSpan[] = []
+    for (const sp of byX) {
+      const prev = mergedCells[mergedCells.length - 1]
+      if (!prev) {
+        mergedCells.push({ ...sp, text: sp.text.trim() })
+        continue
+      }
+      const gap = sp.bbox[0] - prev.bbox[2]
+      const mergeGapThreshold = Math.max(14, Math.max(prev.fontSize, sp.fontSize) * 1.35)
+      if (gap < mergeGapThreshold) {
+        const needsSpace =
+          gap > 1.5 && !prev.text.endsWith(' ') && !prev.text.endsWith('-') && !sp.text.startsWith(' ')
+        mergedCells[mergedCells.length - 1] = {
+          pageNumber: prev.pageNumber,
+          text: `${prev.text}${needsSpace ? ' ' : ''}${sp.text.trim()}`.trim(),
+          bbox: unionBbox(prev.bbox, sp.bbox),
+          fontSize: Math.max(prev.fontSize, sp.fontSize)
+        }
+      } else {
+        mergedCells.push({ ...sp, text: sp.text.trim() })
+      }
+    }
+    const yCenter =
+      mergedCells.reduce((acc, c) => acc + (c.bbox[1] + c.bbox[3]) / 2, 0) / mergedCells.length
+    const maxFontSize = Math.max(...mergedCells.map((c) => c.fontSize))
+    return { yCenter, maxFontSize, cells: mergedCells }
+  })
+}
+
+function isFootnoteVisualLine(line: VisualLine): boolean {
+  if (line.cells.length === 0) return false
+  const joined = line.cells.map((c) => c.text).join(' ').trim()
+  return /^(\*+|†|‡|\[\w+\]|[a-z0-9][.)])\s+\S/i.test(joined)
+}
+
+function mapLineToColumnBuckets(
+  line: VisualLine,
+  colAnchors: readonly number[]
+): { cells: string[]; bboxes: Array<PdfBoundingBox | undefined>; fitsGrid: boolean } {
+  const k = colAnchors.length
+  const cells = Array.from({ length: k }, () => '')
+  const bboxes: Array<PdfBoundingBox | undefined> = Array.from({ length: k }, () => undefined)
+
+  if (line.cells.length === 1 && k >= 2) {
+    return { cells, bboxes, fitsGrid: false }
+  }
+
+  for (const sp of line.cells) {
+    const anchorX = sp.bbox[0]
+    let bestIdx = 0
+    let bestDist = Math.abs(anchorX - colAnchors[0])
+    for (let c = 1; c < k; c += 1) {
+      const dist = Math.abs(anchorX - colAnchors[c])
+      if (dist < bestDist) {
+        bestDist = dist
+        bestIdx = c
+      }
+    }
+    if (bestDist > 95) {
+      return { cells, bboxes, fitsGrid: false }
+    }
+    cells[bestIdx] = cells[bestIdx] ? `${cells[bestIdx]} ${sp.text}` : sp.text
+    bboxes[bestIdx] = bboxes[bestIdx] ? unionBbox(bboxes[bestIdx]!, sp.bbox) : sp.bbox
+  }
+
+  return { cells, bboxes, fitsGrid: true }
+}
+
+interface PreviousPageTableContext {
+  readonly tableId: string
+  readonly headers: readonly string[]
+  readonly colAnchors: readonly number[]
+}
+
+function looksLikeHeaderRow(cells: readonly string[]): boolean {
+  const joined = cells.join(' ').toLowerCase()
+  return /\b(procedure|assessment|activity|visit|screening|baseline|day\s*-?\d+|week\s*\d+|cycle|c\d+d\d+|eot|end\s+of\s+treatment|follow[- ]?up)\b/i.test(
+    joined
+  )
+}
+
+function headersNormalizedEqual(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i].trim().toLowerCase() !== b[i].trim().toLowerCase()) return false
+  }
+  return true
+}
+
+export interface PdfLayoutParseResult {
+  readonly sections: RawSectionInput[]
+  readonly tables: RawTablePageSlice[]
+}
+
+export function parsePdfBufferWithLayout(
+  buf: Buffer,
+  options?: { readonly ocrProvider?: OfflineOcrPageProvider }
+): PdfLayoutParseResult {
+  const objects = parsePdfObjects(buf)
+  const resolvedPages = resolvePdfPagesInOrder(objects)
+
+  const sections: RawSectionInput[] = []
+  const tables: RawTablePageSlice[] = []
+  let tableCounter = 0
+  let prevPageTable: PreviousPageTableContext | null = null
+
+  if (resolvedPages.length === 0) {
+    const latin = buf.toString('latin1')
+    const decodedFallback = Array.from(objects.values())
+      .map((o) => o.decodedStream?.toString('latin1') ?? '')
+      .filter(Boolean)
+      .join('\n')
+    const spans = extractPositionedSpansFromStream(1, decodedFallback || latin)
+    if (spans.length === 0 && /\/Subtype\s*\/Image\b/.test(latin)) {
+      if (options?.ocrProvider) {
+        const ocr = options.ocrProvider.recognizePage({
+          pageNumber: 1,
+          pageImageStreams: [Buffer.alloc(0)]
+        })
+        sections.push({
+          pageNumber: 1,
+          heading: 'OCR Extracted Page 1',
+          paragraphs: ocr.lines.map((l) => l.text).filter(Boolean),
+          paragraphBboxes: ocr.lines.map((l) => l.bbox),
+          ocrConfidence: ocr.confidence
+        })
+      } else {
+        sections.push({
+          pageNumber: 1,
+          heading: 'Scanned PDF Page 1',
+          paragraphs: [],
+          isScannedWithoutText: true
+        })
+      }
+      return { sections, tables }
+    }
+    if (spans.length > 0) {
+      const lines = groupSpansIntoVisualLines(spans)
+      sections.push({
+        pageNumber: 1,
+        heading: 'PDF Extracted Content',
+        paragraphs: lines.map((l) => l.cells.map((c) => c.text).join(' ')),
+        paragraphBboxes: lines.map((l) =>
+          l.cells.reduce<PdfBoundingBox>((acc, c) => unionBbox(acc, c.bbox), l.cells[0].bbox)
+        )
+      })
+    }
+    return { sections, tables }
+  }
+
+  for (const page of resolvedPages) {
+    const pageSpans: PositionedTextSpan[] = []
+    for (const streamBuf of page.contentStreamBuffers) {
+      pageSpans.push(
+        ...extractPositionedSpansFromStream(page.pageNumber, streamBuf.toString('latin1'), {
+          fonts: page.fonts,
+          formXObjects: page.formXObjects
+        })
+      )
+    }
+
+    if (pageSpans.length === 0 && page.imageStreams.length > 0) {
+      if (options?.ocrProvider) {
+        const ocr = options.ocrProvider.recognizePage({
+          pageNumber: page.pageNumber,
+          pageImageStreams: page.imageStreams
+        })
+        sections.push({
+          pageNumber: page.pageNumber,
+          heading: `OCR Extracted Page ${page.pageNumber}`,
+          paragraphs: ocr.lines.map((l) => l.text).filter(Boolean),
+          paragraphBboxes: ocr.lines.map((l) => l.bbox),
+          ocrConfidence: ocr.confidence
+        })
+      } else {
+        sections.push({
+          pageNumber: page.pageNumber,
+          heading: `Scanned PDF Page ${page.pageNumber}`,
+          paragraphs: [],
+          isScannedWithoutText: true
+        })
+      }
+      prevPageTable = null
+      continue
+    }
+
+    const visualLines = groupSpansIntoVisualLines(pageSpans)
+    if (visualLines.length === 0) {
+      prevPageTable = null
+      continue
+    }
+
+    const fontSizesSorted = visualLines.map((l) => l.maxFontSize).sort((a, b) => a - b)
+    const medianFontSize = fontSizesSorted[Math.floor(fontSizesSorted.length / 2)] || 11
+
+    let currentHeading = `Page ${page.pageNumber} Content`
+    let currentParas: string[] = []
+    let currentBboxes: Array<PdfBoundingBox | undefined> = []
+    let prevProseY: number | null = null
+    let sawTableAtPageBottom = false
+
+    const flushProseSection = (): void => {
+      if (currentParas.length > 0) {
+        sections.push({
+          pageNumber: page.pageNumber,
+          heading: currentHeading,
+          paragraphs: currentParas,
+          paragraphBboxes: currentBboxes
+        })
+        currentParas = []
+        currentBboxes = []
+        prevProseY = null
+      }
+    }
+
+    let lineIdx = 0
+    while (lineIdx < visualLines.length) {
+      const line = visualLines[lineIdx]
+
+      // Continuation of previous page's table WITHOUT repeated header at top of page
+      if (
+        lineIdx <= 1 &&
+        prevPageTable &&
+        line.cells.length >= 2 &&
+        !isFootnoteVisualLine(line) &&
+        !looksLikeHeaderRow(line.cells.map((c) => c.text))
+      ) {
+        const firstTry = mapLineToColumnBuckets(line, prevPageTable.colAnchors)
+        if (firstTry.fitsGrid) {
+          flushProseSection()
+          const contRows: string[][] = [firstTry.cells]
+          const contBboxes: Array<Array<PdfBoundingBox | undefined>> = [firstTry.bboxes]
+          lineIdx += 1
+          while (lineIdx < visualLines.length && !isFootnoteVisualLine(visualLines[lineIdx])) {
+            const mapped = mapLineToColumnBuckets(visualLines[lineIdx], prevPageTable.colAnchors)
+            if (!mapped.fitsGrid) break
+            contRows.push(mapped.cells)
+            contBboxes.push(mapped.bboxes)
+            lineIdx += 1
+          }
+          const footnoteLines: string[] = []
+          while (lineIdx < visualLines.length && isFootnoteVisualLine(visualLines[lineIdx])) {
+            footnoteLines.push(visualLines[lineIdx].cells.map((c) => c.text).join(' ').trim())
+            lineIdx += 1
+          }
+          tables.push({
+            tableId: prevPageTable.tableId,
+            pageNumber: page.pageNumber,
+            headers: undefined,
+            rows: contRows,
+            cellBboxes: contBboxes,
+            footnoteLines
+          })
+          sawTableAtPageBottom = lineIdx >= visualLines.length
+          continue
+        }
+      }
+
+      // Multi-column table block (header + >= 1 data row)
+      if (
+        line.cells.length >= 2 &&
+        !isFootnoteVisualLine(line) &&
+        lineIdx + 1 < visualLines.length &&
+        visualLines[lineIdx + 1].cells.length >= 2 &&
+        !isFootnoteVisualLine(visualLines[lineIdx + 1])
+      ) {
+        const colAnchors = line.cells.map((c) => c.bbox[0])
+        const nextCheck = mapLineToColumnBuckets(visualLines[lineIdx + 1], colAnchors)
+        if (nextCheck.fitsGrid) {
+          flushProseSection()
+          const headerCells = line.cells.map((c) => c.text)
+          const rows: string[][] = []
+          const cellBboxes: Array<Array<PdfBoundingBox | undefined>> = []
+          lineIdx += 1
+          while (lineIdx < visualLines.length && !isFootnoteVisualLine(visualLines[lineIdx])) {
+            const mapped = mapLineToColumnBuckets(visualLines[lineIdx], colAnchors)
+            if (!mapped.fitsGrid) break
+            rows.push(mapped.cells)
+            cellBboxes.push(mapped.bboxes)
+            lineIdx += 1
+          }
+          const footnoteLines: string[] = []
+          while (lineIdx < visualLines.length && isFootnoteVisualLine(visualLines[lineIdx])) {
+            footnoteLines.push(visualLines[lineIdx].cells.map((c) => c.text).join(' ').trim())
+            lineIdx += 1
+          }
+
+          let assignedTableId: string
+          if (
+            prevPageTable &&
+            (headersNormalizedEqual(prevPageTable.headers, headerCells) ||
+              prevPageTable.headers.length === headerCells.length)
+          ) {
+            assignedTableId = prevPageTable.tableId
+          } else {
+            tableCounter += 1
+            assignedTableId = `PDF-TBL-${tableCounter}`
+          }
+
+          tables.push({
+            tableId: assignedTableId,
+            pageNumber: page.pageNumber,
+            headers: headerCells,
+            rows,
+            cellBboxes,
+            footnoteLines
+          })
+
+          prevPageTable = {
+            tableId: assignedTableId,
+            headers: headerCells,
+            colAnchors
+          }
+          sawTableAtPageBottom = lineIdx >= visualLines.length
+          continue
+        }
+      }
+
+      const lineText = line.cells.map((c) => c.text).join(' ').trim()
+      const lineBbox = line.cells.reduce<PdfBoundingBox>(
+        (acc, c) => unionBbox(acc, c.bbox),
+        line.cells[0].bbox
+      )
+      const isHeading =
+        lineText.length <= 90 &&
+        !/[.?!]$/.test(lineText) &&
+        (line.maxFontSize >= medianFontSize * 1.15 ||
+          /^(?:section\s+\d+|\d+(?:\.\d+)*\s+[A-Z][A-Za-z\s/-]{2,})/i.test(lineText))
+
+      if (isHeading) {
+        flushProseSection()
+        currentHeading = lineText
+      } else {
+        const isBulletOrNumberedItem = /^(?:[-•*]|\d+[.)]|\([a-z0-9]+\))\s+/i.test(lineText)
+        if (
+          currentParas.length > 0 &&
+          prevProseY !== null &&
+          !isBulletOrNumberedItem &&
+          prevProseY - line.yCenter <= medianFontSize * 1.65
+        ) {
+          const lastIdx = currentParas.length - 1
+          currentParas[lastIdx] = `${currentParas[lastIdx]} ${lineText}`.trim()
+          currentBboxes[lastIdx] = currentBboxes[lastIdx]
+            ? unionBbox(currentBboxes[lastIdx]!, lineBbox)
+            : lineBbox
+        } else {
+          currentParas.push(lineText)
+          currentBboxes.push(lineBbox)
+        }
+        prevProseY = line.yCenter
+      }
+
+      lineIdx += 1
+    }
+
+    flushProseSection()
+    if (!sawTableAtPageBottom) {
+      prevPageTable = null
+    }
+  }
+
+  return { sections, tables }
+}

@@ -605,7 +605,11 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
                                           ? 'bg-bg-300 font-semibold ring-2 ring-text-000'
                                           : ''
                                       }`}
-                                      title={cell.cellRef}
+                                      title={
+                                        cell.bbox
+                                          ? `${cell.cellRef} · bbox [${cell.bbox.map((n) => Math.round(n)).join(',')}]`
+                                          : cell.cellRef
+                                      }
                                     >
                                       {cell.text || '—'}
                                     </td>
@@ -695,12 +699,19 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
                               jumpToAnchor(anc)
                             }}
                             className="inline-flex items-center gap-1 rounded border border-border bg-bg-000 px-1.5 py-0.5 font-mono text-[10px] hover:bg-bg-300"
-                            title={t('Jump to anchor')}
+                            title={
+                              anc.bbox
+                                ? `${t('Jump to anchor')} · bbox [${anc.bbox.map((n) => Math.round(n)).join(', ')}]`
+                                : t('Jump to anchor')
+                            }
                           >
                             <LocateFixed className="size-2.5" aria-hidden="true" />
                             <span>
                               {anc.documentRole} · P{anc.pageNumber}
                               {anc.cellRef ? ` · ${anc.cellRef}` : ''}
+                              {anc.bbox
+                                ? ` · [${Math.round(anc.bbox[0])},${Math.round(anc.bbox[1])}]`
+                                : ''}
                             </span>
                           </button>
                         ))}

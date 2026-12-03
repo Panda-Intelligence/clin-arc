@@ -1,0 +1,17 @@
+{
+  "id": "12-03-w7-flatedecode-pdf-parser-and-full-8-rules",
+  "title": "W7: Multi-Page FlateDecode PDF Coordinate/Table Parser & Full 8-Category Consistency Rule Pack",
+  "status": "completed",
+  "parent": "12-03-clinarc-master-plan-v004",
+  "branch": "clinarc/w7-flatedecode-pdf-parser-and-full-8-rules",
+  "baseBranch": "clinarc-main",
+  "deliverables": [
+    "src/main/clinarc/parser/pdf-flate-layout-parser.ts",
+    "src/main/clinarc/parser/clinical-synonyms.ts",
+    "src/main/clinarc/parser/document-parser.ts",
+    "src/main/clinarc/parser/file-format-ingest.ts",
+    "resources/clinarc-rules/core-consistency-v1.json",
+    "src/main/clinarc/rules/tristate-engine.ts",
+    "src/main/clinarc/parser/__tests__/pdf-flate-and-8-rules.node.test.ts"
+  ]
+}

@@ -9,6 +9,7 @@ import type {
   VersionedRulePack
 } from '../../../shared/clinarc/rule-dsl.ts'
 import { NoopDisambiguator } from '../../../shared/clinarc/rule-dsl.ts'
+import { canonicalizeClinicalKey } from '../parser/clinical-synonyms.ts'
 
 export interface RuleFactAnchor {
   readonly documentId: string
@@ -20,6 +21,7 @@ export interface RuleFactAnchor {
   readonly tableId?: string
   readonly cellRef?: string
   readonly verbatimQuote: string
+  readonly bbox?: readonly [number, number, number, number]
   readonly footnoteMarkers: readonly string[]
 }
 
@@ -33,6 +35,13 @@ export interface RuleFactItem {
   readonly unit?: string
   readonly operator?: '>=' | '<=' | '>' | '<' | '='
   readonly threshold?: number
+  readonly expectedCount?: number
+  readonly isProcedureMention?: boolean
+  readonly totalVisits?: number
+  readonly bloodVolumeMl?: number
+  readonly sampleSizeN?: number
+  readonly armRatio?: string
+  readonly armCount?: number
   readonly isConditional?: boolean
   readonly isInvasive?: boolean
   readonly parseStatus: ParseStatus
@@ -74,6 +83,12 @@ export function loadVersionedRulePack(jsonPath: string): {
   return { pack, sha256 }
 }
 
+function worstStatus(a: ParseStatus, b: ParseStatus): ParseStatus {
+  if (a === 'PARSE_FAILED' || b === 'PARSE_FAILED') return 'PARSE_FAILED'
+  if (a === 'PARSE_DEGRADED' || b === 'PARSE_DEGRADED') return 'PARSE_DEGRADED'
+  return 'PARSED_CLEAN'
+}
+
 export function evaluateConsistencyBundle(
   packInfo: { readonly pack: VersionedRulePack; readonly sha256: string },
   docs: readonly RuleEvaluationDocument[],
@@ -85,6 +100,9 @@ export function evaluateConsistencyBundle(
     seq += 1
     return `FIND-${String(seq).padStart(4, '0')}`
   }
+
+  const normKey = (rawKey: string): string =>
+    canonicalizeClinicalKey(rawKey, packInfo.pack.synonyms)
 
   for (const rule of packInfo.pack.rules) {
     if (rule.comparator === 'PARSE_INTEGRITY_CHECK') {
@@ -124,7 +142,11 @@ export function evaluateConsistencyBundle(
       const soa = docs.find((d) => d.role === 'SOA')
       if (!proto || !soa) continue
       for (const pf of proto.facts.filter((f) => f.visitLabel)) {
-        const sf = soa.facts.find((f) => f.key === pf.key && f.visitLabel === pf.visitLabel)
+        const sf = soa.facts.find(
+          (f) =>
+            f.visitLabel?.toLowerCase() === pf.visitLabel?.toLowerCase() &&
+            (normKey(f.key) === normKey(pf.key) || pf.key.startsWith('visit_') || Boolean(f.anchorEvent))
+        )
         if (!sf) continue
         if (pf.parseStatus !== 'PARSED_CLEAN' || sf.parseStatus !== 'PARSED_CLEAN') {
           findings.push(
@@ -133,9 +155,7 @@ export function evaluateConsistencyBundle(
               rule,
               packInfo.sha256,
               'INSUFFICIENT_EVIDENCE',
-              pf.parseStatus === 'PARSE_FAILED' || sf.parseStatus === 'PARSE_FAILED'
-                ? 'PARSE_FAILED'
-                : 'PARSE_DEGRADED',
+              worstStatus(pf.parseStatus, sf.parseStatus),
               `Insufficient parse quality to verify visit window for ${pf.visitLabel}.`,
               'One or both visit anchors originate from a degraded parse slice.',
               [pf.evidence, sf.evidence]
@@ -181,16 +201,21 @@ export function evaluateConsistencyBundle(
           )
         }
       }
+      continue
     }
 
     if (rule.comparator === 'PROCEDURE_PRESENCE_AND_FOOTNOTE') {
       const proto = docs.find((d) => d.role === 'PROTOCOL')
       const soa = docs.find((d) => d.role === 'SOA')
       if (!proto || !soa) continue
+      const checkedKeys = new Set<string>()
       for (const pf of proto.facts) {
-        const sf = soa.facts.find((f) => f.key === pf.key)
+        const pKey = normKey(pf.key)
+        if (checkedKeys.has(pKey)) continue
+        const sf = soa.facts.find((f) => normKey(f.key) === pKey)
         if (!sf) continue
         if (Boolean(pf.isConditional) !== Boolean(sf.isConditional)) {
+          checkedKeys.add(pKey)
           findings.push(
             buildFinding(
               nextId(),
@@ -205,6 +230,7 @@ export function evaluateConsistencyBundle(
           )
         }
       }
+      continue
     }
 
     if (rule.comparator === 'ICF_INVASIVE_DISCLOSURE') {
@@ -226,8 +252,12 @@ export function evaluateConsistencyBundle(
         )
         continue
       }
+      const checkedInvasive = new Set<string>()
       for (const sf of soa.facts.filter((f) => f.isInvasive)) {
-        const disclosed = icf.facts.some((f) => f.key === sf.key)
+        const sKey = normKey(sf.key)
+        if (checkedInvasive.has(sKey)) continue
+        checkedInvasive.add(sKey)
+        const disclosed = icf.facts.some((f) => normKey(f.key) === sKey)
         if (!disclosed) {
           findings.push(
             buildFinding(
@@ -243,6 +273,7 @@ export function evaluateConsistencyBundle(
           )
         }
       }
+      continue
     }
 
     if (rule.comparator === 'THRESHOLD_OPERATOR_MATCH') {
@@ -250,9 +281,10 @@ export function evaluateConsistencyBundle(
       if (!proto) continue
       const byKey = new Map<string, RuleFactItem[]>()
       for (const f of proto.facts.filter((x) => x.threshold !== undefined && x.operator !== undefined)) {
-        const list = byKey.get(f.key) ?? []
+        const k = normKey(f.key)
+        const list = byKey.get(k) ?? []
         list.push(f)
-        byKey.set(f.key, list)
+        byKey.set(k, list)
       }
       for (const [key, items] of byKey.entries()) {
         if (items.length < 2) continue
@@ -274,6 +306,271 @@ export function evaluateConsistencyBundle(
           }
         }
       }
+      continue
+    }
+
+    // Rule 6: SOA_BODY_PROCEDURE_CONSISTENCY (CA-SOA-BODY-FREQ-006)
+    if (rule.comparator === 'SOA_BODY_FREQUENCY_MATCH') {
+      const proto = docs.find((d) => d.role === 'PROTOCOL')
+      const soa = docs.find((d) => d.role === 'SOA')
+      if (!proto || !soa) continue
+
+      const seenProcKeys = new Set<string>()
+      for (const pf of proto.facts) {
+        if (pf.expectedCount === undefined && !pf.isProcedureMention) continue
+        const pKey = normKey(pf.key)
+        if (!pKey || seenProcKeys.has(`${pKey}:${pf.expectedCount ?? 'presence'}`)) continue
+        seenProcKeys.add(`${pKey}:${pf.expectedCount ?? 'presence'}`)
+
+        if (pf.parseStatus !== 'PARSED_CLEAN' || soa.parseStatus === 'PARSE_FAILED') {
+          findings.push(
+            buildFinding(
+              nextId(),
+              rule,
+              packInfo.sha256,
+              'INSUFFICIENT_EVIDENCE',
+              worstStatus(pf.parseStatus, soa.parseStatus),
+              `Cannot verify SoA schedule frequency for "${pf.key}" due to degraded/failed parse.`,
+              'Protocol prose or SoA table slice has incomplete parse quality.',
+              [pf.evidence, ...(soa.facts.slice(0, 1).map((f) => f.evidence))]
+            )
+          )
+          continue
+        }
+
+        const soaMatches = soa.facts.filter((sf) => normKey(sf.key) === pKey)
+        if (pf.expectedCount !== undefined && soaMatches.length !== pf.expectedCount) {
+          findings.push(
+            buildFinding(
+              nextId(),
+              rule,
+              packInfo.sha256,
+              'CONFLICT',
+              'PARSED_CLEAN',
+              `Procedure frequency mismatch for "${pf.key}": Protocol states ${pf.expectedCount} scheduled assessment(s), whereas SoA schedules ${soaMatches.length}.`,
+              'Deterministic count mismatch between Protocol prose and canonicalized SoA rows.',
+              [pf.evidence, ...soaMatches.map((m) => m.evidence)]
+            )
+          )
+        } else if (
+          pf.expectedCount === undefined &&
+          pf.isProcedureMention &&
+          soa.facts.length > 0 &&
+          soaMatches.length === 0
+        ) {
+          findings.push(
+            buildFinding(
+              nextId(),
+              rule,
+              packInfo.sha256,
+              'CONFLICT',
+              'PARSED_CLEAN',
+              `Procedure "${pf.key}" described in Protocol body is absent from the SoA table.`,
+              'Protocol body schedules a clinical assessment with zero corresponding SoA cells.',
+              [pf.evidence]
+            )
+          )
+        }
+      }
+      continue
+    }
+
+    // Rule 7: ICF_VISIT_BURDEN_CONSISTENCY (CA-ICF-BURDEN-007)
+    if (rule.comparator === 'ICF_VISIT_BURDEN_MATCH') {
+      const proto = docs.find((d) => d.role === 'PROTOCOL')
+      const soa = docs.find((d) => d.role === 'SOA')
+      const icf = docs.find((d) => d.role === 'ICF')
+      if (!icf || (!soa && !proto)) continue
+
+      const distinctSoaVisits = new Set(
+        (soa?.facts ?? [])
+          .map((f) => f.visitLabel?.trim().toLowerCase())
+          .filter((v): v is string => Boolean(v))
+      )
+      const explicitRefVisitFact =
+        soa?.facts.find((f) => f.totalVisits !== undefined) ??
+        proto?.facts.find((f) => f.totalVisits !== undefined)
+      const refVisitCount =
+        explicitRefVisitFact?.totalVisits ??
+        (distinctSoaVisits.size >= 2 ? distinctSoaVisits.size : undefined)
+
+      const refBloodFact =
+        soa?.facts.find((f) => f.bloodVolumeMl !== undefined) ??
+        proto?.facts.find((f) => f.bloodVolumeMl !== undefined)
+
+      const icfVisitFact = icf.facts.find((f) => f.totalVisits !== undefined)
+      const icfBloodFact = icf.facts.find((f) => f.bloodVolumeMl !== undefined)
+
+      if (
+        icf.parseStatus !== 'PARSED_CLEAN' &&
+        (refVisitCount !== undefined || refBloodFact !== undefined)
+      ) {
+        const refEv =
+          explicitRefVisitFact?.evidence ??
+          refBloodFact?.evidence ??
+          soa?.facts[0]?.evidence
+        if (refEv) {
+          findings.push(
+            buildFinding(
+              nextId(),
+              rule,
+              packInfo.sha256,
+              'INSUFFICIENT_EVIDENCE',
+              icf.parseStatus,
+              `ICF parse status is ${icf.parseStatus}; participant visit/blood burden cannot be verified.`,
+              'ICF burden text cannot be reliably inspected under degraded/failed parse.',
+              [refEv]
+            )
+          )
+        }
+        continue
+      }
+
+      if (
+        icfVisitFact?.totalVisits !== undefined &&
+        refVisitCount !== undefined &&
+        icfVisitFact.totalVisits !== refVisitCount
+      ) {
+        const refEvidence =
+          explicitRefVisitFact?.evidence ?? soa?.facts.find((f) => Boolean(f.visitLabel))?.evidence
+        findings.push(
+          buildFinding(
+            nextId(),
+            rule,
+            packInfo.sha256,
+            'CONFLICT',
+            'PARSED_CLEAN',
+            `Participant visit burden mismatch: SoA/Protocol schedules ${refVisitCount} clinic visits, whereas ICF states ${icfVisitFact.totalVisits} visits.`,
+            'Disclosed clinic visit count in ICF diverges from scheduled study visits.',
+            refEvidence ? [refEvidence, icfVisitFact.evidence] : [icfVisitFact.evidence]
+          )
+        )
+      }
+
+      if (
+        icfBloodFact?.bloodVolumeMl !== undefined &&
+        refBloodFact?.bloodVolumeMl !== undefined &&
+        Math.abs(icfBloodFact.bloodVolumeMl - refBloodFact.bloodVolumeMl) > 0.01
+      ) {
+        findings.push(
+          buildFinding(
+            nextId(),
+            rule,
+            packInfo.sha256,
+            'CONFLICT',
+            'PARSED_CLEAN',
+            `Cumulative blood volume mismatch: Protocol/SoA specifies ${refBloodFact.bloodVolumeMl} mL, whereas ICF states ${icfBloodFact.bloodVolumeMl} mL.`,
+            'Participant-facing blood draw volume in ICF differs from Protocol/SoA calculation.',
+            [refBloodFact.evidence, icfBloodFact.evidence]
+          )
+        )
+      }
+
+      if (
+        !icfVisitFact &&
+        !icfBloodFact &&
+        icf.facts.length > 0 &&
+        distinctSoaVisits.size >= 4
+      ) {
+        const firstSoaEv = soa?.facts[0]?.evidence
+        const firstIcfEv = icf.facts[0]?.evidence
+        if (firstSoaEv && firstIcfEv) {
+          findings.push(
+            buildFinding(
+              nextId(),
+              rule,
+              packInfo.sha256,
+              'NEEDS_HUMAN_VERIFICATION',
+              'PARSED_CLEAN',
+              `SoA schedules ${distinctSoaVisits.size} study visits, but no explicit total visit count or cumulative blood volume figure was detected in ICF.`,
+              'Reviewer should confirm whether ICF expresses visit/blood burden in qualitative prose.',
+              [firstSoaEv, firstIcfEv]
+            )
+          )
+        }
+      }
+      continue
+    }
+
+    // Rule 8: SAMPLE_SIZE_ARMS_CONSISTENCY (CA-SAMPLE-SIZE-ARMS-008)
+    if (rule.comparator === 'SAMPLE_SIZE_ARMS_MATCH') {
+      const candidateFacts = docs
+        .filter((d) => d.role === 'PROTOCOL' || d.role === 'ICF')
+        .flatMap((d) =>
+          d.facts.filter(
+            (f) =>
+              f.sampleSizeN !== undefined ||
+              f.armRatio !== undefined ||
+              f.armCount !== undefined
+          )
+        )
+
+      const withN = candidateFacts.filter((f) => f.sampleSizeN !== undefined)
+      if (withN.length >= 2) {
+        const base = withN[0]
+        for (const other of withN.slice(1)) {
+          if (other.sampleSizeN !== base.sampleSizeN) {
+            findings.push(
+              buildFinding(
+                nextId(),
+                rule,
+                packInfo.sha256,
+                'CONFLICT',
+                worstStatus(base.parseStatus, other.parseStatus),
+                `Sample size conflict: N = ${base.sampleSizeN} (${base.evidence.documentRole}${base.evidence.sectionHeading ? ` · ${base.evidence.sectionHeading}` : ''}) vs N = ${other.sampleSizeN} (${other.evidence.documentRole}${other.evidence.sectionHeading ? ` · ${other.evidence.sectionHeading}` : ''}).`,
+                'Conflicting total enrollment target across study sections or documents.',
+                [base.evidence, other.evidence]
+              )
+            )
+          }
+        }
+      }
+
+      const withRatio = candidateFacts.filter((f) => Boolean(f.armRatio))
+      if (withRatio.length >= 2) {
+        const base = withRatio[0]
+        for (const other of withRatio.slice(1)) {
+          if (other.armRatio !== base.armRatio) {
+            findings.push(
+              buildFinding(
+                nextId(),
+                rule,
+                packInfo.sha256,
+                'CONFLICT',
+                worstStatus(base.parseStatus, other.parseStatus),
+                `Randomization ratio conflict: ${base.armRatio} (${base.evidence.documentRole}${base.evidence.sectionHeading ? ` · ${base.evidence.sectionHeading}` : ''}) vs ${other.armRatio} (${other.evidence.documentRole}${other.evidence.sectionHeading ? ` · ${other.evidence.sectionHeading}` : ''}).`,
+                'Conflicting treatment allocation ratio across study sections or documents.',
+                [base.evidence, other.evidence]
+              )
+            )
+          }
+        }
+      }
+
+      const withArmCount = candidateFacts.filter((f) => f.armCount !== undefined)
+      if (withArmCount.length >= 2) {
+        const base = withArmCount[0]
+        for (const other of withArmCount.slice(1)) {
+          if (
+            other.armCount !== base.armCount &&
+            (!base.armRatio || !other.armRatio || base.armRatio === other.armRatio)
+          ) {
+            findings.push(
+              buildFinding(
+                nextId(),
+                rule,
+                packInfo.sha256,
+                'CONFLICT',
+                worstStatus(base.parseStatus, other.parseStatus),
+                `Treatment arm count conflict: ${base.armCount} arms vs ${other.armCount} arms.`,
+                'Conflicting number of treatment arms across study sections.',
+                [base.evidence, other.evidence]
+              )
+            )
+          }
+        }
+      }
+      continue
     }
   }
 

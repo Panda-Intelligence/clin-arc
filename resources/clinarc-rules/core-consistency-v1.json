@@ -1,10 +1,128 @@
 {
   "packId": "clinarc-core-consistency",
-  "rulePackVersion": "1.0.0",
+  "rulePackVersion": "1.1.0",
+  "synonyms": {
+    "ecg_12_lead": [
+      "12-lead electrocardiogram",
+      "12-lead ecg",
+      "12 lead ecg",
+      "triplicate ecg",
+      "electrocardiogram",
+      "ecg",
+      "ekg"
+    ],
+    "echocardiogram_muga": [
+      "left ventricular ejection fraction assessment",
+      "echocardiogram or muga scan",
+      "echo / muga",
+      "echo/muga",
+      "echocardiogram",
+      "muga scan",
+      "lvef assessment",
+      "lvef"
+    ],
+    "tumor_biopsy": [
+      "fresh tumor biopsy",
+      "archival or fresh tumor biopsy",
+      "core needle biopsy",
+      "core-needle biopsy",
+      "tumour biopsy",
+      "tumor biopsy",
+      "tissue biopsy"
+    ],
+    "bone_marrow_biopsy": [
+      "bone marrow biopsy and aspirate",
+      "bone marrow biopsy",
+      "bone marrow aspirate",
+      "bone marrow aspiration",
+      "bmb"
+    ],
+    "lumbar_puncture": [
+      "cerebrospinal fluid collection",
+      "lumbar puncture",
+      "spinal tap",
+      "csf collection"
+    ],
+    "pk_blood_sample": [
+      "pharmacokinetic blood sample",
+      "pharmacokinetic blood draw",
+      "serial pk blood sampling",
+      "pharmacokinetic sampling",
+      "pk blood sample",
+      "pk blood draw",
+      "pk sampling"
+    ],
+    "ctdna_biomarker": [
+      "circulating tumor dna blood sample",
+      "circulating tumor dna",
+      "pharmacodynamic blood sample",
+      "ctdna blood draw",
+      "ctdna sample",
+      "ctdna"
+    ],
+    "hematology_cbc": [
+      "complete blood count with differential",
+      "complete blood count",
+      "full blood count",
+      "hematology",
+      "haematology",
+      "cbc",
+      "fbc"
+    ],
+    "serum_chemistry": [
+      "comprehensive metabolic panel",
+      "clinical chemistry",
+      "serum chemistry",
+      "blood chemistry",
+      "cmp"
+    ],
+    "coagulation_panel": [
+      "coagulation panel",
+      "pt/inr and aptt",
+      "inr and aptt",
+      "prothrombin time",
+      "coagulation",
+      "pt/inr"
+    ],
+    "thyroid_panel": [
+      "thyroid function tests",
+      "thyroid function panel",
+      "tsh and free t4",
+      "thyroid panel"
+    ],
+    "pregnancy_test": [
+      "serum or urine pregnancy test",
+      "serum/urine β-hcg",
+      "serum/urine beta-hcg",
+      "serum pregnancy test",
+      "urine pregnancy test",
+      "pregnancy test",
+      "β-hcg",
+      "beta-hcg"
+    ],
+    "ecog_performance": [
+      "eastern cooperative oncology group performance status",
+      "ecog performance status",
+      "ecog ps"
+    ],
+    "ophthalmologic_exam": [
+      "ophthalmologic examination",
+      "ophthalmic examination",
+      "slit-lamp examination",
+      "eye examination"
+    ],
+    "ct_mri_imaging": [
+      "ct/mri tumor assessment",
+      "radiographic tumor assessment",
+      "recist tumor imaging",
+      "ct or mri scan",
+      "tumor imaging"
+    ]
+  },
   "rules": [
     {
       "ruleId": "CA-PARSE-GATE-001",
-      "rulePackVersion": "1.0.0",
+      "rulePackVersion": "1.1.0",
       "category": "PARSE_INTEGRITY_GATE",
       "severity": "CRITICAL",
       "title": "Document Parse Integrity Gate",
@@ -16,7 +134,7 @@
     },
     {
       "ruleId": "CA-VISIT-WINDOW-002",
-      "rulePackVersion": "1.0.0",
+      "rulePackVersion": "1.1.0",
       "category": "VISIT_WINDOW_CONSISTENCY",
       "severity": "CRITICAL",
       "title": "Protocol vs SoA Visit Window Alignment",
@@ -28,7 +146,7 @@
     },
     {
       "ruleId": "CA-SOA-FOOTNOTE-003",
-      "rulePackVersion": "1.0.0",
+      "rulePackVersion": "1.1.0",
       "category": "SOA_FOOTNOTE_COMPLETENESS",
       "severity": "MAJOR",
       "title": "Conditional Footnote Synchronization",
@@ -40,11 +158,11 @@
     },
     {
       "ruleId": "CA-ICF-INVASIVE-004",
-      "rulePackVersion": "1.0.0",
+      "rulePackVersion": "1.1.0",
       "category": "ICF_INVASIVE_PROCEDURE_CONSISTENCY",
       "severity": "CRITICAL",
       "title": "SoA Invasive Procedure Disclosure in ICF",
-      "description": "Verifies every invasive biopsy, lumbar puncture, or PK blood draw scheduled in SoA is disclosed in the Informed Consent Form.",
+      "description": "Verifies every invasive biopsy, lumbar puncture, ctDNA, or PK blood draw scheduled in SoA is disclosed in the Informed Consent Form.",
       "leftRole": "SOA",
       "rightRole": "ICF",
       "comparator": "ICF_INVASIVE_DISCLOSURE",
@@ -52,7 +170,7 @@
     },
     {
       "ruleId": "CA-ELIGIBILITY-005",
-      "rulePackVersion": "1.0.0",
+      "rulePackVersion": "1.1.0",
       "category": "INCLUSION_EXCLUSION_ALIGNMENT",
       "severity": "CRITICAL",
       "title": "Eligibility Threshold & Operator Alignment",
@@ -61,6 +179,42 @@
       "rightRole": "PROTOCOL",
       "comparator": "THRESHOLD_OPERATOR_MATCH",
       "remediationGuidance": "Harmonize numeric cutoff and inequality operator (>= vs >) across Protocol synopsis and eligibility section."
+    },
+    {
+      "ruleId": "CA-SOA-BODY-FREQ-006",
+      "rulePackVersion": "1.1.0",
+      "category": "SOA_BODY_PROCEDURE_CONSISTENCY",
+      "severity": "MAJOR",
+      "title": "Protocol Body vs SoA Procedure & Frequency Alignment",
+      "description": "Verifies that clinical procedures and scheduled assessment counts (explicit or enumerated visit lists) stated in Protocol prose match the SoA matrix.",
+      "leftRole": "PROTOCOL",
+      "rightRole": "SOA",
+      "comparator": "SOA_BODY_FREQUENCY_MATCH",
+      "remediationGuidance": "Reconcile the scheduled procedure rows and visit counts in the SoA table with the Protocol study procedures text."
+    },
+    {
+      "ruleId": "CA-ICF-BURDEN-007",
+      "rulePackVersion": "1.1.0",
+      "category": "ICF_VISIT_BURDEN_CONSISTENCY",
+      "severity": "MAJOR",
+      "title": "SoA vs ICF Participant Visit & Blood Volume Burden Alignment",
+      "description": "Checks that total scheduled clinic visits and cumulative blood draw volume (mL) disclosed in the ICF match Protocol and SoA schedules.",
+      "leftRole": "SOA",
+      "rightRole": "ICF",
+      "comparator": "ICF_VISIT_BURDEN_MATCH",
+      "remediationGuidance": "Update the ICF participant burden section so clinic visit totals and cumulative blood volume match the current SoA."
+    },
+    {
+      "ruleId": "CA-SAMPLE-SIZE-ARMS-008",
+      "rulePackVersion": "1.1.0",
+      "category": "SAMPLE_SIZE_ARMS_CONSISTENCY",
+      "severity": "CRITICAL",
+      "title": "Sample Size & Randomization Arm Ratio Consistency",
+      "description": "Detects conflicting total enrollment numbers (N) or randomization ratios/arm counts across Protocol synopsis, statistical design, and ICF.",
+      "leftRole": "PROTOCOL",
+      "rightRole": "PROTOCOL",
+      "comparator": "SAMPLE_SIZE_ARMS_MATCH",
+      "remediationGuidance": "Align total sample size (N), treatment arm count, and randomization allocation ratio across Synopsis, Statistical Methods, and ICF."
     }
   ]
 }

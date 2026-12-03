@@ -33,6 +33,7 @@ export interface ClinArcFindingAnchor {
   readonly tableId?: string
   readonly cellRef?: string
   readonly verbatimQuote: string
+  readonly bbox?: readonly [number, number, number, number]
   readonly footnoteMarkers: readonly string[]
 }
 
@@ -63,6 +64,7 @@ export interface ClinArcDocumentPreviewTableCell {
   readonly colIndex: number
   readonly cellRef: string
   readonly text: string
+  readonly bbox?: readonly [number, number, number, number]
 }
 
 export interface ClinArcDocumentPreviewTable {

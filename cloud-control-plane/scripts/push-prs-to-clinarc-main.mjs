@@ -119,6 +119,16 @@ const prs = [
       '- Support pinned ED25519_PRIVATE_KEY_PEM injection (with fail-closed REQUIRE_PINNED_ED25519=1 mode) so offline leases and R2 rule packs remain verifiable across Worker isolate cold starts.',
       '- Add /v1/licenses/activate, /v1/checkout/return, /v1/updates/rule-pack/:version, and /v1/admin/activations/create (storing only SHA-256 activation code hashes in D1 with idempotent per-device seat caps) plus Kumo dashboard controls.'
     ].join('\n')
+  },
+  {
+    branch: 'clinarc/w7-flatedecode-pdf-parser-and-full-8-rules',
+    title: 'feat(parser-rules): multi-page FlateDecode PDF bbox/table parser and full 8-category consistency rule pack',
+    body: [
+      '## Summary',
+      '- Implement pure-Node multi-page PDF /FlateDecode content stream & /ObjStm parser (pdf-flate-layout-parser.ts) extracting [xMin,yMin,xMax,yMax] glyph/cell bounding boxes, cross-page SoA table continuations, scanned /Image XObject detection, and pluggable OfflineOcrPageProvider (< 0.85 confidence -> PARSE_DEGRADED).',
+      '- Expand core-consistency-v1.json (v1.1.0) and evaluateConsistencyBundle to cover all 8 RuleCategory types (adding CA-SOA-BODY-FREQ-006, CA-ICF-BURDEN-007, and CA-SAMPLE-SIZE-ARMS-008) plus a clinical procedure/lab synonym lexicon (clinical-synonyms.ts).',
+      '- Propagate PDF bbox coordinates across Fact IR, IPC bridge, and ClinArcReviewWorkbench anchor chips.'
+    ].join('\n')
   }
 ]
 

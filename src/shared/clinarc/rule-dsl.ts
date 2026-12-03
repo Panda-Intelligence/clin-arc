@@ -1,4 +1,4 @@
-// Versioned Rule DSL AST, Checksum Verifier, and Day-1 Zero-Training Disambiguator Port
+// Versioned Rule DSL AST, Checksum Verifier, Synonym Lexicon Schema, and Day-1 Zero-Training Disambiguator Port
 
 export type RuleCategory =
   | 'VISIT_WINDOW_CONSISTENCY'
@@ -10,8 +10,29 @@ export type RuleCategory =
   | 'INCLUSION_EXCLUSION_ALIGNMENT'
   | 'PARSE_INTEGRITY_GATE'
 
+export const ALL_RULE_CATEGORIES: readonly RuleCategory[] = [
+  'VISIT_WINDOW_CONSISTENCY',
+  'SOA_BODY_PROCEDURE_CONSISTENCY',
+  'SOA_FOOTNOTE_COMPLETENESS',
+  'ICF_VISIT_BURDEN_CONSISTENCY',
+  'ICF_INVASIVE_PROCEDURE_CONSISTENCY',
+  'SAMPLE_SIZE_ARMS_CONSISTENCY',
+  'INCLUSION_EXCLUSION_ALIGNMENT',
+  'PARSE_INTEGRITY_GATE'
+] as const
+
 export type FindingState = 'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION' | 'INSUFFICIENT_EVIDENCE'
 export type ParseStatus = 'PARSED_CLEAN' | 'PARSE_DEGRADED' | 'PARSE_FAILED'
+
+export type RuleComparator =
+  | 'VISIT_WINDOW_MATCH'
+  | 'SOA_BODY_FREQUENCY_MATCH'
+  | 'PROCEDURE_PRESENCE_AND_FOOTNOTE'
+  | 'ICF_VISIT_BURDEN_MATCH'
+  | 'ICF_INVASIVE_DISCLOSURE'
+  | 'SAMPLE_SIZE_ARMS_MATCH'
+  | 'THRESHOLD_OPERATOR_MATCH'
+  | 'PARSE_INTEGRITY_CHECK'
 
 export interface RuleAstDefinition {
   readonly ruleId: string
@@ -22,18 +43,14 @@ export interface RuleAstDefinition {
   readonly description: string
   readonly leftRole: 'PROTOCOL' | 'SOA' | 'ICF'
   readonly rightRole: 'PROTOCOL' | 'SOA' | 'ICF'
-  readonly comparator:
-    | 'VISIT_WINDOW_MATCH'
-    | 'PROCEDURE_PRESENCE_AND_FOOTNOTE'
-    | 'ICF_INVASIVE_DISCLOSURE'
-    | 'THRESHOLD_OPERATOR_MATCH'
-    | 'PARSE_INTEGRITY_CHECK'
+  readonly comparator: RuleComparator
   readonly remediationGuidance: string
 }
 
 export interface VersionedRulePack {
   readonly packId: string
   readonly rulePackVersion: string
+  readonly synonyms?: Readonly<Record<string, readonly string[]>>
   readonly rules: readonly RuleAstDefinition[]
 }
 

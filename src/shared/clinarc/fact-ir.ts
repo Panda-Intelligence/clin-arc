@@ -1,4 +1,4 @@
-// Structured Fact IR & Parse Status Lattice for ClinArc W2 Parser (aligned with contracts.ts)
+// Structured Fact IR & Parse Status Lattice for ClinArc W2/W7 Parser (aligned with contracts.ts)
 
 export type ClinicalDocumentRole = 'PROTOCOL' | 'SOA' | 'ICF' | 'OTHER'
 export type ParseStatus = 'PARSED_CLEAN' | 'PARSE_DEGRADED' | 'PARSE_FAILED'
@@ -45,6 +45,7 @@ export interface AnchorQuoteEvidence {
   readonly tableId?: string
   readonly cellRef?: string
   readonly verbatimQuote: string
+  readonly bbox?: readonly [number, number, number, number]
   readonly footnoteMarkers: readonly string[]
 }
 
@@ -91,12 +92,21 @@ export interface AnchoredClinicalFact {
     | 'ELIGIBILITY_CRITERION'
     | 'ICF_PROCEDURE_DISCLOSURE'
     | 'PROTOCOL_STATEMENT'
+    | 'PARTICIPANT_BURDEN'
+    | 'SAMPLE_SIZE_ARMS'
   readonly procedureKey: string
   readonly procedureLabel: string
   readonly visitLabel?: string
   readonly operator?: '>=' | '<=' | '>' | '<' | '='
   readonly numericThreshold?: number
   readonly thresholdUnit?: string
+  readonly expectedCount?: number
+  readonly totalVisits?: number
+  readonly bloodVolumeMl?: number
+  readonly sampleSizeN?: number
+  readonly armRatio?: string
+  readonly armCount?: number
+  readonly isInvasive?: boolean
   readonly requirementLevel: 'REQUIRED' | 'CONDITIONAL' | 'OPTIONAL' | 'NOT_SCHEDULED'
   readonly timepoint?: TimepointExpression
   readonly boundFootnotes: readonly BoundFootnote[]
