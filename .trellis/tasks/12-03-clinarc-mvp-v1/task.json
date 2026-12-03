@@ -26,7 +26,8 @@
     "12-03-w3-human-review-qa-report-export",
     "12-03-w3-cloud-control-plane-minimal",
     "12-03-w3-edc-adapter-plugin-slot",
-    "12-03-w4-blind-eval-and-conditional-slm"
+    "12-03-w4-blind-eval-and-conditional-slm",
+    "12-03-w3-kumo-control-plane-dashboard"
   ],
   "parent": null,
   "relatedFiles": [],

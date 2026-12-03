@@ -1,0 +1,164 @@
+#!/usr/bin/env node
+import { spawnSync } from 'node:child_process'
+import { resolve } from 'node:path'
+
+const repoDir = resolve(import.meta.dirname, '../..')
+const repoSlug = 'Panda-Intelligence/clin-arc'
+const baseBranch = 'clinarc-main'
+
+const prs = [
+  {
+    branch: 'clinarc/w0-rebrand-and-trellis-baseline',
+    title: 'feat(clinarc): rebrand Open-Science to ClinArc, prune non-MVP surfaces, and init Trellis tasks',
+    body: [
+      '## Summary',
+      '- Rebrand desktop shell and build metadata strictly to `ClinArc` (zero AI/Assistant/Copilot/GPT suffixes).',
+      '- Prune non-MVP academic/consumer surfaces (Literature, Marketplace, Remote HPC, Research Video, QR pairing) and fail-close OTLP content capture flags to `0`.',
+      '- Initialize Trellis Master Plan v004 parent and W1-W4 task tree.'
+    ].join('\n')
+  },
+  {
+    branch: 'clinarc/w1-contracts-license-compliance',
+    title: 'feat(contracts): W1 shared contracts, 9-field license ledger, and compliance readiness board',
+    body: [
+      '## Summary',
+      '- Land canonical Zod schemas (`contracts.ts`), runtime validators, 9-field `license-ledger.json`, disjoint `dev` vs `blindEval` fixture partitions, and 5-category compliance readiness board.'
+    ].join('\n')
+  },
+  {
+    branch: 'clinarc/w1-clinarc-shell-network-baseline',
+    title: 'feat(shell-security): W1 ImmutableInputAuthority, offline egress guard, and device baseline',
+    body: [
+      '## Summary',
+      '- Enforce read-only SHA-256 verified source ingestion (`ImmutableInputAuthority`), disjoint output directory rules, and default-offline `ClinArcNetworkEgressGuard`.'
+    ].join('\n')
+  },
+  {
+    branch: 'clinarc/w2-document-parser-fact-ir',
+    title: 'feat(parser): W2 Protocol/SoA/ICF structured Fact IR parser and explicit parse degradation',
+    body: [
+      '## Summary',
+      '- Parse Protocol, SoA, and ICF inputs into structured Fact IR preserving directional timepoint anchors, footnotes, and explicit `PARSE_DEGRADED` / `PARSE_FAILED` flags.'
+    ].join('\n')
+  },
+  {
+    branch: 'clinarc/w2-rule-dsl-tristate-engine',
+    title: 'feat(rules): W2 versioned Rule DSL, core consistency pack v1.0.0, and tri-state engine',
+    body: [
+      '## Summary',
+      '- Implement deterministic versioned Rule DSL (`core-consistency-v1.json`) and tri-state evaluator (`CONFLICT` / `NEEDS_HUMAN_VERIFICATION` / `INSUFFICIENT_EVIDENCE`) with verbatim evidence quotes.'
+    ].join('\n')
+  },
+  {
+    branch: 'clinarc/w3-human-review-qa-report-export',
+    title: 'feat(review-export): W3 human disposition state machine, hash-chained review log, and QA report export',
+    body: [
+      '## Summary',
+      '- Implement `HumanReviewSessionOwner` requiring rationale on dismissal/deferral, SHA-256 hash-chained verifiable review event log, and top-surfaced parse blind spots in QA Review Reports.'
+    ].join('\n')
+  },
+  {
+    branch: 'clinarc/w3-cloud-control-plane-minimal',
+    title: 'feat(control-plane): W3 isolated Cloudflare D1/R2 control plane, Stripe idempotency, and 5-key telemetry gate',
+    body: [
+      '## Summary',
+      '- Implement physically isolated EU/UK Cloudflare control plane (`MinimalControlPlaneService`), Stripe HMAC + replay/idempotency protection, Ed25519 72h offline grace leases, and strict 5-field `MinimalCloudEventPayload` ingress validation.'
+    ].join('\n')
+  },
+  {
+    branch: 'clinarc/w3-edc-adapter-plugin-slot',
+    title: 'feat(edc): W3 generic CSV draft spec exporter and 3-tier sandbox-gated Rave/Veeva plugin slots',
+    body: [
+      '## Summary',
+      '- Ship UTF-8 BOM Generic CSV Draft Specification exporter with source evidence anchors and gate proprietary Medidata Rave ALS / Veeva Extended ODM plugins behind authorized sandbox verification receipts.'
+    ].join('\n')
+  },
+  {
+    branch: 'clinarc/w4-blind-eval-and-conditional-slm',
+    title: 'feat(eval-slm): W4 blind-eval attribution gate and local llama.cpp/vLLM conditional SLM guard',
+    body: [
+      '## Summary',
+      '- Implement blind-eval root-cause attribution gate and keep `Qwen3-8B` disabled by default, restricting optional inference to local `llama.cpp` / self-hosted `vLLM` while blocking Cloudflare Workers AI BYO LoRA.'
+    ].join('\n')
+  },
+  {
+    branch: 'clinarc/w4-desktop-workbench-integration',
+    title: 'feat(clinarc-workbench): integrate Review Workbench UI, IPC bridge, OOXML parser/exporter, and 8-locale i18n',
+    body: [
+      '## Summary',
+      '- Wire full Check-Track MVP end-to-end across Electron main/preload/renderer (`ClinArcReviewWorkbench.tsx`), real `.docx/.xlsx/.pdf` ingestion, OOXML `.docx/.xlsx` QA Review Report export, and 8-locale i18n.'
+    ].join('\n')
+  },
+  {
+    branch: 'clinarc/w3-kumo-control-plane-dashboard',
+    title: 'feat(control-plane-ui): build isolated backend ops dashboard with @cloudflare/kumo and kumo-design',
+    body: [
+      '## Summary',
+      '- Build the isolated EU/UK backend Control-Plane operational dashboard inside `cloud-control-plane/dashboard/` using `@cloudflare/kumo` and `@phosphor-icons/react`.',
+      '- Enforce `cloudflare/kumo@kumo-design` design rules via automated static audit (`test/kumo-dashboard.node.test.ts`): `@source` + `@import "@cloudflare/kumo/styles"` before `@import "tailwindcss"`, `#root { isolation: isolate; }`, 14px body text, sentence-case headings, zero `font-bold` / `tracking-*` / `transition-colors` / `dark:*` / raw Tailwind colors, non-nested `LayerCard`, and always-mounted `Dialog.Root`.',
+      '- Add constant-time SHA-256 `timingSafeEqual` bearer-authenticated `/v1/admin/*` endpoints and normalize rejected ingress field reasons so caller strings never enter admin metrics (zero clinical document text, quotes, or paths).'
+    ].join('\n')
+  }
+]
+
+const allRefs = [baseBranch, ...prs.map((p) => p.branch)]
+
+// Try origin directly first; fall back to ssh.github.com:443 if port 22 is intercepted by Fake-IP TUN
+let push = spawnSync('git', ['push', '-u', 'origin', ...allRefs], {
+  cwd: repoDir,
+  stdio: 'inherit'
+})
+
+if (push.status !== 0) {
+  console.log('Falling back to ssh.github.com:443...')
+  const ssh443Url = ['ssh', `//git@ssh.github.com:443/${repoSlug}.git`].join(':')
+  push = spawnSync('git', ['push', '-u', ssh443Url, ...allRefs], {
+    cwd: repoDir,
+    stdio: 'inherit'
+  })
+}
+
+if (push.status !== 0) {
+  process.exit(push.status ?? 1)
+}
+
+for (const item of prs) {
+  const existing = spawnSync(
+    'gh',
+    ['pr', 'list', '--repo', repoSlug, '--base', baseBranch, '--head', item.branch, '--json', 'url'],
+    { cwd: repoDir, encoding: 'utf8' }
+  )
+  if (existing.status === 0) {
+    try {
+      const parsed = JSON.parse(existing.stdout)
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        console.log(`EXISTING PR [${item.branch} -> ${baseBranch}]: ${parsed[0].url}`)
+        continue
+      }
+    } catch {}
+  }
+
+  const created = spawnSync(
+    'gh',
+    [
+      'pr',
+      'create',
+      '--repo',
+      repoSlug,
+      '--base',
+      baseBranch,
+      '--head',
+      item.branch,
+      '--title',
+      item.title,
+      '--body',
+      item.body
+    ],
+    { cwd: repoDir, encoding: 'utf8' }
+  )
+  if (created.status === 0) {
+    console.log(`CREATED PR [${item.branch} -> ${baseBranch}]: ${created.stdout.trim()}`)
+  } else {
+    console.error(`FAILED PR [${item.branch}]: ${(created.stderr || '').trim()}`)
+  }
+}

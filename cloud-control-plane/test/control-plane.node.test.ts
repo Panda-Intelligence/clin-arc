@@ -15,7 +15,7 @@ function signStripe(body: string, secret: string, tsSec: number): string {
 
 test('Stripe webhook verifies HMAC + anti-replay window, guarantees idempotency, and issues 72h offline grace leases', () => {
   const sql = readFileSync(
-    join(process.cwd(), 'cloud-control-plane/migrations/0001_init_control_plane.sql'),
+    join(import.meta.dirname, '../migrations/0001_init_control_plane.sql'),
     'utf8'
   )
   assert.ok(sql.includes('stripe_event_id TEXT PRIMARY KEY'))
