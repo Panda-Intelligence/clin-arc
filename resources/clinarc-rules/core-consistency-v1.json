@@ -1,0 +1,66 @@
+{
+  "packId": "clinarc-core-consistency",
+  "rulePackVersion": "1.0.0",
+  "rules": [
+    {
+      "ruleId": "CA-PARSE-GATE-001",
+      "rulePackVersion": "1.0.0",
+      "category": "PARSE_INTEGRITY_GATE",
+      "severity": "CRITICAL",
+      "title": "Document Parse Integrity Gate",
+      "description": "Surfaces PARSE_DEGRADED or PARSE_FAILED slices as INSUFFICIENT_EVIDENCE so blind spots never appear as clean passes.",
+      "leftRole": "PROTOCOL",
+      "rightRole": "SOA",
+      "comparator": "PARSE_INTEGRITY_CHECK",
+      "remediationGuidance": "Inspect flagged degraded/scanned pages manually before relying on automated consistency results."
+    },
+    {
+      "ruleId": "CA-VISIT-WINDOW-002",
+      "rulePackVersion": "1.0.0",
+      "category": "VISIT_WINDOW_CONSISTENCY",
+      "severity": "CRITICAL",
+      "title": "Protocol vs SoA Visit Window Alignment",
+      "description": "Checks anchor event, direction, nominal offset, and ± window bounds across Protocol prose and SoA headers.",
+      "leftRole": "PROTOCOL",
+      "rightRole": "SOA",
+      "comparator": "VISIT_WINDOW_MATCH",
+      "remediationGuidance": "Align nominal visit day, anchor event, and allowed window tolerance between Protocol body and SoA table."
+    },
+    {
+      "ruleId": "CA-SOA-FOOTNOTE-003",
+      "rulePackVersion": "1.0.0",
+      "category": "SOA_FOOTNOTE_COMPLETENESS",
+      "severity": "MAJOR",
+      "title": "Conditional Footnote Synchronization",
+      "description": "Detects when one document marks a procedure conditional via footnote (e.g., PK subset / WOCBP) while the paired document states unconditional collection.",
+      "leftRole": "PROTOCOL",
+      "rightRole": "SOA",
+      "comparator": "PROCEDURE_PRESENCE_AND_FOOTNOTE",
+      "remediationGuidance": "Verify whether conditional footnote restrictions apply to all participants or a defined subset in both documents."
+    },
+    {
+      "ruleId": "CA-ICF-INVASIVE-004",
+      "rulePackVersion": "1.0.0",
+      "category": "ICF_INVASIVE_PROCEDURE_CONSISTENCY",
+      "severity": "CRITICAL",
+      "title": "SoA Invasive Procedure Disclosure in ICF",
+      "description": "Verifies every invasive biopsy, lumbar puncture, or PK blood draw scheduled in SoA is disclosed in the Informed Consent Form.",
+      "leftRole": "SOA",
+      "rightRole": "ICF",
+      "comparator": "ICF_INVASIVE_DISCLOSURE",
+      "remediationGuidance": "Add explicit participant-facing procedure frequency, blood volume, or optional biopsy consent wording to the ICF."
+    },
+    {
+      "ruleId": "CA-ELIGIBILITY-005",
+      "rulePackVersion": "1.0.0",
+      "category": "INCLUSION_EXCLUSION_ALIGNMENT",
+      "severity": "CRITICAL",
+      "title": "Eligibility Threshold & Operator Alignment",
+      "description": "Detects strict vs inclusive inequality mismatches (e.g., Age >= 18 vs > 18, ANC >= 1.5 vs >= 1.0) between Protocol synopsis and body.",
+      "leftRole": "PROTOCOL",
+      "rightRole": "PROTOCOL",
+      "comparator": "THRESHOLD_OPERATOR_MATCH",
+      "remediationGuidance": "Harmonize numeric cutoff and inequality operator (>= vs >) across Protocol synopsis and eligibility section."
+    }
+  ]
+}
