@@ -3,7 +3,7 @@
   "name": "w11-kumo-admin-dashboard-complete",
   "title": "W11: Complete Kumo admin dashboard, validation, merge and preview",
   "description": "接续现有 w11 改动，完成 Worker、ControlPlaneDashboard 与 kumo-dashboard 单测，本地验证通过后合入 clinarc-main 并刷新预览",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,11 +11,11 @@
   "creator": "isaac.liu",
   "assignee": "isaac.liu",
   "createdAt": "2026-12-03",
-  "completedAt": null,
+  "completedAt": "2026-12-04",
   "branch": "clinarc/w11-kumo-admin-dashboard-complete",
   "base_branch": "clinarc-main",
   "worktree_path": null,
-  "commit": null,
+  "commit": "3e5fa37c725b96114d5d02e54bd1c07a12958bc1",
   "pr_url": null,
   "subtasks": [],
   "children": [],
@@ -42,5 +42,7 @@
     "docs/clinarc/w11-validation-report.md"
   ],
   "notes": "Local W11 implementation validated: ClinArc 62/62, scoped typechecks/build, offline audit and 12 HTTP checks. Interactive browser, unavailable root lint/Vitest and live Cloudflare release gates remain explicit follow-ups; see docs/clinarc/w11-validation-report.md.",
-  "meta": {}
+  "meta": {
+    "completion_disposition": "Implemented and integrated locally; environment-blocked browser/lint/Vitest and live-runtime release gates are recorded in the validation report."
+  }
 }

@@ -9,7 +9,7 @@
 5. [x] Run the available scoped regression, typecheck/build, offline audit, and HTTP checks; record unavailable lint/i18n gates explicitly.
 6. [ ] Interactive browser validation is blocked by unavailable originating browser context. Preview is running; real HTTP and SSR/client checks passed.
 7. [x] Independently review the final diff and evidence, fix concrete defects, and update the backend contract spec.
-8. [ ] Create the local work commit and fast-forward into `clinarc-main`; finish task/journal bookkeeping.
+8. [x] Create work commit `3e5fa37c7` and fast-forward the code into `clinarc-main`; archival and session commits track the remaining bookkeeping.
 
 ## Initial findings
 
