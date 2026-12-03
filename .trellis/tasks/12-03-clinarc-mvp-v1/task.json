@@ -28,7 +28,8 @@
     "12-03-w3-edc-adapter-plugin-slot",
     "12-03-w4-blind-eval-and-conditional-slm",
     "12-03-w3-kumo-control-plane-dashboard",
-    "12-03-w5-workbench-persistence-and-preview"
+    "12-03-w5-workbench-persistence-and-preview",
+    "12-03-w6-control-plane-d1-r2-and-seat-activation"
   ],
   "parent": null,
   "relatedFiles": [],

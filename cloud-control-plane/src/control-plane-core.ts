@@ -1,7 +1,19 @@
-import { createHmac, timingSafeEqual, generateKeyPairSync, sign, verify, createHash } from 'node:crypto'
+import {
+  createHmac,
+  timingSafeEqual,
+  generateKeyPairSync,
+  createPrivateKey,
+  createPublicKey,
+  sign,
+  verify,
+  createHash,
+  randomBytes,
+  type KeyObject
+} from 'node:crypto'
+import type { CloudflareD1AndR2Store } from './d1-r2-storage.ts'
 
-// Physically isolated Cloudflare Control-Plane Core + Desktop Minimal Client
-// Zero document body, zero quotes, zero file paths.
+// Physically isolated Cloudflare Control-Plane Core + Pinned Ed25519 + Seat Activation
+// Zero document body, zero quotes, zero file paths, zero workstation hostnames.
 
 export type SubscriptionStatus = 'trialing' | 'active' | 'past_due' | 'canceled'
 
@@ -87,11 +99,29 @@ export interface SubscriptionOverviewRow {
   readonly lastLeaseSignaturePrefix: string | null
 }
 
+export interface SeatActivationSummaryRow {
+  readonly codePrefix: string
+  readonly subscriptionId: string
+  readonly maxSeats: number
+  readonly redeemedSeats: number
+  readonly expiresAtSec: number
+  readonly revoked: boolean
+  readonly createdAtSec: number
+}
+
+export interface SeatActivationRequest {
+  readonly activationCode: string
+  readonly deviceFingerprintSha256: string
+  readonly appVersion: string
+}
+
 export interface ControlPlaneAdminOverview {
   readonly generatedAtSec: number
   readonly isolationBoundary: {
     readonly productName: 'ClinArc'
     readonly jurisdiction: 'eu-uk'
+    readonly storageMode: 'cloudflare-d1-r2' | 'cloudflare-d1' | 'in-memory'
+    readonly signingKeyMode: 'pinned-secret' | 'ephemeral-dev'
     readonly d1Database: string
     readonly r2Bucket: string
     readonly documentBodyIngressAllowed: false
@@ -119,6 +149,7 @@ export interface ControlPlaneAdminOverview {
     readonly processedStripeEventsCount: number
   }
   readonly subscriptions: readonly SubscriptionOverviewRow[]
+  readonly seatActivations: readonly SeatActivationSummaryRow[]
   readonly signedRulePacks: readonly SignedRulePackManifest[]
   readonly telemetry: {
     readonly acceptedTotal: number
@@ -156,6 +187,67 @@ const ALLOWED_RIGHT_STATUSES = new Set<LicenseRightStatus>([
 ])
 const BOUNDED_CODE_RE = /^[A-Z0-9_.-]{1,64}$/
 const PATH_LEAK_RE = /(?:\/|\\|\.\.|file:|Users|\s)/i
+const ACTIVATION_CODE_RE = /^CLINARC-ACT-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/
+const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/
+const ACTIVATION_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+export function generatePinnedEd25519KeyPairPem(): {
+  readonly privateKeyPem: string
+  readonly publicKeyPem: string
+} {
+  const pair = generateKeyPairSync('ed25519')
+  return {
+    privateKeyPem: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    publicKeyPem: pair.publicKey.export({ type: 'spki', format: 'pem' }).toString()
+  }
+}
+
+export function generateSeatActivationCodeToken(): {
+  readonly activationCode: string
+  readonly codePrefix: string
+  readonly codeHashSha256: string
+} {
+  const bytes = randomBytes(12)
+  const chars: string[] = []
+  for (let i = 0; i < 12; i += 1) {
+    chars.push(ACTIVATION_ALPHABET[bytes[i] % ACTIVATION_ALPHABET.length])
+  }
+  const g1 = chars.slice(0, 4).join('')
+  const g2 = chars.slice(4, 8).join('')
+  const g3 = chars.slice(8, 12).join('')
+  const activationCode = `CLINARC-ACT-${g1}-${g2}-${g3}`
+  return {
+    activationCode,
+    codePrefix: `CLINARC-ACT-${g1}`,
+    codeHashSha256: hashActivationCode(activationCode)
+  }
+}
+
+export function hashActivationCode(activationCode: string): string {
+  return createHash('sha256').update(activationCode.trim().toUpperCase(), 'utf8').digest('hex')
+}
+
+export function validateSeatActivationRequest(candidate: unknown): candidate is SeatActivationRequest {
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) return false
+  const keys = Object.keys(candidate as Record<string, unknown>)
+  if (keys.some((k) => k !== 'activationCode' && k !== 'deviceFingerprintSha256' && k !== 'appVersion')) {
+    return false
+  }
+  const obj = candidate as Record<string, unknown>
+  return (
+    typeof obj.activationCode === 'string' &&
+    ACTIVATION_CODE_RE.test(obj.activationCode.trim().toUpperCase()) &&
+    typeof obj.deviceFingerprintSha256 === 'string' &&
+    SHA256_HEX_RE.test(obj.deviceFingerprintSha256) &&
+    typeof obj.appVersion === 'string' &&
+    SEMVER_RE.test(obj.appVersion)
+  )
+}
+
+export function normalizeRejectionReasonCode(rawReason: string): string {
+  return rawReason.startsWith('FORBIDDEN_FIELD:') ? 'FORBIDDEN_FIELD' : rawReason
+}
 
 export function verifyAdminBearerToken(
   authorizationHeader: string | undefined,
@@ -262,18 +354,78 @@ export class MinimalControlPlaneService {
     { customerId: string; status: SubscriptionStatus; currentPeriodEndSec: number }
   >()
   readonly #issuedLeases = new Map<string, SignedLicenseLease>()
+  readonly #seatCodes = new Map<
+    string,
+    {
+      codePrefix: string
+      subscriptionId: string
+      maxSeats: number
+      redeemedSeats: number
+      expiresAtSec: number
+      revoked: boolean
+      createdAtSec: number
+    }
+  >()
+  readonly #activatedSeatsBySubAndDevice = new Map<string, string>()
   readonly #telemetryCountByRule = new Map<string, number>()
   readonly #telemetryBuckets = new Map<string, TelemetryAggregateBucket>()
   readonly #rejectedByReason = new Map<string, number>()
   readonly #ledgerCanTrain = new Map<string, string>()
   readonly #ledgerEntries = new Map<string, ControlPlaneLedgerEntry>()
   readonly #signedRulePacks = new Map<string, SignedRulePackManifest>()
+  readonly #rulePackBlobs = new Map<string, Uint8Array>()
   readonly #finetuneQueue: string[] = []
-  readonly #ed25519 = generateKeyPairSync('ed25519')
+  readonly #privateKey: KeyObject
+  readonly #publicKey: KeyObject
+  readonly #signingKeyMode: 'pinned-secret' | 'ephemeral-dev'
   #rejectedTotal = 0
 
+  constructor(options?: { readonly ed25519PrivateKeyPem?: string }) {
+    if (options?.ed25519PrivateKeyPem && options.ed25519PrivateKeyPem.trim().length > 0) {
+      const priv = createPrivateKey({
+        key: options.ed25519PrivateKeyPem.trim(),
+        format: 'pem'
+      })
+      if (priv.asymmetricKeyType !== 'ed25519') {
+        throw new Error('Configured ED25519_PRIVATE_KEY_PEM must be an Ed25519 private key.')
+      }
+      this.#privateKey = priv
+      this.#publicKey = createPublicKey(priv)
+      this.#signingKeyMode = 'pinned-secret'
+    } else {
+      const ephemeral = generateKeyPairSync('ed25519')
+      this.#privateKey = ephemeral.privateKey
+      this.#publicKey = ephemeral.publicKey
+      this.#signingKeyMode = 'ephemeral-dev'
+    }
+  }
+
+  get signingKeyMode(): 'pinned-secret' | 'ephemeral-dev' {
+    return this.#signingKeyMode
+  }
+
   get publicKeyPem(): string {
-    return this.#ed25519.publicKey.export({ type: 'spki', format: 'pem' }).toString()
+    return this.#publicKey.export({ type: 'spki', format: 'pem' }).toString()
+  }
+
+  signLeasePayload(
+    subscriptionId: string,
+    status: SubscriptionStatus,
+    currentPeriodEndSec: number,
+    offlineGraceHours = 72
+  ): SignedLicenseLease {
+    const validUntilSec = currentPeriodEndSec
+    const offlineGraceUntilSec =
+      status === 'canceled' ? validUntilSec : validUntilSec + offlineGraceHours * 3600
+    const canonical = `${subscriptionId}|${status}|${validUntilSec}|${offlineGraceUntilSec}`
+    const sig = sign(null, Buffer.from(canonical, 'utf8'), this.#privateKey)
+    return {
+      subscriptionId,
+      status,
+      validUntilSec,
+      offlineGraceUntilSec,
+      signatureBase64: sig.toString('base64')
+    }
   }
 
   handleStripeWebhook(
@@ -314,25 +466,120 @@ export class MinimalControlPlaneService {
   issueLicenseLease(subscriptionId: string, offlineGraceHours = 72): SignedLicenseLease {
     const sub = this.#subscriptions.get(subscriptionId)
     if (!sub) throw new Error(`Unknown subscription: ${subscriptionId}`)
-    const validUntilSec = sub.currentPeriodEndSec
-    const offlineGraceUntilSec =
-      sub.status === 'canceled' ? validUntilSec : validUntilSec + offlineGraceHours * 3600
-    const canonical = `${subscriptionId}|${sub.status}|${validUntilSec}|${offlineGraceUntilSec}`
-    const sig = sign(null, Buffer.from(canonical, 'utf8'), this.#ed25519.privateKey)
-    const lease: SignedLicenseLease = {
+    const lease = this.signLeasePayload(
       subscriptionId,
-      status: sub.status,
-      validUntilSec,
-      offlineGraceUntilSec,
-      signatureBase64: sig.toString('base64')
-    }
+      sub.status,
+      sub.currentPeriodEndSec,
+      offlineGraceHours
+    )
     this.#issuedLeases.set(subscriptionId, lease)
     return lease
   }
 
+  issueSeatActivationCode(input: {
+    readonly subscriptionId: string
+    readonly maxSeats?: number
+    readonly ttlDays?: number
+    readonly nowSec?: number
+  }): {
+    readonly activationCode: string
+    readonly codePrefix: string
+    readonly subscriptionId: string
+    readonly maxSeats: number
+    readonly expiresAtSec: number
+  } {
+    const sub = this.#subscriptions.get(input.subscriptionId)
+    if (!sub) throw new Error(`Unknown subscription: ${input.subscriptionId}`)
+    const nowSec = input.nowSec ?? Math.floor(Date.now() / 1000)
+    const maxSeats = Math.min(500, Math.max(1, Math.trunc(input.maxSeats ?? 5)))
+    const ttlDays = Math.min(365, Math.max(1, Math.trunc(input.ttlDays ?? 30)))
+    const expiresAtSec = nowSec + ttlDays * 86400
+    const token = generateSeatActivationCodeToken()
+    this.#seatCodes.set(token.codeHashSha256, {
+      codePrefix: token.codePrefix,
+      subscriptionId: input.subscriptionId,
+      maxSeats,
+      redeemedSeats: 0,
+      expiresAtSec,
+      revoked: false,
+      createdAtSec: nowSec
+    })
+    return {
+      activationCode: token.activationCode,
+      codePrefix: token.codePrefix,
+      subscriptionId: input.subscriptionId,
+      maxSeats,
+      expiresAtSec
+    }
+  }
+
+  redeemSeatActivation(
+    req: SeatActivationRequest,
+    nowSec = Math.floor(Date.now() / 1000)
+  ):
+    | {
+        readonly ok: true
+        readonly statusHttp: 200
+        readonly seatId: string
+        readonly subscriptionId: string
+        readonly lease: SignedLicenseLease
+        readonly publicKeyPem: string
+        readonly seatsUsed: number
+        readonly maxSeats: number
+      }
+    | {
+        readonly ok: false
+        readonly statusHttp: 400 | 403 | 404 | 409 | 410
+        readonly error: string
+      } {
+    if (!validateSeatActivationRequest(req)) {
+      return { ok: false, statusHttp: 400, error: 'INVALID_ACTIVATION_PAYLOAD' }
+    }
+    const codeHash = hashActivationCode(req.activationCode)
+    const codeRec = this.#seatCodes.get(codeHash)
+    if (!codeRec) {
+      return { ok: false, statusHttp: 404, error: 'INVALID_ACTIVATION_CODE' }
+    }
+    if (codeRec.revoked) {
+      return { ok: false, statusHttp: 403, error: 'ACTIVATION_CODE_REVOKED' }
+    }
+    if (nowSec > codeRec.expiresAtSec) {
+      return { ok: false, statusHttp: 410, error: 'ACTIVATION_CODE_EXPIRED' }
+    }
+    const sub = this.#subscriptions.get(codeRec.subscriptionId)
+    if (!sub) {
+      return { ok: false, statusHttp: 404, error: 'SUBSCRIPTION_NOT_FOUND' }
+    }
+    if (sub.status !== 'active' && sub.status !== 'trialing') {
+      return { ok: false, statusHttp: 403, error: 'SUBSCRIPTION_NOT_ENTITLED' }
+    }
+
+    const bindKey = `${codeRec.subscriptionId}|${req.deviceFingerprintSha256}`
+    let seatId = this.#activatedSeatsBySubAndDevice.get(bindKey)
+    if (!seatId) {
+      if (codeRec.redeemedSeats >= codeRec.maxSeats) {
+        return { ok: false, statusHttp: 409, error: 'SEAT_LIMIT_EXCEEDED' }
+      }
+      codeRec.redeemedSeats += 1
+      seatId = `seat_${randomBytes(8).toString('hex')}`
+      this.#activatedSeatsBySubAndDevice.set(bindKey, seatId)
+    }
+
+    const lease = this.issueLicenseLease(codeRec.subscriptionId, 72)
+    return {
+      ok: true,
+      statusHttp: 200,
+      seatId,
+      subscriptionId: codeRec.subscriptionId,
+      lease,
+      publicKeyPem: this.publicKeyPem,
+      seatsUsed: codeRec.redeemedSeats,
+      maxSeats: codeRec.maxSeats
+    }
+  }
+
   recordRejectedIngress(rawReason: string): void {
-    // Normalize dynamic key names so arbitrary caller strings never enter admin metrics.
-    const safeReason = rawReason.startsWith('FORBIDDEN_FIELD:') ? 'FORBIDDEN_FIELD' : rawReason
+    const safeReason = normalizeRejectionReasonCode(rawReason)
     this.#rejectedTotal += 1
     this.#rejectedByReason.set(safeReason, (this.#rejectedByReason.get(safeReason) ?? 0) + 1)
   }
@@ -386,11 +633,12 @@ export class MinimalControlPlaneService {
 
   signRulePack(
     version: string,
-    packBytes: Buffer,
+    packBytes: Buffer | Uint8Array,
     options: { readonly channel?: 'stable' | 'canary'; readonly signedAtSec?: number } = {}
   ): SignedRulePackManifest {
-    const sha256 = createHash('sha256').update(packBytes).digest('hex')
-    const sig = sign(null, Buffer.from(`${version}|${sha256}`, 'utf8'), this.#ed25519.privateKey)
+    const buf = Buffer.isBuffer(packBytes) ? packBytes : Buffer.from(packBytes)
+    const sha256 = createHash('sha256').update(buf).digest('hex')
+    const sig = sign(null, Buffer.from(`${version}|${sha256}`, 'utf8'), this.#privateKey)
     const manifest: SignedRulePackManifest = {
       version,
       channel: options.channel ?? 'stable',
@@ -399,12 +647,23 @@ export class MinimalControlPlaneService {
       signedAtSec: options.signedAtSec ?? Math.floor(Date.now() / 1000)
     }
     this.#signedRulePacks.set(version, manifest)
+    this.#rulePackBlobs.set(version, new Uint8Array(buf))
     return manifest
+  }
+
+  getRulePackBlob(version: string): {
+    readonly manifest: SignedRulePackManifest
+    readonly bytes: Uint8Array
+  } | null {
+    const manifest = this.#signedRulePacks.get(version)
+    const bytes = this.#rulePackBlobs.get(version)
+    if (!manifest || !bytes) return null
+    return { manifest, bytes }
   }
 
   getAdminOverview(nowSec = Math.floor(Date.now() / 1000)): ControlPlaneAdminOverview {
     if (this.#signedRulePacks.size === 0) {
-      this.signRulePack('1.0.0', Buffer.from('clinarc-core-consistency@1.0.0'), {
+      this.signRulePack('1.0.0', Buffer.from('{"packId":"clinarc-core-consistency","rulePackVersion":"1.0.0"}'), {
         channel: 'stable',
         signedAtSec: nowSec
       })
@@ -441,13 +700,18 @@ export class MinimalControlPlaneService {
     const sortedPacks = Array.from(this.#signedRulePacks.values()).sort(
       (a, b) => b.signedAtSec - a.signedAtSec
     )
-    const latestStable = sortedPacks.find((p) => p.channel === 'stable') ?? sortedPacks[0]
+
+    const seatActivations: SeatActivationSummaryRow[] = Array.from(this.#seatCodes.values()).sort(
+      (a, b) => b.createdAtSec - a.createdAtSec
+    )
 
     return {
       generatedAtSec: nowSec,
       isolationBoundary: {
         productName: 'ClinArc',
         jurisdiction: 'eu-uk',
+        storageMode: 'in-memory',
+        signingKeyMode: this.#signingKeyMode,
         d1Database: 'clinarc-control-uk',
         r2Bucket: 'clinarc-signed-rule-packs',
         documentBodyIngressAllowed: false,
@@ -469,6 +733,7 @@ export class MinimalControlPlaneService {
         processedStripeEventsCount: this.#processedStripeEvents.size
       },
       subscriptions,
+      seatActivations,
       signedRulePacks: sortedPacks,
       telemetry: {
         acceptedTotal: this.telemetryCount,
@@ -524,6 +789,103 @@ export function verifyLicenseLeaseOffline(
   return { entitled: false, mode: 'EXPIRED_OR_INVALID' }
 }
 
+export function verifySignedRulePackBytes(
+  version: string,
+  bytes: Uint8Array,
+  expectedSha256: string,
+  signatureBase64: string,
+  publicKeyPem: string
+): boolean {
+  const actualSha256 = createHash('sha256').update(Buffer.from(bytes)).digest('hex')
+  if (actualSha256 !== expectedSha256) return false
+  return verify(
+    null,
+    Buffer.from(`${version}|${actualSha256}`, 'utf8'),
+    publicKeyPem,
+    Buffer.from(signatureBase64, 'base64')
+  )
+}
+
+export const DEFAULT_LEDGER_SEEDS: readonly ControlPlaneLedgerEntry[] = [
+  {
+    sourceId: 'CTGOV-V2',
+    source: 'ClinicalTrials.gov API v2 Study Metadata & Public Protocol PDFs',
+    rightsHolder: 'U.S. National Library of Medicine (NLM) / Study Sponsors',
+    version: 'API-v2-2026',
+    canDownload: 'PERMITTED',
+    canProcess: 'PERMITTED',
+    canUploadThirdParty: 'PROHIBITED',
+    canTrain: 'PENDING_COUNSEL_REVIEW',
+    canRedistribute: 'PROHIBITED',
+    signingRequirementsAndEvidence:
+      'NLM metadata is public domain; sponsor-uploaded Protocol/SAP PDFs retain sponsor copyright and stay restricted to internal evaluation.'
+  },
+  {
+    sourceId: 'CTIS-EU',
+    source: 'EU Clinical Trials Information System (CTIS) Public Portal',
+    rightsHolder: 'European Medicines Agency (EMA) / Sponsors',
+    version: 'CTIS-2026',
+    canDownload: 'PERMITTED',
+    canProcess: 'PERMITTED',
+    canUploadThirdParty: 'PROHIBITED',
+    canTrain: 'PROHIBITED',
+    canRedistribute: 'PROHIBITED',
+    signingRequirementsAndEvidence:
+      'EMA legal notice prohibits commercial redistribution and model weight training on sponsor filings without written authorization.'
+  },
+  {
+    sourceId: 'OPENFDA-SPL',
+    source: 'OpenFDA & DailyMed Structured Product Labeling (SPL)',
+    rightsHolder: 'U.S. FDA / NLM',
+    version: '2026-Q4',
+    canDownload: 'PERMITTED',
+    canProcess: 'PERMITTED',
+    canUploadThirdParty: 'PERMITTED',
+    canTrain: 'PERMITTED',
+    canRedistribute: 'PERMITTED',
+    signingRequirementsAndEvidence: 'CC0 1.0 Universal / U.S. Federal public domain dataset.'
+  },
+  {
+    sourceId: 'PMC-OA-CC0',
+    source: 'PubMed Central Open Access Subset (CC0 / CC-BY Clinical Protocols)',
+    rightsHolder: 'Individual Authors (CC0 / CC-BY 4.0)',
+    version: 'PMC-OA-2026-12',
+    canDownload: 'PERMITTED',
+    canProcess: 'PERMITTED',
+    canUploadThirdParty: 'PERMITTED',
+    canTrain: 'PERMITTED',
+    canRedistribute: 'PERMITTED',
+    signingRequirementsAndEvidence:
+      'Filtered strictly to machine-verified CC0 1.0 and CC-BY 4.0 XML/PDF packages with attribution ledger retained.'
+  },
+  {
+    sourceId: 'CDISC-LIB',
+    source: 'CDISC Library (ODM / SDTM / Controlled Terminology)',
+    rightsHolder: 'Clinical Data Interchange Standards Consortium (CDISC)',
+    version: '2026-Q3',
+    canDownload: 'REQUIRES_WRITTEN_LICENSE',
+    canProcess: 'REQUIRES_WRITTEN_LICENSE',
+    canUploadThirdParty: 'PROHIBITED',
+    canTrain: 'PROHIBITED',
+    canRedistribute: 'REQUIRES_WRITTEN_LICENSE',
+    signingRequirementsAndEvidence:
+      'CDISC corporate membership required before bundling proprietary CDISC Controlled Terminology tables.'
+  },
+  {
+    sourceId: 'EDC-PROPRIETARY',
+    source: 'Medidata Rave ALS & Veeva Vault CDMS Proprietary Specs',
+    rightsHolder: 'Dassault Systemes Medidata / Veeva Systems',
+    version: 'Rave-ALS-Draft / Veeva-24R3',
+    canDownload: 'REQUIRES_WRITTEN_LICENSE',
+    canProcess: 'REQUIRES_WRITTEN_LICENSE',
+    canUploadThirdParty: 'PROHIBITED',
+    canTrain: 'PROHIBITED',
+    canRedistribute: 'PROHIBITED',
+    signingRequirementsAndEvidence:
+      'Partner sandbox agreement required for Tier-3 round-trip verification; ClinArc exports generic CSV/Excel draft specs by default.'
+  }
+]
+
 export function seedOperationalPreviewState(
   service: MinimalControlPlaneService,
   nowSec = Math.floor(Date.now() / 1000)
@@ -557,15 +919,25 @@ export function seedOperationalPreviewState(
   service.issueLicenseLease('sub_uk_oxford_octo_02', 72)
   service.issueLicenseLease('sub_eu_charite_berlin_03', 72)
   service.issueLicenseLease('sub_uk_legacy_pilot_04', 72)
+  service.issueSeatActivationCode({
+    subscriptionId: 'sub_uk_royal_marsden_01',
+    maxSeats: 10,
+    ttlDays: 30,
+    nowSec
+  })
 
-  service.signRulePack('1.0.0', Buffer.from('clinarc-core-consistency@1.0.0'), {
-    channel: 'stable',
-    signedAtSec: nowSec - 7200
-  })
-  service.signRulePack('1.1.0-rc.1', Buffer.from('clinarc-core-consistency@1.1.0-rc.1'), {
-    channel: 'canary',
-    signedAtSec: nowSec - 900
-  })
+  service.signRulePack(
+    '1.0.0',
+    Buffer.from(JSON.stringify({ packId: 'clinarc-core-consistency', rulePackVersion: '1.0.0' })),
+    { channel: 'stable', signedAtSec: nowSec - 7200 }
+  )
+  service.signRulePack(
+    '1.1.0-rc.1',
+    Buffer.from(
+      JSON.stringify({ packId: 'clinarc-core-consistency', rulePackVersion: '1.1.0-rc.1' })
+    ),
+    { channel: 'canary', signedAtSec: nowSec - 900 }
+  )
 
   const sampleEvents: Array<{
     schemaVersion: 1
@@ -636,7 +1008,6 @@ export function seedOperationalPreviewState(
     }
   }
 
-  // Record two blocked ingress attempts so schema-guard counters are visible in ops preview
   service.ingestMinimalEvent({
     schemaVersion: 1,
     eventType: 'RULE_STATUS_COUNTER',
@@ -651,90 +1022,116 @@ export function seedOperationalPreviewState(
     versionId: '/Users/investigator/Protocol.docx'
   })
 
-  const ledgerSeeds: ControlPlaneLedgerEntry[] = [
-    {
-      sourceId: 'CTGOV-V2',
-      source: 'ClinicalTrials.gov API v2 Study Metadata & Public Protocol PDFs',
-      rightsHolder: 'U.S. National Library of Medicine (NLM) / Study Sponsors',
-      version: 'API-v2-2026',
-      canDownload: 'PERMITTED',
-      canProcess: 'PERMITTED',
-      canUploadThirdParty: 'PROHIBITED',
-      canTrain: 'PENDING_COUNSEL_REVIEW',
-      canRedistribute: 'PROHIBITED',
-      signingRequirementsAndEvidence:
-        'NLM metadata is public domain; sponsor-uploaded Protocol/SAP PDFs retain sponsor copyright and stay restricted to internal evaluation.'
-    },
-    {
-      sourceId: 'CTIS-EU',
-      source: 'EU Clinical Trials Information System (CTIS) Public Portal',
-      rightsHolder: 'European Medicines Agency (EMA) / Sponsors',
-      version: 'CTIS-2026',
-      canDownload: 'PERMITTED',
-      canProcess: 'PERMITTED',
-      canUploadThirdParty: 'PROHIBITED',
-      canTrain: 'PROHIBITED',
-      canRedistribute: 'PROHIBITED',
-      signingRequirementsAndEvidence:
-        'EMA legal notice prohibits commercial redistribution and model weight training on sponsor filings without written authorization.'
-    },
-    {
-      sourceId: 'OPENFDA-SPL',
-      source: 'OpenFDA & DailyMed Structured Product Labeling (SPL)',
-      rightsHolder: 'U.S. FDA / NLM',
-      version: '2026-Q4',
-      canDownload: 'PERMITTED',
-      canProcess: 'PERMITTED',
-      canUploadThirdParty: 'PERMITTED',
-      canTrain: 'PERMITTED',
-      canRedistribute: 'PERMITTED',
-      signingRequirementsAndEvidence: 'CC0 1.0 Universal / U.S. Federal public domain dataset.'
-    },
-    {
-      sourceId: 'PMC-OA-CC0',
-      source: 'PubMed Central Open Access Subset (CC0 / CC-BY Clinical Protocols)',
-      rightsHolder: 'Individual Authors (CC0 / CC-BY 4.0)',
-      version: 'PMC-OA-2026-12',
-      canDownload: 'PERMITTED',
-      canProcess: 'PERMITTED',
-      canUploadThirdParty: 'PERMITTED',
-      canTrain: 'PERMITTED',
-      canRedistribute: 'PERMITTED',
-      signingRequirementsAndEvidence:
-        'Filtered strictly to machine-verified CC0 1.0 and CC-BY 4.0 XML/PDF packages with attribution ledger retained.'
-    },
-    {
-      sourceId: 'CDISC-LIB',
-      source: 'CDISC Library (ODM / SDTM / Controlled Terminology)',
-      rightsHolder: 'Clinical Data Interchange Standards Consortium (CDISC)',
-      version: '2026-Q3',
-      canDownload: 'REQUIRES_WRITTEN_LICENSE',
-      canProcess: 'REQUIRES_WRITTEN_LICENSE',
-      canUploadThirdParty: 'PROHIBITED',
-      canTrain: 'PROHIBITED',
-      canRedistribute: 'REQUIRES_WRITTEN_LICENSE',
-      signingRequirementsAndEvidence:
-        'CDISC corporate membership required before bundling proprietary CDISC Controlled Terminology tables.'
-    },
-    {
-      sourceId: 'EDC-PROPRIETARY',
-      source: 'Medidata Rave ALS & Veeva Vault CDMS Proprietary Specs',
-      rightsHolder: 'Dassault Systemes Medidata / Veeva Systems',
-      version: 'Rave-ALS-Draft / Veeva-24R3',
-      canDownload: 'REQUIRES_WRITTEN_LICENSE',
-      canProcess: 'REQUIRES_WRITTEN_LICENSE',
-      canUploadThirdParty: 'PROHIBITED',
-      canTrain: 'PROHIBITED',
-      canRedistribute: 'PROHIBITED',
-      signingRequirementsAndEvidence:
-        'Partner sandbox agreement required for Tier-3 round-trip verification; ClinArc exports generic CSV/Excel draft specs by default.'
-    }
-  ]
-
-  for (const entry of ledgerSeeds) {
+  for (const entry of DEFAULT_LEDGER_SEEDS) {
     service.upsertLedgerEntry(entry)
   }
 
   service.enqueueFinetuneCorpus('PMC-OA-CC0', 'PMC1092841')
   service.enqueueFinetuneCorpus('OPENFDA-SPL', 'SPL-2026-0042')
+}
+
+export async function seedD1AndR2OperationalPreviewState(
+  store: CloudflareD1AndR2Store,
+  signer: MinimalControlPlaneService,
+  nowSec = Math.floor(Date.now() / 1000)
+): Promise<void> {
+  const subs: Array<{
+    subscriptionId: string
+    customerId: string
+    status: SubscriptionStatus
+    currentPeriodEndSec: number
+  }> = [
+    {
+      subscriptionId: 'sub_uk_royal_marsden_01',
+      customerId: 'cus_uk_rmh_ctu',
+      status: 'active',
+      currentPeriodEndSec: nowSec + 24 * 86400
+    },
+    {
+      subscriptionId: 'sub_uk_oxford_octo_02',
+      customerId: 'cus_uk_octo_qa',
+      status: 'trialing',
+      currentPeriodEndSec: nowSec + 11 * 86400
+    },
+    {
+      subscriptionId: 'sub_eu_charite_berlin_03',
+      customerId: 'cus_de_charite_ops',
+      status: 'past_due',
+      currentPeriodEndSec: nowSec - 12 * 3600
+    },
+    {
+      subscriptionId: 'sub_uk_legacy_pilot_04',
+      customerId: 'cus_uk_legacy_04',
+      status: 'canceled',
+      currentPeriodEndSec: nowSec - 5 * 86400
+    }
+  ]
+
+  for (const s of subs) {
+    await store.upsertSubscription({ ...s, nowSec })
+    const lease = signer.signLeasePayload(s.subscriptionId, s.status, s.currentPeriodEndSec, 72)
+    await store.saveIssuedLease(lease, nowSec)
+  }
+
+  const seedCode = generateSeatActivationCodeToken()
+  await store.createSeatActivationCode({
+    codeHashSha256: seedCode.codeHashSha256,
+    codePrefix: seedCode.codePrefix,
+    subscriptionId: 'sub_uk_royal_marsden_01',
+    maxSeats: 10,
+    expiresAtSec: nowSec + 30 * 86400,
+    createdAtSec: nowSec
+  })
+
+  const stableBytes = Buffer.from(
+    JSON.stringify({ packId: 'clinarc-core-consistency', rulePackVersion: '1.0.0' }),
+    'utf8'
+  )
+  const stableManifest = signer.signRulePack('1.0.0', stableBytes, {
+    channel: 'stable',
+    signedAtSec: nowSec - 7200
+  })
+  await store.saveSignedRulePack(stableManifest, stableBytes)
+
+  const canaryBytes = Buffer.from(
+    JSON.stringify({ packId: 'clinarc-core-consistency', rulePackVersion: '1.1.0-rc.1' }),
+    'utf8'
+  )
+  const canaryManifest = signer.signRulePack('1.1.0-rc.1', canaryBytes, {
+    channel: 'canary',
+    signedAtSec: nowSec - 900
+  })
+  await store.saveSignedRulePack(canaryManifest, canaryBytes)
+
+  const telemetrySeed: Array<{
+    eventType: MinimalEventType
+    ruleId?: string
+    status: MinimalEventStatus
+    versionId: string
+    repeat: number
+  }> = [
+    { eventType: 'RULE_STATUS_COUNTER', ruleId: 'CA-VISIT-WINDOW-002', status: 'CONFLICT', versionId: '1.0.0', repeat: 19 },
+    { eventType: 'RULE_STATUS_COUNTER', ruleId: 'CA-SOA-PROC-001', status: 'CONFLICT', versionId: '1.0.0', repeat: 14 },
+    { eventType: 'RULE_STATUS_COUNTER', ruleId: 'CA-ICF-INVASIVE-004', status: 'NEEDS_HUMAN_VERIFICATION', versionId: '1.0.0', repeat: 11 },
+    { eventType: 'LICENSE_CHECK', status: 'OK', versionId: '1.4.1', repeat: 42 }
+  ]
+  for (const item of telemetrySeed) {
+    for (let i = 0; i < item.repeat; i += 1) {
+      await store.recordMinimalEvent({
+        eventType: item.eventType,
+        ruleId: item.ruleId,
+        status: item.status,
+        versionId: item.versionId,
+        nowSec
+      })
+    }
+  }
+  await store.recordRejectedIngress('FORBIDDEN_FIELD')
+  await store.recordRejectedIngress('INVALID_VERSION_ID')
+
+  for (const entry of DEFAULT_LEDGER_SEEDS) {
+    await store.upsertLedgerEntry(entry, nowSec)
+  }
+  await store.enqueueFinetuneCorpus('PMC-OA-CC0', 'PMC1092841', nowSec)
+  await store.enqueueFinetuneCorpus('OPENFDA-SPL', 'SPL-2026-0042', nowSec)
 }

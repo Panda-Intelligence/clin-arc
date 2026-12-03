@@ -1,7 +1,13 @@
 import { createServer } from 'node:http'
 import { readFileSync, existsSync, statSync } from 'node:fs'
 import { extname, join, normalize } from 'node:path'
-import { MinimalControlPlaneService, seedOperationalPreviewState } from '../src/control-plane-core.ts'
+import {
+  MinimalControlPlaneService,
+  generatePinnedEd25519KeyPairPem,
+  seedD1AndR2OperationalPreviewState
+} from '../src/control-plane-core.ts'
+import { CloudflareD1AndR2Store } from '../src/d1-r2-storage.ts'
+import { LocalMemoryR2BucketAdapter, LocalSqliteD1Adapter } from '../src/local-sqlite-d1-adapter.ts'
 import { createControlPlaneWorker } from '../src/worker.ts'
 
 const MIME_BY_EXT = {
@@ -17,9 +23,18 @@ const port = Number.parseInt(process.env.PORT ?? '8788', 10)
 const host = process.env.HOST ?? '127.0.0.1'
 const distDir = join(process.cwd(), 'dist/client')
 
-const service = new MinimalControlPlaneService()
-seedOperationalPreviewState(service)
-const worker = createControlPlaneWorker(service)
+// Boot local preview on real SQLite-backed D1 + R2 adapter + pinned Ed25519 signing key
+const d1 = new LocalSqliteD1Adapter(':memory:')
+d1.applyMigrations(join(process.cwd(), 'migrations'))
+const r2 = new LocalMemoryR2BucketAdapter()
+const pinnedKeys = generatePinnedEd25519KeyPairPem()
+const pinnedPrivatePem = process.env.ED25519_PRIVATE_KEY_PEM ?? pinnedKeys.privateKeyPem
+
+const signer = new MinimalControlPlaneService({ ed25519PrivateKeyPem: pinnedPrivatePem })
+const store = new CloudflareD1AndR2Store(d1, r2)
+await seedD1AndR2OperationalPreviewState(store, signer)
+
+const worker = createControlPlaneWorker()
 
 const staticAssetFetcher = {
   async fetch(request) {
@@ -66,6 +81,10 @@ const server = createServer(async (req, res) => {
     const workerResp = await worker.fetch(fetchReq, {
       ALLOW_LOCAL_PREVIEW_NO_AUTH: '1',
       CONTROL_PLANE_ADMIN_TOKEN: process.env.CONTROL_PLANE_ADMIN_TOKEN,
+      ED25519_PRIVATE_KEY_PEM: pinnedPrivatePem,
+      REQUIRE_PINNED_ED25519: '1',
+      CONTROL_PLANE_DB: d1,
+      RULE_PACK_BUCKET: r2,
       ASSETS: staticAssetFetcher
     })
 
@@ -84,5 +103,5 @@ const server = createServer(async (req, res) => {
 
 server.listen(port, host, () => {
   const previewOrigin = ['http', `//${host}:${port}`].join(':')
-  console.log(`ClinArc Kumo Control-Plane Preview listening on ${previewOrigin}`)
+  console.log(`ClinArc Kumo Control-Plane Preview (D1+R2+PinnedEd25519) listening on ${previewOrigin}`)
 })

@@ -29,6 +29,7 @@ import {
   ArrowsClockwiseIcon,
   ChartBarIcon,
   CheckCircleIcon,
+  DatabaseIcon,
   KeyIcon,
   LockKeyIcon,
   MagnifyingGlassIcon,
@@ -37,7 +38,8 @@ import {
   PlusIcon,
   ScalesIcon,
   ShieldCheckIcon,
-  SunIcon
+  SunIcon,
+  TicketIcon
 } from '@phosphor-icons/react'
 import type {
   ControlPlaneAdminOverview,
@@ -129,7 +131,6 @@ export function ControlPlaneDashboard({
   const [darkMode, setDarkMode] = useState<boolean>(false)
   const [adminToken, setAdminToken] = useState<string>(defaultAdminToken)
 
-  // Filter controls
   const [leaseQuery, setLeaseQuery] = useState<string>('')
   const [leaseStatusFilter, setLeaseStatusFilter] = useState<string>('all')
   const [telemetryFilter, setTelemetryFilter] = useState<string>('all')
@@ -140,6 +141,14 @@ export function ControlPlaneDashboard({
   const [graceHoursInput, setGraceHoursInput] = useState<string>('72')
   const [issuingLease, setIssuingLease] = useState<boolean>(false)
   const [latestIssuedLeaseToken, setLatestIssuedLeaseToken] = useState<string | null>(null)
+
+  const [activationDialogOpen, setActivationDialogOpen] = useState<boolean>(false)
+  const [selectedSubForActivation, setSelectedSubForActivation] =
+    useState<string>('sub_uk_royal_marsden_01')
+  const [maxSeatsInput, setMaxSeatsInput] = useState<string>('5')
+  const [ttlDaysInput, setTtlDaysInput] = useState<string>('30')
+  const [mintingCode, setMintingCode] = useState<boolean>(false)
+  const [latestActivationCode, setLatestActivationCode] = useState<string | null>(null)
 
   const [signDialogOpen, setSignDialogOpen] = useState<boolean>(false)
   const [newRuleVersion, setNewRuleVersion] = useState<string>('1.1.0')
@@ -258,6 +267,44 @@ export function ControlPlaneDashboard({
     }
   }
 
+  const handleCreateActivationCodeSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setMintingCode(true)
+    try {
+      const maxSeats = Number.parseInt(maxSeatsInput, 10)
+      const ttlDays = Number.parseInt(ttlDaysInput, 10)
+      const response = await fetch('/v1/admin/activations/create', {
+        method: 'POST',
+        headers: buildHeaders(),
+        body: JSON.stringify({
+          subscriptionId: selectedSubForActivation,
+          maxSeats: Number.isFinite(maxSeats) ? maxSeats : 5,
+          ttlDays: Number.isFinite(ttlDays) ? ttlDays : 30
+        })
+      })
+      if (!response.ok) {
+        toastManager.add({
+          title: 'Seat code creation failed',
+          description: `Control plane returned HTTP ${response.status}.`
+        })
+        return
+      }
+      const payload = (await response.json()) as {
+        activationCode: string
+        subscriptionId: string
+      }
+      setLatestActivationCode(payload.activationCode)
+      setActivationDialogOpen(false)
+      toastManager.add({
+        title: 'Seat activation code minted',
+        description: `One-time code ready for ${payload.subscriptionId} (hash stored in D1).`
+      })
+      await refreshOverview()
+    } finally {
+      setMintingCode(false)
+    }
+  }
+
   const handleSignRulePackSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setSigningRulePack(true)
@@ -279,8 +326,8 @@ export function ControlPlaneDashboard({
       }
       setSignDialogOpen(false)
       toastManager.add({
-        title: 'Rule pack signed',
-        description: `Ed25519 manifest ${newRuleVersion.trim()} (${newRuleChannel}) published.`
+        title: 'Rule pack signed and stored',
+        description: `Ed25519 manifest ${newRuleVersion.trim()} (${newRuleChannel}) persisted.`
       })
       await refreshOverview()
     } finally {
@@ -301,7 +348,6 @@ export function ControlPlaneDashboard({
 
   return (
     <div className="min-h-screen bg-kumo-canvas text-kumo-default">
-      {/* Sticky header separated with border-b border-kumo-line per kumo-design sticky-borders */}
       <header className="sticky top-0 z-10 border-b border-kumo-line bg-kumo-base">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-3.5">
           <div className="flex flex-col gap-1">
@@ -312,17 +358,38 @@ export function ControlPlaneDashboard({
               <Breadcrumbs.Separator />
               <Breadcrumbs.Current>Control plane</Breadcrumbs.Current>
             </Breadcrumbs>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <Text as="h1" variant="heading2">
                 ClinArc control plane
               </Text>
               <Badge variant="info">EU / UK isolated</Badge>
-              <Badge variant="outline">Local protocol consistency pre-review</Badge>
+              {overview ? (
+                <Badge
+                  variant={
+                    overview.isolationBoundary.storageMode === 'cloudflare-d1-r2'
+                      ? 'success'
+                      : 'secondary'
+                  }
+                >
+                  {overview.isolationBoundary.storageMode}
+                </Badge>
+              ) : null}
+              {overview ? (
+                <Badge
+                  variant={
+                    overview.isolationBoundary.signingKeyMode === 'pinned-secret'
+                      ? 'success'
+                      : 'warning'
+                  }
+                >
+                  {overview.isolationBoundary.signingKeyMode}
+                </Badge>
+              ) : null}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="w-60">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="w-56">
               <SensitiveInput
                 aria-label="Admin bearer token"
                 placeholder="Admin bearer token (optional locally)"
@@ -355,6 +422,14 @@ export function ControlPlaneDashboard({
               Refresh
             </Button>
             <Button
+              variant="secondary"
+              size="sm"
+              icon={TicketIcon}
+              onClick={() => setActivationDialogOpen(true)}
+            >
+              Mint seat code
+            </Button>
+            <Button
               variant="primary"
               size="sm"
               icon={KeyIcon}
@@ -372,8 +447,8 @@ export function ControlPlaneDashboard({
             onValueChange={(value) => setActiveTab(value as DashboardTab)}
             tabs={[
               { value: 'overview', label: 'Overview' },
-              { value: 'leases', label: 'Subscriptions and leases' },
-              { value: 'releases', label: 'Rule packs and releases' },
+              { value: 'leases', label: 'Subscriptions and seats' },
+              { value: 'releases', label: 'Rule packs and R2' },
               { value: 'telemetry', label: 'Minimal telemetry' },
               { value: 'ledger', label: 'Public corpus ledger' }
             ]}
@@ -394,6 +469,15 @@ export function ControlPlaneDashboard({
             variant="error"
             title="Control-plane synchronization issue"
             description={errorMsg}
+          />
+        ) : null}
+
+        {latestActivationCode ? (
+          <Banner
+            variant="secondary"
+            icon={<TicketIcon size={18} />}
+            title="Copy one-time desktop seat activation code now"
+            description={`Redeem via /v1/licenses/activate in ClinArc desktop (only SHA-256 hash is persisted in D1): ${latestActivationCode}`}
           />
         ) : null}
 
@@ -433,9 +517,9 @@ export function ControlPlaneDashboard({
                 <LayerCard.Secondary>
                   <div className="flex items-start gap-2">
                     <span className="flex h-lh items-center text-kumo-subtle">
-                      <PackageIcon size={16} />
+                      <DatabaseIcon size={16} />
                     </span>
-                    <Text variant="secondary">Signed rule packs</Text>
+                    <Text variant="secondary">D1 and R2 persistence</Text>
                   </div>
                 </LayerCard.Secondary>
                 <LayerCard.Primary>
@@ -444,13 +528,13 @@ export function ControlPlaneDashboard({
                       v{overview.signedRulePacks[0]?.version ?? '1.0.0'}
                     </Text>
                     <Text variant="secondary">
-                      App compatibility{' '}
+                      Storage{' '}
                       <span className="font-mono text-[0.9em]">
-                        {overview.releasePolicy.minCompatibleAppVersion}
+                        {overview.isolationBoundary.storageMode}
                       </span>{' '}
-                      to{' '}
+                      · Key{' '}
                       <span className="font-mono text-[0.9em]">
-                        {overview.releasePolicy.latestAppVersion}
+                        {overview.isolationBoundary.signingKeyMode}
                       </span>
                     </Text>
                   </div>
@@ -505,7 +589,6 @@ export function ControlPlaneDashboard({
             </Grid>
 
             <Grid variant="2up" gap="base">
-              {/* Never nest LayerCard inside LayerCard per kumo-design layer-card-nesting */}
               <div className="grid gap-3">
                 <div className="grid gap-1.5">
                   <Text as="h2" variant="heading3">
@@ -562,8 +645,8 @@ export function ControlPlaneDashboard({
                     Ed25519 root verification key
                   </Text>
                   <Text variant="secondary">
-                    Pinned inside ClinArc desktop builds to verify offline license leases and rule
-                    pack digests without network calls.
+                    Pinned inside ClinArc desktop builds to verify offline license leases and R2
+                    rule pack digests without network calls.
                   </Text>
                 </div>
                 <LayerCard className="px-5 py-4">
@@ -572,6 +655,12 @@ export function ControlPlaneDashboard({
                       text={overview.releasePolicy.publicKeyPem.replace(/\s+/g, ' ').trim()}
                       textToCopy={overview.releasePolicy.publicKeyPem}
                     />
+                    {latestActivationCode ? (
+                      <div className="grid gap-1.5">
+                        <Text variant="secondary">Minted one-time seat activation code</Text>
+                        <ClipboardText text={latestActivationCode} />
+                      </div>
+                    ) : null}
                     {latestIssuedLeaseToken ? (
                       <div className="grid gap-1.5">
                         <Text variant="secondary">Most recently issued 72h lease token</Text>
@@ -599,113 +688,170 @@ export function ControlPlaneDashboard({
         ) : null}
 
         {overview && activeTab === 'leases' ? (
-          <div className="grid gap-4">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div className="grid gap-1.5">
-                <Text as="h2" variant="heading3">
-                  Subscription leases
-                </Text>
-                <Text variant="secondary">
-                  Idempotent Stripe webhook state and Ed25519 offline-grace lease verification
-                  status.
-                </Text>
+          <div className="grid gap-6">
+            <div className="grid gap-4">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div className="grid gap-1.5">
+                  <Text as="h2" variant="heading3">
+                    Subscription leases
+                  </Text>
+                  <Text variant="secondary">
+                    Idempotent Stripe webhook state in D1 and Ed25519 offline-grace lease status.
+                  </Text>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Toolbar>
+                    <Toolbar.InputGroup aria-label="Filter subscriptions">
+                      <InputGroup.Addon>
+                        <MagnifyingGlassIcon className="text-kumo-subtle" />
+                      </InputGroup.Addon>
+                      <InputGroup.Input
+                        placeholder="Search subscription or customer ID"
+                        value={leaseQuery}
+                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                          setLeaseQuery(e.target.value)
+                        }
+                      />
+                    </Toolbar.InputGroup>
+                  </Toolbar>
+                  <Select
+                    aria-label="Filter subscription status"
+                    className="w-44"
+                    value={leaseStatusFilter}
+                    onValueChange={(val) => setLeaseStatusFilter(String(val ?? 'all'))}
+                    items={{
+                      all: 'All statuses',
+                      active: 'Active',
+                      trialing: 'Trialing',
+                      past_due: 'Past due',
+                      canceled: 'Canceled'
+                    }}
+                  />
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={TicketIcon}
+                    onClick={() => setActivationDialogOpen(true)}
+                  >
+                    Mint seat code
+                  </Button>
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <Toolbar>
-                  <Toolbar.InputGroup aria-label="Filter subscriptions">
-                    <InputGroup.Addon>
-                      <MagnifyingGlassIcon className="text-kumo-subtle" />
-                    </InputGroup.Addon>
-                    <InputGroup.Input
-                      placeholder="Search subscription or customer ID"
-                      value={leaseQuery}
-                      onChange={(e: ChangeEvent<HTMLInputElement>) => setLeaseQuery(e.target.value)}
-                    />
-                  </Toolbar.InputGroup>
-                </Toolbar>
-                <Select
-                  aria-label="Filter subscription status"
-                  className="w-44"
-                  value={leaseStatusFilter}
-                  onValueChange={(val) => setLeaseStatusFilter(String(val ?? 'all'))}
-                  items={{
-                    all: 'All statuses',
-                    active: 'Active',
-                    trialing: 'Trialing',
-                    past_due: 'Past due',
-                    canceled: 'Canceled'
-                  }}
-                />
-                <Button
-                  variant="primary"
-                  size="sm"
-                  icon={KeyIcon}
-                  onClick={() => setLeaseDialogOpen(true)}
-                >
-                  Issue offline lease
-                </Button>
-              </div>
+
+              {filteredSubscriptions.length === 0 ? (
+                <LayerCard className="px-5 py-8">
+                  <Empty
+                    icon={<LockKeyIcon size={40} />}
+                    title="No matching subscriptions"
+                    description="Adjust your search filter or wait for verified Stripe webhook events."
+                  />
+                </LayerCard>
+              ) : (
+                <LayerCard className="p-0">
+                  <Table>
+                    <Table.Header>
+                      <Table.Row>
+                        <Table.Head>Subscription ID</Table.Head>
+                        <Table.Head>Customer ID</Table.Head>
+                        <Table.Head>Stripe status</Table.Head>
+                        <Table.Head>Entitlement mode</Table.Head>
+                        <Table.Head>Offline grace until</Table.Head>
+                        <Table.Head>Ed25519 signature prefix</Table.Head>
+                      </Table.Row>
+                    </Table.Header>
+                    <Table.Body>
+                      {filteredSubscriptions.map((sub) => (
+                        <Table.Row key={sub.subscriptionId} className="hover:bg-kumo-tint">
+                          <Table.Cell>
+                            <InlineCopyText value={sub.subscriptionId}>
+                              {sub.subscriptionId}
+                            </InlineCopyText>
+                          </Table.Cell>
+                          <Table.Cell>
+                            <span className="font-mono text-[0.9em] text-kumo-subtle">
+                              {sub.customerId}
+                            </span>
+                          </Table.Cell>
+                          <Table.Cell>
+                            <Badge variant={subscriptionBadgeVariant(sub.status)}>
+                              {sub.status}
+                            </Badge>
+                          </Table.Cell>
+                          <Table.Cell>
+                            <Badge
+                              variant={entitlementBadgeVariant(sub.entitlementMode)}
+                              appearance="dot"
+                            >
+                              {sub.entitlementMode}
+                            </Badge>
+                          </Table.Cell>
+                          <Table.Cell>{formatUtcTimestamp(sub.offlineGraceUntilSec)}</Table.Cell>
+                          <Table.Cell>
+                            <span className="font-mono text-[0.9em] text-kumo-subtle">
+                              {sub.lastLeaseSignaturePrefix
+                                ? `${sub.lastLeaseSignaturePrefix}...`
+                                : 'Not issued'}
+                            </span>
+                          </Table.Cell>
+                        </Table.Row>
+                      ))}
+                    </Table.Body>
+                  </Table>
+                </LayerCard>
+              )}
             </div>
 
-            {filteredSubscriptions.length === 0 ? (
-              <LayerCard className="px-5 py-8">
-                <Empty
-                  icon={<LockKeyIcon size={40} />}
-                  title="No matching subscriptions"
-                  description="Adjust your search filter or wait for verified Stripe webhook events."
-                />
-              </LayerCard>
-            ) : (
+            <div className="grid gap-3">
+              <div className="grid gap-1.5">
+                <Text as="h3" variant="heading3">
+                  Desktop seat activation codes
+                </Text>
+                <Text variant="secondary">
+                  SHA-256 hashed activation codes redeemable via{' '}
+                  <span className="font-mono text-[0.9em]">/v1/licenses/activate</span> with
+                  idempotent per-device seat caps.
+                </Text>
+              </div>
               <LayerCard className="p-0">
                 <Table>
                   <Table.Header>
                     <Table.Row>
+                      <Table.Head>Code prefix</Table.Head>
                       <Table.Head>Subscription ID</Table.Head>
-                      <Table.Head>Customer ID</Table.Head>
-                      <Table.Head>Stripe status</Table.Head>
-                      <Table.Head>Entitlement mode</Table.Head>
-                      <Table.Head>Offline grace until</Table.Head>
-                      <Table.Head>Ed25519 signature prefix</Table.Head>
+                      <Table.Head>Seats redeemed</Table.Head>
+                      <Table.Head>Expires</Table.Head>
+                      <Table.Head>State</Table.Head>
                     </Table.Row>
                   </Table.Header>
                   <Table.Body>
-                    {filteredSubscriptions.map((sub) => (
-                      <Table.Row key={sub.subscriptionId} className="hover:bg-kumo-tint">
+                    {overview.seatActivations.map((act) => (
+                      <Table.Row
+                        key={`${act.codePrefix}-${act.createdAtSec}`}
+                        className="hover:bg-kumo-tint"
+                      >
                         <Table.Cell>
-                          <InlineCopyText value={sub.subscriptionId}>
-                            {sub.subscriptionId}
-                          </InlineCopyText>
+                          <span className="font-mono text-[0.9em]">{act.codePrefix}-****-****</span>
                         </Table.Cell>
                         <Table.Cell>
-                          <span className="font-mono text-[0.9em] text-kumo-subtle">
-                            {sub.customerId}
-                          </span>
+                          <span className="font-mono text-[0.9em]">{act.subscriptionId}</span>
                         </Table.Cell>
                         <Table.Cell>
-                          <Badge variant={subscriptionBadgeVariant(sub.status)}>{sub.status}</Badge>
+                          <Text as="strong" bold>
+                            {act.redeemedSeats} / {act.maxSeats}
+                          </Text>
                         </Table.Cell>
+                        <Table.Cell>{formatUtcTimestamp(act.expiresAtSec)}</Table.Cell>
                         <Table.Cell>
-                          <Badge
-                            variant={entitlementBadgeVariant(sub.entitlementMode)}
-                            appearance="dot"
-                          >
-                            {sub.entitlementMode}
+                          <Badge variant={act.revoked ? 'error' : 'success'}>
+                            {act.revoked ? 'revoked' : 'active'}
                           </Badge>
-                        </Table.Cell>
-                        <Table.Cell>{formatUtcTimestamp(sub.offlineGraceUntilSec)}</Table.Cell>
-                        <Table.Cell>
-                          <span className="font-mono text-[0.9em] text-kumo-subtle">
-                            {sub.lastLeaseSignaturePrefix
-                              ? `${sub.lastLeaseSignaturePrefix}...`
-                              : 'Not issued'}
-                          </span>
                         </Table.Cell>
                       </Table.Row>
                     ))}
                   </Table.Body>
                 </Table>
               </LayerCard>
-            )}
+            </div>
           </div>
         ) : null}
 
@@ -717,8 +863,11 @@ export function ControlPlaneDashboard({
                   Signed release manifests
                 </Text>
                 <Text variant="secondary">
-                  Versioned deterministic Rule DSL packs distributed from EU R2 storage with SHA-256
-                  and Ed25519 signatures.
+                  Versioned deterministic Rule DSL packs persisted in EU R2 storage (
+                  <span className="font-mono text-[0.9em]">
+                    /v1/updates/rule-pack/:version
+                  </span>
+                  ) with SHA-256 and Ed25519 signatures.
                 </Text>
               </div>
               <Button
@@ -966,8 +1115,8 @@ export function ControlPlaneDashboard({
                 Issue offline lease
               </Dialog.Title>
               <Dialog.Description className="text-kumo-subtle">
-                Generate a fresh Ed25519-signed entitlement lease allowing ClinArc workstations to
-                verify subscription validity offline.
+                Generate a fresh Ed25519-signed entitlement lease persisted in D1 for offline
+                workstation verification.
               </Dialog.Description>
             </div>
 
@@ -1004,6 +1153,57 @@ export function ControlPlaneDashboard({
         </Dialog>
       </Dialog.Root>
 
+      <Dialog.Root open={activationDialogOpen} onOpenChange={setActivationDialogOpen}>
+        <Dialog size="base" className="px-6 py-5">
+          <form className="grid gap-5" onSubmit={(e) => void handleCreateActivationCodeSubmit(e)}>
+            <div className="grid gap-1.5">
+              <Dialog.Title className="text-lg font-semibold text-kumo-default">
+                Mint desktop seat activation code
+              </Dialog.Title>
+              <Dialog.Description className="text-kumo-subtle">
+                Generate a bounded activation code redeemable via /v1/licenses/activate. Only the
+                SHA-256 hash is stored in D1.
+              </Dialog.Description>
+            </div>
+
+            <div className="grid gap-4">
+              <Select
+                label="Subscription"
+                value={selectedSubForActivation}
+                onValueChange={(val) =>
+                  setSelectedSubForActivation(String(val ?? 'sub_uk_royal_marsden_01'))
+                }
+                items={subscriptionSelectItems}
+              />
+              <Input
+                label="Maximum workstation seats"
+                description="Idempotent per device SHA-256 fingerprint; re-activating the same workstation does not consume an extra seat."
+                value={maxSeatsInput}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => setMaxSeatsInput(e.target.value)}
+              />
+              <Input
+                label="Code validity (days)"
+                value={ttlDaysInput}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => setTtlDaysInput(e.target.value)}
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <Dialog.Close
+                render={(props) => (
+                  <Button {...props} type="button" variant="secondary">
+                    Cancel
+                  </Button>
+                )}
+              />
+              <Button type="submit" variant="primary" loading={mintingCode}>
+                Mint code
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+      </Dialog.Root>
+
       <Dialog.Root open={signDialogOpen} onOpenChange={setSignDialogOpen}>
         <Dialog size="base" className="px-6 py-5">
           <form className="grid gap-5" onSubmit={(e) => void handleSignRulePackSubmit(e)}>
@@ -1012,8 +1212,8 @@ export function ControlPlaneDashboard({
                 Sign rule pack manifest
               </Dialog.Title>
               <Dialog.Description className="text-kumo-subtle">
-                Compute SHA-256 digest and Ed25519 signature for a deterministic Protocol / SoA /
-                ICF consistency rule pack release.
+                Compute SHA-256 digest and Ed25519 signature and upload the signed Rule Pack object
+                to EU R2 storage.
               </Dialog.Description>
             </div>
 

@@ -109,6 +109,16 @@ const prs = [
       '- Upgrade encrypted evidence bundle to scrypt-n16384-r8-p1 passphrase key derivation + AES-256-GCM with inline bundle verifier.',
       '- Render structured read-only Protocol/SoA/ICF sections and R{r}C{c} table previews with click-to-jump anchor highlighting.'
     ].join('\n')
+  },
+  {
+    branch: 'clinarc/w6-control-plane-d1-r2-and-seat-activation',
+    title: 'feat(control-plane): wire Cloudflare D1/R2 persistence, pinned Ed25519 secret, and /v1/licenses/activate',
+    body: [
+      '## Summary',
+      '- Wire CloudflareD1AndR2Store (CONTROL_PLANE_DB + RULE_PACK_BUCKET) across Stripe webhooks, leases, telemetry, signed rule pack blobs, and 9-field license ledger.',
+      '- Support pinned ED25519_PRIVATE_KEY_PEM injection (with fail-closed REQUIRE_PINNED_ED25519=1 mode) so offline leases and R2 rule packs remain verifiable across Worker isolate cold starts.',
+      '- Add /v1/licenses/activate, /v1/checkout/return, /v1/updates/rule-pack/:version, and /v1/admin/activations/create (storing only SHA-256 activation code hashes in D1 with idempotent per-device seat caps) plus Kumo dashboard controls.'
+    ].join('\n')
   }
 ]
 
