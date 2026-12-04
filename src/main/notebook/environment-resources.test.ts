@@ -2,13 +2,17 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { resolveRuntimeCdnBase } from '../../../src/main/notebook/environment-resources'
+import {
+  DEFAULT_RUNTIME_CDN_BASE,
+  resolveRuntimeCdnBase
+} from '../../../src/main/notebook/environment-resources'
 
 const tmpRoots: string[] = []
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const dir of tmpRoots.splice(0)) {
     // best-effort cleanup; ignore failures
     try {
@@ -20,6 +24,20 @@ afterEach(() => {
 })
 
 describe('runtime CDN platform mapping', () => {
+  it('uses existing upstream artifacts as the runtime default', () => {
+    vi.stubEnv('OPEN_SCIENCE_ENV_CDN_BASE', undefined)
+    expect(DEFAULT_RUNTIME_CDN_BASE).toBe('https://statics.aipoch.com/open-science')
+    expect(resolveRuntimeCdnBase()).toBe('https://statics.aipoch.com/open-science')
+  })
+
+  it('retains explicit override priority over environment bundle configuration', () => {
+    vi.stubEnv('OPEN_SCIENCE_ENV_CDN_BASE', 'https://environment.fixture.test/runtime///')
+    expect(resolveRuntimeCdnBase()).toBe('https://environment.fixture.test/runtime')
+    expect(resolveRuntimeCdnBase('https://explicit.fixture.test/runtime///')).toBe(
+      'https://explicit.fixture.test/runtime'
+    )
+  })
+
   it('trims CDN base overrides without changing the path namespace', () => {
     expect(resolveRuntimeCdnBase('https://cdn.example/open-science///')).toBe(
       'https://cdn.example/open-science'

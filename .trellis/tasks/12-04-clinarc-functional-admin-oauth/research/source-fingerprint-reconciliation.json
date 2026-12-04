@@ -1,0 +1,44 @@
+{
+  "recorded_before": "e508e2a965bcdeb7c2d249f9692412a1a08ce57b7bd0fddd75060645c82ee142",
+  "recorded_after": "8e0b64fa1f6085001bc6eb142eae7017f383420ec33c8507d2a342480a2d40ff",
+  "current": "8e0b64fa1f6085001bc6eb142eae7017f383420ec33c8507d2a342480a2d40ff",
+  "wrangler_current_sha256": "36cb1c0a31fc2453956f07cc1afde79fde1b69b94709a836dbadbc6e89f1a202",
+  "candidates": [
+    {
+      "change": "current",
+      "fingerprint": "8e0b64fa1f6085001bc6eb142eae7017f383420ec33c8507d2a342480a2d40ff",
+      "matches_before": false
+    },
+    {
+      "change": "append_1_newlines",
+      "fingerprint": "e508e2a965bcdeb7c2d249f9692412a1a08ce57b7bd0fddd75060645c82ee142",
+      "matches_before": true
+    },
+    {
+      "change": "append_2_newlines",
+      "fingerprint": "6d69273fbb9231fc94693a33cbb15c8aee8fc5b39f864aaed3173d4233654c14",
+      "matches_before": false
+    },
+    {
+      "change": "append_3_newlines",
+      "fingerprint": "63c689b870e544393ffd9fba0285774b66d605fefb0c895366cd17c9f4e3be88",
+      "matches_before": false
+    },
+    {
+      "change": "append_4_newlines",
+      "fingerprint": "adfffc9da4bc1afee33584d67bc3bb26da87f8288a8d3d88ea1dd5f2dce01688",
+      "matches_before": false
+    },
+    {
+      "change": "strip_final_newlines",
+      "fingerprint": "8b29bad96513782dfed485c692ac97ad61b31771839003e9ea5e60b75fb1a6b9",
+      "matches_before": false
+    }
+  ],
+  "disk_usage": {
+    "total": 494384795648,
+    "used": 460349534208,
+    "free": 34035261440
+  },
+  "checked_at": "2026-12-04T11:32:47.502212+08:00"
+}

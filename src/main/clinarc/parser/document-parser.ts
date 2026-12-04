@@ -51,9 +51,7 @@ export interface StructuredDocumentParseInput {
   readonly extraSynonyms?: Readonly<Record<string, readonly string[]>>
 }
 
-function inferProseRequirementLevel(
-  para: string
-): 'REQUIRED' | 'CONDITIONAL' | 'OPTIONAL' {
+function inferProseRequirementLevel(para: string): 'REQUIRED' | 'CONDITIONAL' | 'OPTIONAL' {
   if (/\boptional\b/i.test(para)) return 'OPTIONAL'
   if (
     /\b(?:if\s+clinically\s+indicated|pk\s+subset|subset\s+only|wocbp|women\s+of\s+childbearing\s+potential)\b/i.test(
@@ -72,7 +70,10 @@ export function parseClinicalDocumentToFactIr(
   const diagnostics: ParseDiagnosticRecord[] = []
   const facts: AnchoredClinicalFact[] = []
 
-  if (!input.rawContentForHash.trim() || (input.sections.length === 0 && input.tables.length === 0)) {
+  if (
+    !input.rawContentForHash.trim() ||
+    (input.sections.length === 0 && input.tables.length === 0)
+  ) {
     diagnostics.push({
       status: 'PARSE_FAILED',
       reasonCode: 'EMPTY_OR_UNREADABLE_DOCUMENT',
@@ -368,6 +369,23 @@ export function parseClinicalDocumentToFactIr(
             new Set([...procParsed.markers, ...headerParsed.markers, ...cellParsed.markers])
           )
 
+          const marker = cellParsed.cleanValue.trim().toLowerCase()
+          const notScheduled =
+            /^(?:no|n\/a|na|not scheduled|not applicable|not required|none|✗|×)$/.test(marker)
+          if (notScheduled && cellParsed.markers.length === 0) continue
+          const optional = marker === 'optional'
+          const required = /^(?:x|yes|✓|✔|required|scheduled)$/.test(marker)
+          if (!required && !optional) {
+            diagnostics.push({
+              status: 'PARSE_DEGRADED',
+              reasonCode: 'UNRECOGNIZED_SCHEDULE_CELL',
+              pageRange: { startPage: slice.pageNumber, endPage: slice.pageNumber },
+              tableId,
+              message: `Schedule cell "${rawCell}" at ${tableId} R${r + 1}C${c + 1} needs manual interpretation; it has not been assumed to schedule an activity.`
+            })
+            continue
+          }
+
           const bound = allMarkers
             .map((m) => footnotes.get(m))
             .filter((x): x is NonNullable<typeof x> => Boolean(x))
@@ -385,7 +403,11 @@ export function parseClinicalDocumentToFactIr(
             })
           }
 
-          const tp = parseTimepointExpression(headerParsed.cleanValue, headerParsed.cleanValue, bound)
+          const tp = parseTimepointExpression(
+            headerParsed.cleanValue,
+            headerParsed.cleanValue,
+            bound
+          )
           const cellBbox = slice.cellBboxes?.[r]?.[c] ?? slice.cellBboxes?.[r]?.[0]
 
           facts.push({
@@ -395,7 +417,7 @@ export function parseClinicalDocumentToFactIr(
             procedureLabel: procParsed.cleanValue,
             visitLabel: headerParsed.cleanValue,
             isInvasive: invasiveFlag,
-            requirementLevel: tp.isConditional ? 'CONDITIONAL' : 'REQUIRED',
+            requirementLevel: optional ? 'OPTIONAL' : tp.isConditional ? 'CONDITIONAL' : 'REQUIRED',
             timepoint: tp,
             boundFootnotes: bound,
             unresolvedFootnoteMarkers: unresolved,

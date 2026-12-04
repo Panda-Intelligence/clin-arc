@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react'
 import { Button, Empty, InlineCopyText, LayerCard, Table, Text } from '@cloudflare/kumo'
 import type { ActivatedDeviceSeatRow, AdminAuditEventRow } from '../src/control-plane-core.ts'
 
@@ -13,7 +14,7 @@ export function ActivatedDeviceSeats({
   readonly seats: readonly ActivatedDeviceSeatRow[]
   readonly disabled: boolean
   readonly onRelease: (seat: ActivatedDeviceSeatRow) => void
-}) {
+}): ReactElement {
   return (
     <section className="grid gap-3" aria-label="Activated workstations">
       <Text as="h3" variant="heading3">Activated workstations</Text>
@@ -58,7 +59,11 @@ export function ActivatedDeviceSeats({
   )
 }
 
-export function AdminAuditEvents({ events }: { readonly events: readonly AdminAuditEventRow[] }) {
+export function AdminAuditEvents({
+  events
+}: {
+  readonly events: readonly AdminAuditEventRow[]
+}): ReactElement {
   return (
     <section className="grid gap-3" aria-label="Recent administrator activity">
       <div className="grid gap-1.5">

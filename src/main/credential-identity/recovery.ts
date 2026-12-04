@@ -76,7 +76,7 @@ const diagnosticMessage = (
     case 'secret-empty-plaintext':
     case 'secret-write-failed':
       return translate(
-        'The system credential helper returned no data. Security software may be blocking it. Allow Open-Science and retry startup.'
+        'The system credential helper returned no data. Security software may be blocking it. Allow ClinArc and retry startup.'
       )
     case 'secret-dpapi-failed':
       return translate('Windows could not decrypt the existing credential key.')
@@ -158,7 +158,7 @@ export const credentialRecoveryMessage = (
                 'Silent credential identity checks are not supported by this system credential backend. Startup has stopped to preserve existing encrypted data.'
               )
             : translate(
-                'Open-Science could not safely access existing encrypted data. Unlock the system credential store or restore the original key and profile, then restart. Existing credentials have not been replaced.'
+                'ClinArc could not safely access existing encrypted data. Unlock the system credential store or restore the original key and profile, then restart. Existing credentials have not been replaced.'
               )
   const code = error.probe?.reason ? `${error.reason} / ${error.probe.reason}` : error.reason
   const diagnostic = error.diagnostic

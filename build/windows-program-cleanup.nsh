@@ -89,7 +89,7 @@ Function un.loadProgramDataPaths
   nsExec::ExecToLog '"$PLUGINSDIR\windows-uninstall-helper.exe" program-data-paths --install-path "$INSTDIR" --output "$PLUGINSDIR\program-data-paths.txt" --max-line-length ${NSIS_MAX_STRLEN}'
   Pop $R0
   ${if} $R0 != 0
-    DetailPrint `Open-Science windows-uninstall-helper program-data-paths exit code=$R0 phase=resolve-configured-data-locations`
+    DetailPrint `${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} windows-uninstall-helper program-data-paths exit code=$R0 phase=resolve-configured-data-locations`
     StrCpy $programMoveOperation "resolve-configured-data-locations"
     StrCpy $programMovePath $INSTDIR
     StrCpy $programMoveError -1
@@ -431,7 +431,7 @@ FunctionEnd
   nsExec::ExecToLog '"$PLUGINSDIR\windows-uninstall-helper.exe" program-cleanup --staging-path "$programStagingDirectory" --report "$cleanupReport" $programCleanupArguments'
   Pop $R0
   ${if} $R0 != 0
-    DetailPrint `Open-Science windows-uninstall-helper program-cleanup exit code=$R0 phase=remove-staged-program-files`
+    DetailPrint `${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} windows-uninstall-helper program-cleanup exit code=$R0 phase=remove-staged-program-files`
     DetailPrint `Could not commit program cleanup: $R0`
     Goto programCleanup_rollback
   ${endif}

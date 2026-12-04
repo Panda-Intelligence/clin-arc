@@ -2070,7 +2070,7 @@ const SpecialistsPanel = ({
         <ErrorNotice
           role="alert"
           className="mb-4"
-          description={t('Open-Science could not load Specialists. Retry to continue.')}
+          description={t('ClinArc could not load Specialists. Retry to continue.')}
           primaryButton={{ label: t('Retry'), onClick: () => void load({ force: true }) }}
         />
       ) : null}

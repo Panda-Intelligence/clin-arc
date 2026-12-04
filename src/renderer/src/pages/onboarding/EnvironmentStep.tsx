@@ -65,7 +65,7 @@ const EnvironmentStep = ({ onContinue }: EnvironmentStepProps): React.JSX.Elemen
           </Button>
         </CardAction>
         <CardDescription className="text-xs leading-5">
-          {t('Open-Science confirms its core requirements before your first research session.')}
+          {t('ClinArc confirms its core requirements before your first research session.')}
         </CardDescription>
       </CardHeader>
       <Separator className="bg-border-200" />

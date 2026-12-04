@@ -12,7 +12,7 @@ import {
 
 const baseError: DatabaseStartupError = {
   code: 'database_migration_failed',
-  message: 'Open-Science could not update its database. Existing data was not reset.',
+  message: 'ClinArc could not update its database. Existing data was not reset.',
   migrationId: '0009_vision_evidence',
   retryable: true,
   environment: {
@@ -49,9 +49,16 @@ describe('buildStartupIssueBody', () => {
     expect(body).toContain('| Migration | `0009_vision_evidence` |')
     expect(body).toContain('| App version | 0.9.2 (darwin-arm64) |')
     expect(body).toContain('| Electron | 37.2.0 · Node 22.17.0 |')
-    expect(body).toContain('## Steps to reproduce')
+    expect(body).toContain('## Steps to reproduce\n\n1. Launch ClinArc')
     expect(body).toContain('## Error stack')
     expect(body).toContain('```text\nError: boom\n    at f (/f.js:1:1)\n```')
+  })
+
+  it('preserves custom messages and diagnostic text verbatim', () => {
+    const text = 'Custom failure at /archives/Open-Science'
+    const body = buildStartupIssueBody({ ...baseError, message: text }, text)
+    expect(body).toContain('## What happened\n\n' + text)
+    expect(body).toContain('```text\n' + text + '\n```')
   })
 
   it('omits the app rows when the environment is unavailable', () => {
@@ -73,6 +80,7 @@ describe('buildStartupIssueUrl', () => {
   it('encodes title and body into the public new-issue URL', () => {
     const url = buildStartupIssueUrl({ ...baseError, diagnostics: 'Error: boom' })
 
+    expect(ISSUE_BASE_URL).toBe('https://github.com/Panda-Intelligence/clin-arc/issues/new')
     expect(url.startsWith(`${ISSUE_BASE_URL}?title=`)).toBe(true)
     expect(url).toContain(encodeURIComponent('Startup blocked: database_migration_failed'))
     expect(url).toContain('body=')

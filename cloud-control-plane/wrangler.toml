@@ -5,6 +5,7 @@ compatibility_date = "2026-12-01"
 [assets]
 directory = "./dist/client"
 binding = "ASSETS"
+run_worker_first = ["/v1/*", "/healthz"]
 
 # Physically isolated from customer local documents; pinned to UK/EEA jurisdiction.
 [[d1_databases]]

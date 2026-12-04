@@ -311,7 +311,7 @@ test('persists Russian into the built main-process native quit dialog', async ({
       detail:
         'При выходе незавершённые задачи будут прерваны. Сохранённые диалоги и файлы останутся.',
       includesRendererCatalog: false,
-      message: 'Выйти из Open-Science?'
+      message: 'Выйти из ClinArc?'
     })
 
   const screenshot = testInfo.outputPath('russian-locale-loaded.png')
@@ -329,7 +329,7 @@ test('persists Russian into the built main-process native quit dialog', async ({
       detail:
         'При выходе незавершённые задачи будут прерваны. Сохранённые диалоги и файлы останутся.',
       includesRendererCatalog: false,
-      message: 'Выйти из Open-Science?'
+      message: 'Выйти из ClinArc?'
     })
 })
 
@@ -344,7 +344,7 @@ test('persists German into the built main-process native quit dialog', async ({ 
     detail:
       'Beim Beenden werden nicht abgeschlossene Aufgaben unterbrochen. Ihre gespeicherten Konversationen und Dateien bleiben erhalten.',
     includesRendererCatalog: false,
-    message: 'Open-Science beenden?'
+    message: 'ClinArc beenden?'
   }
 
   await expect.poll(() => app.capturePersistedLocaleNativeQuitDialog()).toEqual(expectedDialog)

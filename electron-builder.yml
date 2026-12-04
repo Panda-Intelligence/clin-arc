@@ -115,7 +115,7 @@ win:
   fileAssociations:
     - ext: science
       name: Open Science Session package
-      description: Open-Science Session package
+      description: ClinArc Session package
       mimeType: application/x-open-science-session
       role: Viewer
       rank: Default
@@ -160,8 +160,8 @@ mac:
   # Windows ProgID is a persisted association identity; other platforms use a display name.
   fileAssociations:
     - ext: science
-      name: Open-Science Session package
-      description: Open-Science Session package
+      name: ClinArc Session package
+      description: ClinArc Session package
       mimeType: application/x-open-science-session
       role: Viewer
       rank: Default
@@ -184,12 +184,12 @@ mac:
     CFBundleDisplayName: ClinArc
     NSCameraUsageDescription: Application requests access to the device's camera.
     NSMicrophoneUsageDescription: Application requests access to the device's microphone.
-    NSDesktopFolderUsageDescription: Open-Science needs access to Desktop files to browse, open, and save your research files.
-    NSDocumentsFolderUsageDescription: Open-Science needs access to Documents files to browse, open, and save your research files.
-    NSDownloadsFolderUsageDescription: Open-Science needs access to Downloads files to browse, open, and save your research files.
-    NSNetworkVolumesUsageDescription: Open-Science needs access to network volumes to browse, open, and save your research files.
-    NSRemovableVolumesUsageDescription: Open-Science needs access to removable volumes to browse, open, and save your research files.
-    NSLocalNetworkUsageDescription: Open-Science needs local network access to connect to compute hosts and services you configure.
+    NSDesktopFolderUsageDescription: ClinArc needs access to Desktop files to browse, open, and save your research files.
+    NSDocumentsFolderUsageDescription: ClinArc needs access to Documents files to browse, open, and save your research files.
+    NSDownloadsFolderUsageDescription: ClinArc needs access to Downloads files to browse, open, and save your research files.
+    NSNetworkVolumesUsageDescription: ClinArc needs access to network volumes to browse, open, and save your research files.
+    NSRemovableVolumesUsageDescription: ClinArc needs access to removable volumes to browse, open, and save your research files.
+    NSLocalNetworkUsageDescription: ClinArc needs local network access to connect to compute hosts and services you configure.
   notarize: false
 dmg:
   # Bzip2 reduces the full desktop payload without changing the installed application.
@@ -222,20 +222,21 @@ linux:
   # Windows ProgID is a persisted association identity; other platforms use a display name.
   fileAssociations:
     - ext: science
-      name: Open-Science Session package
-      description: Open-Science Session package
+      name: ClinArc Session package
+      description: ClinArc Session package
       mimeType: application/x-open-science-session
       role: Viewer
       rank: Default
   # Keep the installed launcher filename aligned with Electron's Linux app_id/WM_CLASS so desktop
   # environments associate urgency requests with the existing dock/taskbar entry.
+  executableName: clinarc
   syncDesktopName: true
   # snap is intentionally omitted: building it on a stock GitHub runner needs snapcraft + LXD and
   # is flaky in CI. AppImage (portable, runs anywhere) + deb (Debian/Ubuntu) cover the common cases.
   target:
     - AppImage
     - deb
-  maintainer: aipoch
+  maintainer: ClinArc
   category: Utility
   extraResources:
     # Debian registers this CLI entry; AppImage retains its explicit user launcher workflow.

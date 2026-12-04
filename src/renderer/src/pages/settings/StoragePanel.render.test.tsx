@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StoragePanel } from './StoragePanel'
 import { createInitialSettingsState, useSettingsStore } from '@/stores/settings-store'
 import { useStorageInfoStore } from '@/stores/storage-info-store'
+import { APP } from '../../../../shared/app-config'
 import type { EnvironmentCheckResult } from '../../../../shared/settings'
 import type { StorageInfo } from '../../../../shared/storage'
 
@@ -926,14 +927,14 @@ describe('StoragePanel', () => {
     })
 
     // The warning is gated behind the confirm step — not shown on the collapsed panel.
-    expect(container.textContent).not.toContain('Open-Science manages this folder')
+    expect(container.textContent).not.toContain(`${APP.name} manages this folder`)
 
     await act(async () => {
       clickButton((button) => button.textContent?.trim() === 'Change location')
       await Promise.resolve()
     })
 
-    expect(document.body.textContent).toContain('Open-Science manages this folder')
+    expect(document.body.textContent).toContain(`${APP.name} manages this folder`)
     expect(document.body.textContent).toContain(
       "Don't move, rename, or delete files inside it — doing so can break your projects and history."
     )
@@ -1190,7 +1191,7 @@ describe('StoragePanel', () => {
       await Promise.resolve()
     })
 
-    expect(container.textContent).toContain('already contains Open-Science data')
+    expect(container.textContent).toContain('already contains ClinArc data')
     expect(container.textContent).toContain('Data will be stored in')
     expect(container.textContent).toContain('/mnt/existing/OpenScience')
     expect(

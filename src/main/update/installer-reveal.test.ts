@@ -151,6 +151,7 @@ describe('read-only current installer commands', () => {
       throw new Error('save failed')
     })
     const strategy = new ElectronUpdaterStrategy({
+      manifestUrl: 'https://cdn/version.json',
       updater: provider,
       currentVersion: '1.0.0',
       platform: 'linux',
@@ -194,6 +195,7 @@ describe('read-only current installer commands', () => {
       canRecover: false
     }
     const strategy = new ElectronUpdaterStrategy({
+      manifestUrl: 'https://cdn/version.json',
       updater: provider,
       currentVersion: '1.0.0',
       platform: 'linux',
@@ -234,6 +236,7 @@ describe('read-only current installer commands', () => {
       })
     )
     const strategy = new ElectronUpdaterStrategy({
+      manifestUrl: 'https://cdn/version.json',
       updater: provider,
       currentVersion: '1.0.0',
       platform: 'linux',
@@ -280,6 +283,7 @@ describe('read-only current installer commands', () => {
       canRetryInstall: false
     }
     const strategy = new ElectronUpdaterStrategy({
+      manifestUrl: 'https://cdn/version.json',
       updater: provider,
       currentVersion: '1.0.0',
       platform: 'linux',
@@ -327,6 +331,7 @@ describe('read-only current installer commands', () => {
     })
     let delayed = false
     const strategy = new ElectronUpdaterStrategy({
+      manifestUrl: 'https://cdn/version.json',
       updater: provider,
       currentVersion: '1.0.0',
       platform: 'darwin',
@@ -363,6 +368,7 @@ describe('read-only current installer commands', () => {
       finishGate = resolve
     })
     const strategy = new ElectronUpdaterStrategy({
+      manifestUrl: 'https://cdn/version.json',
       updater: provider,
       currentVersion: '1.0.0',
       platform: 'linux',

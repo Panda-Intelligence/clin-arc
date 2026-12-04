@@ -65,7 +65,7 @@ describe('workspace page component boundaries', () => {
       "import { WorkspaceSidebarContainer } from './WorkspaceSidebarContainer'"
     )
     expect(workspacePageSource).toContain('<WorkspaceSidebarContainer')
-    expect(workspaceSidebarSource).toContain('<GitHubStarBadge variant="workspace" />')
+    expect(workspaceSidebarSource).not.toMatch(/\bGitHubStarBadge\b/)
 
     expect(workspacePageSource).toContain(
       "import { WorkspacePanelLayout } from './workspace-panel-layout'"

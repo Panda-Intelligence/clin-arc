@@ -4,7 +4,8 @@
     "src/shared/download-progress.ts",
     "src/shared/app-config.ts",
     "src/shared/update.test.ts",
-    "src/shared/download-progress.test.ts"
+    "src/shared/download-progress.test.ts",
+    "src/shared/app-config.test.ts"
   ],
   "interfacePaths": [
     "src/shared/update.ts",
@@ -18,7 +19,11 @@
     "web_renderer_bridge"
   ],
   "testFiles": {
-    "owner": ["src/shared/update.test.ts", "src/shared/download-progress.test.ts"],
+    "owner": [
+      "src/shared/update.test.ts",
+      "src/shared/download-progress.test.ts",
+      "src/shared/app-config.test.ts"
+    ],
     "contract": [],
     "consumer": [
       "src/shared/application-command-contract.test.ts",

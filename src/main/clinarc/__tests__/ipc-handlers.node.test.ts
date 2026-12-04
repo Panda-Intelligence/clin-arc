@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  readdirSync,
+  rmSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -157,4 +165,222 @@ test('registerClinArcIpcHandlers supports native file dialogs, anchor previews, 
     studyOid: 'ONC-IPC-01'
   } as never) as ClinArcExportOutcome
   assert.equal(edcOut.exportedFiles.length, 4)
+})
+
+test('EDC export refuses missing, empty, incomplete, or non-schedule SoA without fabricating files', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'clinarc-edc-negative-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const cases = [
+    { name: 'missing', expected: /EDC_SOA_REQUIRED/ },
+    { name: 'empty', soa: '', expected: /EDC_SOA_PARSE_INCOMPLETE/ },
+    {
+      name: 'no-schedule',
+      soa: 'A schedule will be provided separately.',
+      expected: /EDC_SOA_FACTS_REQUIRED/
+    },
+    {
+      name: 'unresolved-footnote',
+      soa: buildXlsxBuffer({
+        sheetName: 'SoA',
+        rows: [
+          ['Procedure', 'Screening'],
+          ['Vital Signs', 'X*']
+        ]
+      }),
+      expected: /EDC_SOA_PARSE_INCOMPLETE/
+    }
+  ]
+  for (const item of cases) {
+    const src = join(root, item.name, 'src')
+    const out = join(root, item.name, 'out')
+    mkdirSync(src, { recursive: true })
+    const protocol = join(src, 'Protocol.txt')
+    writeFileSync(protocol, 'Age >= 18 years')
+    const sources: Array<{ documentId: string; role: 'PROTOCOL' | 'SOA'; filePath: string }> = [
+      { documentId: 'P1', role: 'PROTOCOL', filePath: protocol }
+    ]
+    if (item.soa !== undefined) {
+      const soa = join(src, Buffer.isBuffer(item.soa) ? 'SoA.xlsx' : 'SoA.txt')
+      writeFileSync(soa, item.soa)
+      sources.push({ documentId: 'S1', role: 'SOA', filePath: soa })
+    }
+    const coordinator = new ClinArcMainCoordinator({
+      sessionIndexDir: join(root, item.name, 'index')
+    })
+    coordinator.runPreCheck({
+      sessionId: item.name,
+      outputDir: out,
+      actorAlias: 'reviewer',
+      sources
+    })
+    assert.throws(
+      () => coordinator.exportEdcDraft({ sessionId: item.name, studyOid: 'STUDY-1' }),
+      item.expected
+    )
+    assert.deepEqual(
+      readdirSync(out).filter((file) => file.endsWith('.csv')),
+      []
+    )
+  }
+})
+
+test('Source-backed EDC export preserves unknown timing and does not invent CRF fields or repeating status', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'clinarc-edc-provenance-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const src = join(root, 'src')
+  const out = join(root, 'out')
+  mkdirSync(src)
+  const soa = join(src, 'SoA.xlsx')
+  writeFileSync(
+    soa,
+    buildXlsxBuffer({
+      sheetName: 'SoA',
+      rows: [
+        [
+          'Procedure',
+          'Screening',
+          'C1D1',
+          'Day 14 (±48 hours)',
+          'Day 0 (±0 days)',
+          'Days -28 to -1'
+        ],
+        ['Vital Signs', 'X', 'X', 'X', 'X', 'X']
+      ]
+    })
+  )
+  const coordinator = new ClinArcMainCoordinator({ sessionIndexDir: join(root, 'index') })
+  coordinator.runPreCheck({
+    sessionId: 'source-backed',
+    outputDir: out,
+    actorAlias: 'reviewer',
+    sources: [{ documentId: 'S1', role: 'SOA', filePath: soa }]
+  })
+  const result = coordinator.exportEdcDraft({ sessionId: 'source-backed', studyOid: 'STUDY-1' })
+  assert.equal(result.exportedFiles.length, 4)
+  const rows = readFileSync(join(out, 'Visits.csv'), 'utf8')
+    .trim()
+    .split(/\r?\n/)
+    .slice(2)
+    .map((line) => line.split(','))
+  const visit = (label: string): string[] => rows.find((row) => row[2] === label)!
+  assert.deepEqual(visit('Screening').slice(3, 6), ['', '', ''])
+  assert.deepEqual(visit('C1D1').slice(3, 6), ['1', '', ''])
+  assert.deepEqual(visit('Day 14 (±48 hours)').slice(3, 6), ['14', '2', '2'])
+  assert.deepEqual(visit('Day 0 (±0 days)').slice(3, 6), ['0', '0', '0'])
+  assert.deepEqual(visit('Days -28 to -1').slice(3, 6), ['', '', ''])
+  for (const row of rows) assert.match(row[7], /^S1:sha256:[a-f0-9]{64}:P1:.*:R1C[2-6]:S1-F-/)
+  const fieldLines = readFileSync(join(out, 'Fields.csv'), 'utf8').trim().split(/\r?\n/)
+  assert.equal(fieldLines.length, 2, 'SoA does not establish CRF questions or field types')
+  const form = readFileSync(join(out, 'Forms.csv'), 'utf8').trim().split(/\r?\n/)[2].split(',')
+  assert.equal(form[3], '', 'A repeating-form setting must not be invented')
+})
+
+test('One-sided windows remain in source text instead of being mirrored into opposite-side day margins', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'clinarc-edc-signed-window-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const src = join(root, 'src')
+  const out = join(root, 'out')
+  mkdirSync(src)
+  const soa = join(src, 'SoA.xlsx')
+  writeFileSync(
+    soa,
+    buildXlsxBuffer({
+      sheetName: 'SoA',
+      rows: [
+        ['Procedure', 'Day 14 (-2/-1 days)', 'Day 14 (+2/+4 days)'],
+        ['Vital Signs', 'X', 'X']
+      ]
+    })
+  )
+  const coordinator = new ClinArcMainCoordinator({ sessionIndexDir: join(root, 'index') })
+  coordinator.runPreCheck({
+    sessionId: 'signed-window',
+    outputDir: out,
+    actorAlias: 'reviewer',
+    sources: [{ documentId: 'S1', role: 'SOA', filePath: soa }]
+  })
+  coordinator.exportEdcDraft({ sessionId: 'signed-window', studyOid: 'STUDY-1' })
+  const rows = readFileSync(join(out, 'Visits.csv'), 'utf8')
+    .trim()
+    .split(/\r?\n/)
+    .slice(2)
+    .map((line) => line.split(','))
+  assert.equal(rows.length, 2)
+  for (const row of rows) {
+    assert.deepEqual(row.slice(3, 6), ['14', '', ''])
+    assert.equal(row[8], row[2])
+  }
+})
+
+test('Real SoA cell semantics exclude negative marks, preserve optional activities, and reject unknown marks', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'clinarc-edc-cell-semantics-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const src = join(root, 'src')
+  mkdirSync(src)
+  const soa = join(src, 'SoA.xlsx')
+  writeFileSync(
+    soa,
+    buildXlsxBuffer({
+      sheetName: 'SoA',
+      rows: [
+        ['Procedure', 'Day 1'],
+        ['Vital Signs', 'X'],
+        ['Optional ECG', 'Optional'],
+        ['No biopsy', 'No'],
+        ['N/A procedure', 'N/A'],
+        ['Unscheduled procedure', 'Not scheduled']
+      ]
+    })
+  )
+  const coordinator = new ClinArcMainCoordinator({ sessionIndexDir: join(root, 'index') })
+  const out = join(root, 'out')
+  const snapshot = coordinator.runPreCheck({
+    sessionId: 'cells',
+    outputDir: out,
+    actorAlias: 'reviewer',
+    sources: [{ documentId: 'S1', role: 'SOA', filePath: soa }]
+  })
+  assert.equal(snapshot.parseBlindSpots.length, 0)
+  coordinator.exportEdcDraft({ sessionId: 'cells', studyOid: 'STUDY-1' })
+  const forms = readFileSync(join(out, 'Forms.csv'), 'utf8')
+  assert.ok(forms.includes('Vital Signs'))
+  assert.ok(forms.includes('Optional ECG'))
+  for (const excluded of ['No biopsy', 'N/A procedure', 'Unscheduled procedure'])
+    assert.ok(!forms.includes(excluded))
+  const matrixRows = readFileSync(join(out, 'Matrix.csv'), 'utf8')
+    .trim()
+    .split(/\r?\n/)
+    .slice(2)
+    .map((line) => line.split(','))
+  assert.equal(matrixRows.length, 2)
+  assert.equal(matrixRows.filter((row) => row[3] === 'true').length, 1)
+  assert.ok(matrixRows.some((row) => row[4] === 'Optional activity per source.'))
+
+  const unknown = join(src, 'Unknown.xlsx')
+  writeFileSync(
+    unknown,
+    buildXlsxBuffer({
+      sheetName: 'SoA',
+      rows: [
+        ['Procedure', 'Day 1'],
+        ['Vital Signs', 'See protocol']
+      ]
+    })
+  )
+  const unknownOut = join(root, 'unknown-out')
+  const unknownSnapshot = coordinator.runPreCheck({
+    sessionId: 'unknown-cells',
+    outputDir: unknownOut,
+    actorAlias: 'reviewer',
+    sources: [{ documentId: 'S2', role: 'SOA', filePath: unknown }]
+  })
+  assert.equal(unknownSnapshot.parseBlindSpots[0]?.parseStatus, 'PARSE_DEGRADED')
+  assert.throws(
+    () => coordinator.exportEdcDraft({ sessionId: 'unknown-cells', studyOid: 'STUDY-1' }),
+    /EDC_SOA_PARSE_INCOMPLETE/
+  )
+  assert.deepEqual(
+    readdirSync(unknownOut).filter((file) => file.endsWith('.csv')),
+    []
+  )
 })

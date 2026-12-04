@@ -8,14 +8,23 @@ import { useLocaleStore } from '@/stores/locale-store'
 import { useThemeStore } from '@/stores/theme-store'
 import { useUpdateStore } from '@/stores/update-store'
 import { AppVersionSection } from './AppVersionSection'
+import { APP } from '../../../../shared/app-config'
+import { UPDATE_INSTALLATION_REQUIRED } from '../../../../shared/update'
 
 vi.mock('@/assets/logo.png', () => ({ default: 'logo.png' }))
 vi.mock('@/assets/logo-dark.png', () => ({ default: 'logo-dark.png' }))
 
+const originalDocsUrl = APP.links.docs
+const originalUpdateStore = useUpdateStore.getState()
+
 let container: HTMLDivElement
 let root: Root
 
+const originalDownloadPage = APP.update.downloadPage
+
 beforeEach(() => {
+  Object.assign(APP.update, { downloadPage: 'https://downloads.example/' })
+  Object.assign(APP.links, { docs: 'https://docs.example/docs/' })
   useLocaleStore.setState({ preference: 'system', locale: 'en' })
   useThemeStore.getState().setPreference('light')
   container = document.createElement('div')
@@ -23,17 +32,21 @@ beforeEach(() => {
   root = createRoot(container)
 
   useUpdateStore.setState({
+    ...originalUpdateStore,
     appInfo: {
-      name: 'Open-Science',
+      name: 'ClinArc',
       version: '0.2.0',
-      copyright: '© 2026 AIPOCH. All rights reserved.'
+      copyright: '© 2026 ClinArc'
     },
     status: { state: 'up-to-date', current: '0.2.0', latest: '0.2.0' }
   })
 })
 
 afterEach(async () => {
+  Object.assign(APP.update, { downloadPage: originalDownloadPage })
+  Object.assign(APP.links, { docs: originalDocsUrl })
   act(() => root.unmount())
+  useUpdateStore.setState(originalUpdateStore)
   container.remove()
   useLocaleStore.setState({ preference: 'system', locale: 'en' })
   await i18next.changeLanguage('en')
@@ -41,12 +54,77 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
+it('keeps unconfigured resources static and prevents remote update actions', async () => {
+  Object.assign(APP.links, { docs: undefined })
+  Object.assign(APP.update, { downloadPage: undefined })
+  const check = vi.fn(async () => {})
+  const setAutomaticDownloads = vi.fn(async () => {})
+  useUpdateStore.setState({
+    check,
+    setAutomaticDownloads,
+    status: {
+      state: 'idle',
+      current: '0.2.0',
+      updatesConfigured: false,
+      automaticDownloads: true
+    }
+  })
+  await act(async () => root.render(<AppVersionSection />))
+
+  for (const anchor of ['general.download', 'general.manual-install', 'general.help-center']) {
+    const card = container.querySelector<HTMLElement>(`[data-settings-anchor="${anchor}"]`)!
+    expect(card.tagName).toBe('DIV')
+    expect(card.getAttribute('aria-disabled')).toBe('true')
+    expect(card.hasAttribute('href')).toBe(false)
+    expect(card.querySelector('a, button, [tabindex]')).toBeNull()
+    expect(card.className).not.toContain('hover:')
+    expect(card.textContent).toContain('not configured for this build')
+  }
+  expect(container.querySelectorAll('a')).toHaveLength(3)
+  expect(container.textContent).toContain('ClinArc')
+  expect(container.textContent).toContain('Updates are not configured for this build.')
+  expect(container.textContent).not.toContain('You are on the latest version')
+  const checkButton = [...container.querySelectorAll('button')].find(
+    (button) => button.textContent === 'Check now'
+  )!
+  const automatic = container.querySelector<HTMLButtonElement>('[role="switch"]')!
+  expect(checkButton.disabled).toBe(true)
+  expect(automatic.disabled).toBe(true)
+  await act(async () => {
+    checkButton.click()
+    automatic.click()
+  })
+  expect(check).not.toHaveBeenCalled()
+  expect(setAutomaticDownloads).not.toHaveBeenCalled()
+})
+
+it('keeps a confirmed installer reachable when remote updates are unconfigured', async () => {
+  const openDialog = vi.fn()
+  useUpdateStore.setState({
+    openDialog,
+    status: {
+      state: 'ready',
+      current: '0.2.0',
+      latest: '0.3.0',
+      applyKind: 'installer',
+      updatesConfigured: false
+    }
+  })
+  await act(async () => root.render(<AppVersionSection />))
+  const installer = [...container.querySelectorAll('button')].find(
+    (button) => button.textContent === 'Open installer'
+  )!
+  expect(installer.disabled).toBe(false)
+  await act(async () => installer.click())
+  expect(openDialog).toHaveBeenCalledOnce()
+})
+
 describe('AppVersionSection', () => {
   it('opens the project license from a resource row without an inline disclosure', () => {
     act(() => root.render(<AppVersionSection />))
     const link = container.querySelector('a[aria-label="Open-source license"]')
     expect(link?.getAttribute('href')).toBe(
-      'https://github.com/aipoch/open-science/blob/main/LICENSE'
+      'https://github.com/Panda-Intelligence/clin-arc/blob/clinarc/main/LICENSE'
     )
     expect(link?.textContent).toContain('Apache-2.0')
     expect(container.querySelector('details, pre')).toBeNull()
@@ -57,9 +135,9 @@ describe('AppVersionSection', () => {
       root.render(<AppVersionSection />)
     })
 
-    expect(container.textContent).toContain('Open-Science')
+    expect(container.textContent).toContain('ClinArc')
     expect(container.textContent).toContain('v0.2.0')
-    expect(container.textContent).toContain('© 2026 AIPOCH')
+    expect(container.textContent).toContain('© 2026 ClinArc')
   })
 
   it('links help and release history to the canonical external resources', () => {
@@ -70,12 +148,12 @@ describe('AppVersionSection', () => {
     const links = Array.from(container.querySelectorAll('a'))
     expect(links).toHaveLength(6)
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
-      'https://aipoch.com/open-science/download',
-      'https://www.aipoch.com/docs/guides/installation/#manual-update',
-      'https://www.aipoch.com/docs/',
-      'https://github.com/aipoch/open-science/releases',
-      'https://github.com/aipoch/open-science/blob/main/LICENSE',
-      'https://github.com/aipoch/open-science/blob/main/SECURITY.md'
+      'https://downloads.example/',
+      'https://docs.example/docs/guides/installation/#manual-update',
+      'https://docs.example/docs/',
+      'https://github.com/Panda-Intelligence/clin-arc/releases',
+      'https://github.com/Panda-Intelligence/clin-arc/blob/clinarc/main/LICENSE',
+      'https://github.com/Panda-Intelligence/clin-arc/blob/clinarc/main/SECURITY.md'
     ])
     expect(links.every((link) => link.target === '_blank' && link.rel === 'noreferrer')).toBe(true)
     expect(container.querySelector('[data-testid="manual-update-links"] a')).toBeNull()
@@ -101,23 +179,21 @@ describe('AppVersionSection', () => {
     expect(cards.every((card) => card.classList.contains('rounded-lg'))).toBe(true)
   })
 
-  it('links manual installation guidance to the localized AIPOCH docs page', async () => {
+  it('links manual installation guidance to the configured localized documentation page', async () => {
     await act(async () => {
       root.render(<AppVersionSection />)
     })
     const link = container.querySelector<HTMLAnchorElement>(
       '[data-settings-anchor="general.manual-install"]'
     )
-    expect(link?.href).toBe('https://www.aipoch.com/docs/guides/installation/#manual-update')
+    expect(link?.href).toBe('https://docs.example/docs/guides/installation/#manual-update')
     expect(link?.textContent).toContain('Manual install or update')
     expect(link?.textContent).toContain('If an update runs into a problem')
 
     await act(async () => {
       useLocaleStore.getState().setPreference('zh-Hans')
     })
-    expect(link?.href).toBe(
-      'https://www.aipoch.com/docs/zh-Hans/guides/installation/#manual-update'
-    )
+    expect(link?.href).toBe('https://docs.example/docs/zh-Hans/guides/installation/#manual-update')
     expect(link?.textContent).toContain('手动安装或更新')
     expect(link?.textContent).toContain('更新遇到问题')
   })
@@ -141,13 +217,13 @@ describe('AppVersionSection', () => {
     const link = container.querySelector<HTMLAnchorElement>(
       '[data-settings-anchor="general.help-center"]'
     )!
-    expect(link.href).toBe(`https://www.aipoch.com${path}`)
+    expect(link.href).toBe(`https://docs.example${path}`)
     expect(link.getAttribute('aria-label')).toBe(i18next.t('Open Help Center in your browser'))
     expect(link.target).toBe('_blank')
     expect(link.rel).toBe('noreferrer')
 
     const security = container.querySelector<HTMLAnchorElement>(
-      'a[href="https://github.com/aipoch/open-science/blob/main/SECURITY.md"]'
+      'a[href="https://github.com/Panda-Intelligence/clin-arc/blob/clinarc/main/SECURITY.md"]'
     )!
     expect(security.getAttribute('aria-label')).toBe(i18next.t('Security'))
     expect(security.textContent).toContain(
@@ -160,18 +236,18 @@ describe('AppVersionSection', () => {
     const link = container.querySelector<HTMLAnchorElement>(
       '[data-settings-anchor="general.help-center"]'
     )!
-    expect(link.href).toBe('https://www.aipoch.com/docs/')
+    expect(link.href).toBe('https://docs.example/docs/')
 
     await act(async () => useLocaleStore.getState().setPreference('es'))
-    expect(link.href).toBe('https://www.aipoch.com/docs/es/')
+    expect(link.href).toBe('https://docs.example/docs/es/')
 
     vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['zh-TW', 'en-US'])
     await act(async () => useLocaleStore.getState().setPreference('system'))
     expect(useLocaleStore.getState().preference).toBe('system')
-    expect(link.href).toBe('https://www.aipoch.com/docs/zh-Hant/')
+    expect(link.href).toBe('https://docs.example/docs/zh-Hant/')
 
     await act(async () => useLocaleStore.getState().setPreference('en'))
-    expect(link.href).toBe('https://www.aipoch.com/docs/')
+    expect(link.href).toBe('https://docs.example/docs/')
   })
 
   it('keeps resource details visible and highlights icons on pointer hover or keyboard focus', () => {
@@ -348,12 +424,12 @@ it.each(['idle', 'checking', 'up-to-date', 'error'] as const)(
     const websiteLink = container.querySelector<HTMLAnchorElement>(
       '[data-settings-anchor="general.download"]'
     )!
-    expect(websiteLink.getAttribute('href')).toBe('https://aipoch.com/open-science/download')
+    expect(websiteLink.getAttribute('href')).toBe('https://downloads.example/')
     const manualLink = container.querySelector<HTMLAnchorElement>(
       '[data-settings-anchor="general.manual-install"]'
     )
     expect(manualLink?.getAttribute('href')).toBe(
-      'https://www.aipoch.com/docs/guides/installation/#manual-update'
+      'https://docs.example/docs/guides/installation/#manual-update'
     )
     expect(manualLink?.textContent).toContain('Manual install or update')
     expect(check).not.toHaveBeenCalled()
@@ -361,3 +437,27 @@ it.each(['idle', 'checking', 'up-to-date', 'error'] as const)(
     expect(apply).not.toHaveBeenCalled()
   }
 )
+
+it('projects the known installation wire error to ClinArc while preserving other backend details', async () => {
+  useUpdateStore.setState({
+    status: {
+      state: 'error',
+      current: '0.2.0',
+      error: UPDATE_INSTALLATION_REQUIRED,
+      updatesConfigured: false
+    }
+  })
+  await act(async () => root.render(<AppVersionSection />))
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    'ClinArc is running on a read-only disk. Drag it to Applications'
+  )
+  expect(container.querySelector('[role="alert"]')?.textContent).not.toContain('Open-Science')
+
+  const backendDetail = 'Backend diagnostic: Open-Science compatibility marker'
+  await act(async () =>
+    useUpdateStore.setState({
+      status: { state: 'error', current: '0.2.0', error: backendDetail }
+    })
+  )
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(backendDetail)
+})

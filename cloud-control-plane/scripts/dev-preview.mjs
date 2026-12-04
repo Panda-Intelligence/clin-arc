@@ -59,8 +59,14 @@ const staticAssetFetcher = {
 
 const server = createServer(async (req, res) => {
   try {
-    const proto = 'http'
-    const fullUrl = `${proto}://${host}:${port}${req.url ?? '/'}`
+    // A configured HTTPS origin is the explicit reverse-proxy boundary; forwarded
+    // host/proto headers are not trusted to choose OAuth redirect destinations.
+    const configuredOrigin = process.env.ADMIN_PUBLIC_ORIGIN
+    // Canonicalize transport only. Forward the original setting below so OIDC
+    // still rejects paths, query strings, fragments, credentials and non-HTTPS.
+    const requestOrigin =
+      configuredOrigin === undefined ? `http://${host}:${port}` : new URL(configuredOrigin).origin
+    const fullUrl = `${requestOrigin}${req.url ?? '/'}`
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
     const bodyBuffer = Buffer.concat(chunks)
@@ -79,7 +85,16 @@ const server = createServer(async (req, res) => {
     })
 
     const workerResp = await worker.fetch(fetchReq, {
-      ALLOW_LOCAL_PREVIEW_NO_AUTH: '1',
+      ALLOW_LOCAL_PREVIEW_NO_AUTH:
+        process.env.ALLOW_LOCAL_PREVIEW_NO_AUTH ?? (process.env.ADMIN_PUBLIC_ORIGIN ? '0' : '1'),
+      ADMIN_PUBLIC_ORIGIN: process.env.ADMIN_PUBLIC_ORIGIN,
+      ADMIN_OIDC_ALLOWLIST: process.env.ADMIN_OIDC_ALLOWLIST,
+      GOOGLE_OAUTH_CLIENT_ID: process.env.GOOGLE_OAUTH_CLIENT_ID,
+      GOOGLE_OAUTH_CLIENT_SECRET: process.env.GOOGLE_OAUTH_CLIENT_SECRET,
+      MICROSOFT_OAUTH_CLIENT_ID: process.env.MICROSOFT_OAUTH_CLIENT_ID,
+      MICROSOFT_OAUTH_CLIENT_SECRET: process.env.MICROSOFT_OAUTH_CLIENT_SECRET,
+      MICROSOFT_OAUTH_TENANT_ID: process.env.MICROSOFT_OAUTH_TENANT_ID,
+      STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET,
       CONTROL_PLANE_ADMIN_TOKEN: process.env.CONTROL_PLANE_ADMIN_TOKEN,
       ED25519_PRIVATE_KEY_PEM: pinnedPrivatePem,
       REQUIRE_PINNED_ED25519: '1',
@@ -90,8 +105,10 @@ const server = createServer(async (req, res) => {
 
     res.statusCode = workerResp.status
     workerResp.headers.forEach((value, key) => {
-      res.setHeader(key, value)
+      if (key !== 'set-cookie') res.setHeader(key, value)
     })
+    const cookies = workerResp.headers.getSetCookie()
+    if (cookies.length) res.setHeader('set-cookie', cookies)
     const respBuf = Buffer.from(await workerResp.arrayBuffer())
     res.end(respBuf)
   } catch (err) {
@@ -102,6 +119,10 @@ const server = createServer(async (req, res) => {
 })
 
 server.listen(port, host, () => {
-  const previewOrigin = ['http', `//${host}:${port}`].join(':')
-  console.log(`ClinArc Kumo Control-Plane Preview (D1+R2+PinnedEd25519) listening on ${previewOrigin}`)
+  const address = server.address()
+  const listeningPort = address && typeof address !== 'string' ? address.port : port
+  const previewOrigin = ['http', `//${host}:${listeningPort}`].join(':')
+  console.log(
+    `ClinArc Kumo Control-Plane Preview (D1+R2+PinnedEd25519) listening on ${previewOrigin}`
+  )
 })

@@ -195,7 +195,9 @@ for (const item of prs) {
         console.log(`EXISTING PR [${item.branch} -> ${baseBranch}]: ${parsed[0].url}`)
         continue
       }
-    } catch {}
+    } catch {
+      // 无法解析现有 PR 列表时继续走正常创建流程，由 gh 返回明确结果。
+    }
   }
 
   const created = spawnSync(

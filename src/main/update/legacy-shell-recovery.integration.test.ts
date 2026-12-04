@@ -63,6 +63,7 @@ it.each(['confirmed', 'changed', 'runtime-blocked', 'new-record', 'claimed', 'co
       quitAndInstall: vi.fn()
     })
     const strategy = new ElectronUpdaterStrategy({
+      manifestUrl: 'https://cdn/version.json',
       updater,
       platform: 'win32',
       arch: 'x64',

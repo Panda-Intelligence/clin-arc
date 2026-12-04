@@ -2,6 +2,7 @@ import { QRCodeSVG } from '@rc-component/qrcode'
 import { Copy, RefreshCw, Wifi, Globe2, Power, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { APP } from '../../../../shared/app-config'
 import type { RemoteAccessMode, RemoteAccessSnapshot } from '../../../../shared/remote-access'
 import { Button } from '@/components/ui/button'
 
@@ -288,7 +289,7 @@ export const ConnectMobilePanel = ({
   return (
     <main className="flex h-screen flex-col gap-3 overflow-auto bg-background px-6 py-5 text-foreground">
       <header className="text-center">
-        <div className="text-sm font-semibold">Open-Science</div>
+        <div className="text-sm font-semibold">{APP.name}</div>
         <h1 className="mt-2 text-lg font-semibold">{t('Connect mobile device')}</h1>
       </header>
       {modeSwitch}

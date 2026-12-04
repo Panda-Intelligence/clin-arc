@@ -104,7 +104,7 @@ export const CloseConfirmModal = ({
     ? t('Queued messages have not been sent')
     : isPersistenceFailure
       ? t('Saving is not finished', { ns: 'common' })
-      : t(isQuitVariant ? 'Quit Open-Science?' : 'Minimize or quit?')
+      : t(isQuitVariant ? 'Quit ClinArc?' : 'Minimize or quit?')
   const description = hasUnsentQueue
     ? t(
         'Unsent messages: {{number}}. Quitting discards them. Return to the conversation to send, edit or remove them.',
@@ -112,7 +112,7 @@ export const CloseConfirmModal = ({
       )
     : isPersistenceFailure
       ? t(
-          'Open-Science could not confirm that all recent changes were saved. Retry saving, or force quit and risk losing recent changes.',
+          'ClinArc could not confirm that all recent changes were saved. Retry saving, or force quit and risk losing recent changes.',
           { ns: 'common' }
         )
       : isQuitVariant

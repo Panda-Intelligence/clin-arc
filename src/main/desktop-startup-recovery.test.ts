@@ -244,7 +244,9 @@ it('startup Recover settles a prior-boot failed stop and keeps the ticket until 
     allowedProcessIds: () => [process.pid]
   }).catch((e) => e)
   expect(blocked).toBeInstanceOf(DesktopRuntimeStartupError)
+  const inventory = vi.spyOn(occupancy, 'inspectInstallationProcessesAsync').mockResolvedValue([])
   await blocked.recover()
+  expect(inventory).toHaveBeenCalledTimes(2)
   expect(inspectInstallationUpdate(location)).toBeUndefined()
   const startup = await resolveDesktopInstallationStartup({ ...location, version: '1' })
   expect(startup?.outcome).toBe('recovered')

@@ -22,7 +22,7 @@ describe('localizeConnectorError', () => {
     'MCP server must define either command or url.',
     'MCP server transport does not match its connection fields.',
     'MCP server names must remain unique after normalization.',
-    'MCP server name was normalized for Open-Science.',
+    'MCP server name was normalized for ClinArc.',
     'Credential values were excluded and must be entered locally.',
     'The MCP client configuration must contain at least one server.',
     'MCP Registry server.json manifests cannot be imported as installed MCP client configurations.',
@@ -56,6 +56,16 @@ describe('localizeConnectorError', () => {
     expect(translate).toHaveBeenCalledExactlyOnceWith(
       'Connector configuration exceeds the allowed size.'
     )
+  })
+
+  it('localizes the earlier Connector normalization notice with the current product name', () => {
+    const translate = vi.fn((key: string) => key)
+    expect(
+      localizeConnectorError(
+        'MCP server name was normalized for Open-Science.',
+        translate as unknown as TFunction
+      )
+    ).toBe('MCP server name was normalized for ClinArc.')
   })
 
   it('localizes a numeric custom Connector limit', () => {

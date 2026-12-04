@@ -2904,7 +2904,7 @@ describe('workspace composer controller', () => {
     expect(hook.result.current.view.transfers[0]).toMatchObject({
       name: 'paper.pdf',
       status: 'error',
-      error: 'Free up space on the device running Open Science, then try again.'
+      error: 'Free up space on the device running ClinArc, then try again.'
     })
 
     act(() => expect(hook.result.current.actions.undo()).toBe(true))
@@ -2914,7 +2914,7 @@ describe('workspace composer controller', () => {
     expect(hook.result.current.view.transfers[0]).toMatchObject({
       name: 'paper.pdf',
       status: 'error',
-      error: 'Free up space on the device running Open Science, then try again.'
+      error: 'Free up space on the device running ClinArc, then try again.'
     })
     expect(stageLocalFile).toHaveBeenCalledOnce()
   })

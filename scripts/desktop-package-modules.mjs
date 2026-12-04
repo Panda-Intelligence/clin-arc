@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
-import { readFile, readdir, unlink, writeFile } from 'node:fs/promises'
+import { readFile, readdir, realpath, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { build } from 'esbuild'
 import ts from 'typescript'
@@ -53,7 +53,8 @@ function publicEntries(pkg) {
 }
 
 async function bundleDist(directory, pkg, entries) {
-  const dist = join(directory, 'dist')
+  // esbuild 会规范化输入的符号链接，输出基目录也必须使用同一真实路径。
+  const dist = await realpath(join(directory, 'dist'))
   // Workers and forked processes require real entry files, even when also imported.
   const entryPoints = [
     ...entries.map((entry) => entry.default.slice('./dist/'.length)),

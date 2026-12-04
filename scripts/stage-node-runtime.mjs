@@ -10,6 +10,7 @@ import {
   readFile,
   readdir,
   readlink,
+  realpath,
   rename,
   rm,
   stat,
@@ -76,8 +77,10 @@ function npmBundleSource(name, source) {
 }
 
 async function bundleNpm(runtime) {
-  const output = join(runtime, npmDirectory)
-  const source = join(runtime, 'npm-source')
+  // 统一已验证归档的真实根，避免 stdin 入口与模块输入使用不同的路径别名。
+  const runtimeRoot = await realpath(runtime)
+  const output = join(runtimeRoot, npmDirectory)
+  const source = join(runtimeRoot, 'npm-source')
   await rename(output, source)
   const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'))
   if (manifest.version !== '10.9.9')

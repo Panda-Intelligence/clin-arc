@@ -29,10 +29,18 @@ for (const mode of ['fresh', 'legacy', 'custom'] as const) {
             : 'OpenScience-DEV'
           : 'My OpenScience research'
     )
-    expect(state.name).toBe(state.packaged ? 'Open-Science' : 'Open-Science (DEV)')
-    expect(state.title).toContain('Open-Science')
-    expect(state.menus.join(' ')).not.toMatch(/Open Science|OpenScience/)
+    expect(state.name).toBe(state.packaged ? 'ClinArc' : 'ClinArc (DEV)')
+    expect(state.title).toContain('ClinArc')
+    expect(state.menus.join(' ')).not.toMatch(/Open[- ]?Science/)
     expect(await realpath(state.logs)).toBe(await realpath(join(state.profile, 'desktop-logs')))
+    if (mode === 'fresh') {
+      const subtitle = app.page.getByText(
+        'Review a clinical trial protocol alongside its schedule of activities and consent form.',
+        { exact: true }
+      )
+      await expect(subtitle).toBeVisible()
+      await expect(subtitle.locator('..')).toHaveCSS('opacity', '1')
+    }
     await app.page.screenshot({ path: testInfo.outputPath(`${mode}-onboarding.png`) })
     let page = await app.completeOnboarding()
     if (mode !== 'fresh')

@@ -1,0 +1,5 @@
+{"file":".trellis/tasks/12-04-w12-release-readiness/research/release-baseline.md","reason":"工具链、runner、模块登记与生命周期的当前证据"}
+{"file":".trellis/spec/backend/index.md","reason":"ClinArc 后端检查入口与范围"}
+{"file":".trellis/spec/backend/control-plane-contracts.md","reason":"保持 W11 控制平面及桌面续租契约"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"八语言 i18n 与 ClinArc 文案约束"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用既有安装、构建与测试入口"}

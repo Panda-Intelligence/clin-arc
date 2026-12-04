@@ -1,9 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { evaluateConsistencyBundle, loadVersionedRulePack } from '../tristate-engine.ts'
+import {
+  evaluateConsistencyBundle,
+  loadVersionedRulePack,
+  type RuleFactAnchor
+} from '../tristate-engine.ts'
+import {
+  parseClinicalDocumentToFactIr,
+  type RawSectionInput
+} from '../../parser/document-parser.ts'
 
-const anchor = (role: 'PROTOCOL' | 'SOA' | 'ICF', quote: string) => ({
+const anchor = (role: 'PROTOCOL' | 'SOA' | 'ICF', quote: string): RuleFactAnchor => ({
   documentId: `DOC-${role}`,
   documentRole: role,
   versionId: '1.0',
@@ -46,15 +54,17 @@ test('Tri-state rule engine emits CONFLICT, NEEDS_HUMAN_VERIFICATION, and INSUFF
           key: 'age',
           operator: '>=',
           threshold: 18,
+          thresholdUnit: 'years',
           parseStatus: 'PARSED_CLEAN',
-          evidence: anchor('PROTOCOL', 'Synopsis: Age >= 18 years')
+          evidence: { ...anchor('PROTOCOL', 'Age >= 18 years'), sectionHeading: 'Synopsis' }
         },
         {
           key: 'age',
           operator: '>',
           threshold: 18,
+          thresholdUnit: 'years',
           parseStatus: 'PARSED_CLEAN',
-          evidence: anchor('PROTOCOL', 'Section 5.1: Age > 18 years')
+          evidence: { ...anchor('PROTOCOL', 'Age > 18 years'), sectionHeading: '5.1 Eligibility' }
         }
       ]
     },
@@ -106,7 +116,99 @@ test('Tri-state rule engine emits CONFLICT, NEEDS_HUMAN_VERIFICATION, and INSUFF
   assert.equal(icfMissing?.state, 'CONFLICT')
 
   const ageConflict = findings.find((f) => f.ruleId === 'CA-ELIGIBILITY-005')
-  assert.equal(ageConflict?.state, 'CONFLICT')
+  assert.equal(ageConflict?.state, 'NEEDS_HUMAN_VERIFICATION')
+})
+
+function evaluateEligibilitySections(
+  sections: readonly RawSectionInput[]
+): ReturnType<typeof evaluateConsistencyBundle> {
+  const parsed = parseClinicalDocumentToFactIr({
+    documentId: 'eligibility-protocol',
+    documentRole: 'PROTOCOL',
+    versionId: 'v1',
+    rawContentForHash: JSON.stringify(sections),
+    sections,
+    tables: []
+  })
+  const packInfo = loadVersionedRulePack(
+    join(process.cwd(), 'resources/clinarc-rules/core-consistency-v1.json')
+  )
+  return evaluateConsistencyBundle(packInfo, [
+    {
+      documentId: parsed.documentId,
+      role: 'PROTOCOL',
+      parseStatus: parsed.parseStatus,
+      facts: parsed.facts.map((fact) => ({
+        key: fact.procedureKey,
+        operator: fact.operator,
+        threshold: fact.numericThreshold,
+        thresholdUnit: fact.thresholdUnit,
+        parseStatus: fact.parseStatus,
+        evidence: { ...fact.evidence, documentRole: 'PROTOCOL' as const }
+      }))
+    }
+  ]).filter((finding) => finding.ruleId === 'CA-ELIGIBILITY-005')
+}
+
+test('Parsed eligibility bounds intersect rather than treating every differing cutoff as a conflict', () => {
+  const compare = (...paragraphs: string[]): ReturnType<typeof evaluateConsistencyBundle> =>
+    evaluateEligibilitySections([{ pageNumber: 1, heading: 'Inclusion criteria', paragraphs }])
+  assert.deepEqual(compare('Age >= 18 years', 'Age <= 65 years'), [])
+  assert.deepEqual(compare('Age >= 18 years', 'Age >= 21 years'), [])
+  assert.deepEqual(compare('Age >= 18 years', 'Age <= 18 years'), [])
+  assert.deepEqual(compare('Age >= 216 months', 'Age <= 65 years'), [])
+  assert.equal(compare('Age > 18 years', 'Age <= 18 years')[0]?.state, 'CONFLICT')
+  const nonFirstPair = compare('Age >= 18 years', 'Age <= 65 years', 'Age >= 70 years')
+  assert.equal(nonFirstPair.length, 1)
+  assert.equal(nonFirstPair[0].state, 'CONFLICT')
+  assert.ok(nonFirstPair[0].evidence.some((evidence) => evidence.verbatimQuote.includes('70')))
+})
+
+test('Eligibility cutoffs with unknown units or different populations require review rather than a definite conflict', () => {
+  const pairs: readonly (readonly RawSectionInput[])[] = [
+    [{ pageNumber: 1, heading: 'Eligibility', paragraphs: ['Age >= 70', 'Age <= 18'] }],
+    [{ pageNumber: 1, heading: 'Eligibility', paragraphs: ['Age >= 70 years', 'Age <= 18 weeks'] }],
+    [
+      { pageNumber: 1, heading: 'Cohort A inclusion criteria', paragraphs: ['Age >= 70 years'] },
+      { pageNumber: 2, heading: 'Cohort B inclusion criteria', paragraphs: ['Age <= 18 years'] }
+    ],
+    [
+      { pageNumber: 1, heading: 'Synopsis', paragraphs: ['Age >= 18 years'] },
+      { pageNumber: 2, heading: 'Eligibility', paragraphs: ['Age > 18 years'] }
+    ],
+    [
+      {
+        pageNumber: 1,
+        heading: 'Exclusion criteria',
+        paragraphs: ['Age >= 70 years', 'Age <= 18 years']
+      }
+    ],
+    [
+      {
+        pageNumber: 1,
+        heading: 'Eligibility',
+        paragraphs: ['Age >= 70 years if cohort A', 'Age <= 18 years if cohort B']
+      }
+    ]
+  ]
+  for (const sections of pairs) {
+    const findings = evaluateEligibilitySections(sections)
+    assert.ok(findings.length > 0)
+    assert.ok(findings.every((finding) => finding.state === 'NEEDS_HUMAN_VERIFICATION'))
+  }
+})
+
+test('Degraded eligibility parsing cannot emit a definite clinical conflict', () => {
+  const findings = evaluateEligibilitySections([
+    {
+      pageNumber: 1,
+      heading: 'Inclusion criteria',
+      paragraphs: ['Age >= 70 years', 'Age <= 18 years'],
+      ocrConfidence: 0.5
+    }
+  ])
+  assert.equal(findings.length, 1)
+  assert.equal(findings[0].state, 'INSUFFICIENT_EVIDENCE')
 })
 
 test('Degraded or failed document parse forces INSUFFICIENT_EVIDENCE instead of silent pass', () => {
@@ -135,4 +237,21 @@ test('Degraded or failed document parse forces INSUFFICIENT_EVIDENCE instead of 
   assert.equal(gateFinding?.state, 'INSUFFICIENT_EVIDENCE')
   const icfGate = findings.find((f) => f.ruleId === 'CA-ICF-INVASIVE-004')
   assert.equal(icfGate?.state, 'INSUFFICIENT_EVIDENCE')
+})
+
+test('Unstructured population qualifiers cannot prove the same eligibility scope', () => {
+  for (const paragraphs of [
+    ['Female participants: Age >= 18 years.', 'Male participants: Age <= 17 years.'],
+    [
+      'Participants with prior treatment: Age >= 70 years.',
+      'Treatment-naive participants: Age <= 65 years.'
+    ],
+    ['Age >= 70 years for cohort A', 'Age <= 65 years for cohort B']
+  ]) {
+    const findings = evaluateEligibilitySections([
+      { pageNumber: 1, heading: 'Inclusion criteria', paragraphs }
+    ])
+    assert.ok(findings.length > 0)
+    assert.ok(findings.every((finding) => finding.state === 'NEEDS_HUMAN_VERIFICATION'))
+  }
 })

@@ -1643,10 +1643,10 @@ const ConversationPanel = ({
         return
       }
       if (!(await workflows.wslSetup.start())) {
-        onSetComposerError(t('Open-Science could not open the WSL2 setup conversation.'))
+        onSetComposerError(t('ClinArc could not open the WSL2 setup conversation.'))
       }
     } catch {
-      onSetComposerError(t('Open-Science could not open the WSL2 setup conversation.'))
+      onSetComposerError(t('ClinArc could not open the WSL2 setup conversation.'))
     }
   }
 
@@ -2169,7 +2169,7 @@ const ConversationPanel = ({
                                       'Some conversation changes could not be confirmed as saved. Review the affected conversations and retry before closing the app.'
                                     )
                                   : t(
-                                      'Open-Science could not save the latest conversation changes. Retry before closing the app.'
+                                      'ClinArc could not save the latest conversation changes. Retry before closing the app.'
                                     ),
                           primaryButton:
                             persistenceSizeLimit && sessionTools.newConversation

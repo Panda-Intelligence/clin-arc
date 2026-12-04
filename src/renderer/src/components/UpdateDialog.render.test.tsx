@@ -18,16 +18,91 @@ vi.mock('@/components/streamdown/AgentMarkdown', () => ({
 let container: HTMLDivElement
 let root: Root
 
+const originalDownloadPage = APP.update.downloadPage
+const originalUpdateStore = useUpdateStore.getState()
+
 beforeEach(() => {
+  Object.assign(APP.update, { downloadPage: 'https://downloads.example/' })
+  useUpdateStore.setState(originalUpdateStore)
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
 })
 
 afterEach(() => {
+  Object.assign(APP.update, { downloadPage: originalDownloadPage })
   act(() => root.unmount())
   container.remove()
-  useUpdateStore.setState({ isDialogOpen: false, status: { state: 'idle', current: '' } })
+  useUpdateStore.setState(originalUpdateStore)
+})
+
+it('blocks remote transfers when the update service is unconfigured', async () => {
+  Object.assign(APP.update, { downloadPage: undefined })
+  const download = vi.fn(async () => {})
+  useUpdateStore.setState({
+    download,
+    isDialogOpen: true,
+    status: { state: 'available', current: '1', latest: '2', updatesConfigured: false }
+  })
+  await act(async () => root.render(<UpdateDialog />))
+  const button = [...document.querySelectorAll('button')].find(
+    (element) => element.textContent === 'Download update'
+  )!
+  expect(button.disabled).toBe(true)
+  await act(async () => button.click())
+  expect(download).not.toHaveBeenCalled()
+  expect(document.body.textContent).toContain('Updates are not configured for this build.')
+  expect(document.querySelector('[data-testid="manual-update-links"] a')).toBeNull()
+})
+
+it('does not invent a manual download destination for a missing platform installer', async () => {
+  Object.assign(APP.update, { downloadPage: undefined })
+  useUpdateStore.setState({
+    isDialogOpen: true,
+    status: {
+      state: 'available',
+      current: '1',
+      latest: '2',
+      applyKind: 'installer',
+      updatesConfigured: false
+    }
+  })
+  await act(async () => root.render(<UpdateDialog />))
+  expect(document.body.textContent).toContain('An installer is not available for this platform.')
+  expect(document.body.textContent).toContain('Download website is not configured for this build.')
+  expect(
+    [...document.querySelectorAll('a')].some((link) => /Download/i.test(link.textContent ?? ''))
+  ).toBe(false)
+  expect(document.body.textContent).not.toContain(
+    'Download manually to check other installation options'
+  )
+})
+
+it('preserves the confirmed local installer action when remote updates are unconfigured', async () => {
+  Object.assign(APP.update, { downloadPage: undefined })
+  const apply = vi.fn(async () => {})
+  const download = vi.fn(async () => {})
+  useUpdateStore.setState({
+    apply,
+    download,
+    isDialogOpen: true,
+    status: {
+      state: 'ready',
+      current: '1',
+      latest: '2',
+      applyKind: 'installer',
+      localPath: '/confirmed/ClinArc.dmg',
+      updatesConfigured: false
+    }
+  })
+  await act(async () => root.render(<UpdateDialog />))
+  const button = [...document.querySelectorAll('button')].find(
+    (element) => element.textContent === 'Open installer'
+  )!
+  expect(button.disabled).toBe(false)
+  await act(async () => button.click())
+  expect(apply).toHaveBeenCalledOnce()
+  expect(download).not.toHaveBeenCalled()
 })
 
 describe('UpdateDialog', () => {
@@ -318,7 +393,7 @@ describe('UpdateDialog', () => {
     expect(document.body.textContent).toContain(
       'use Reveal in Settings → General → Diagnostics to locate the log file'
     )
-    expect(document.body.textContent).toContain('Quit and reopen Open-Science')
+    expect(document.body.textContent).toContain('Quit and reopen ClinArc')
     const issueLink = document.body.querySelector(`a[href="${APP.links.githubIssues}"]`)
     expect(issueLink?.textContent).toContain('open a GitHub issue')
   })
@@ -432,6 +507,7 @@ describe('UpdateDialog', () => {
 })
 
 it('opens installation guidance from a read-only update failure', () => {
+  Object.assign(APP.update, { downloadPage: undefined })
   const download = vi.fn(async () => {})
   const originalDownload = useUpdateStore.getState().download
   useUpdateStore.setState({
@@ -448,12 +524,17 @@ it('opens installation guidance from a read-only update failure', () => {
   act(() => root.render(<UpdateDialog />))
   expect(document.body.textContent).not.toContain('Retry')
   expect(document.body.textContent).toContain('Show installation steps')
-  expect(document.body.textContent).toContain(UPDATE_INSTALLATION_REQUIRED)
+  expect(document.body.textContent).toContain('ClinArc is running on a read-only disk.')
   const guidanceButton = Array.from(document.body.querySelectorAll('button')).find(
     (button) => button.textContent === 'Show installation steps'
   )!
   act(() => guidanceButton.click())
-  expect(download).toHaveBeenCalledOnce()
+  const guide = document.querySelector('[data-manual-update-guide]')!
+  expect(guide.textContent).toContain('ClinArc is running on a read-only disk.')
+  expect(guide.textContent).toContain('Drag it to Applications')
+  expect(guide.textContent).not.toContain('No installer is available')
+  expect(guide.querySelector('a')).toBeNull()
+  expect(download).not.toHaveBeenCalled()
   useUpdateStore.setState({ download: originalDownload })
 })
 

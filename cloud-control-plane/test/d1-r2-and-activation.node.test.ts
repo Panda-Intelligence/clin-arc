@@ -53,19 +53,25 @@ test('Cloudflare D1 + R2 persistence, pinned Ed25519 key across Worker cold rest
   )
   assert.equal(okCheckout.status, 200)
 
-  // 3. Deliver signed Stripe checkout.session.completed webhook into D1 on Worker #1
+  // 3. Deliver signed Stripe customer.subscription.created webhook into D1 on Worker #1
   const nowSec = Math.floor(Date.now() / 1000)
   const stripeBody = JSON.stringify({
     id: 'evt_d1_checkout_01',
-    type: 'checkout.session.completed',
+    type: 'customer.subscription.created',
+    created: nowSec,
     data: {
-      subscriptionId: 'sub_uk_d1_pilot_01',
-      customerId: 'cus_uk_d1_01',
-      status: 'active',
-      currentPeriodEndSec: nowSec + 14 * 86400
+      object: {
+        id: 'sub_uk_d1_pilot_01',
+        object: 'subscription',
+        customer: 'cus_uk_d1_01',
+        status: 'active',
+        current_period_end: nowSec + 14 * 86400
+      }
     }
   })
-  const sig = createHmac('sha256', stripeSecret).update(`${nowSec}.${stripeBody}`, 'utf8').digest('hex')
+  const sig = createHmac('sha256', stripeSecret)
+    .update(`${nowSec}.${stripeBody}`, 'utf8')
+    .digest('hex')
   const hook1 = await worker1.fetch(
     new Request(`${baseOrigin}/v1/webhooks/stripe`, {
       method: 'POST',
@@ -200,8 +206,10 @@ test('Cloudflare D1 + R2 persistence, pinned Ed25519 key across Worker cold rest
   assert.equal(verifiedPack.ok, true)
 
   // Tampering R2 object bytes must fail Ed25519/SHA-256 verification on client
-  const storedObject = await d1.prepare('SELECT r2_object_key FROM signed_rule_packs WHERE version = ?1')
-    .bind('1.2.0').first<{ r2_object_key: string }>()
+  const storedObject = await d1
+    .prepare('SELECT r2_object_key FROM signed_rule_packs WHERE version = ?1')
+    .bind('1.2.0')
+    .first<{ r2_object_key: string }>()
   assert.ok(storedObject)
   await r2.put(storedObject.r2_object_key, '{"tampered":true}')
   const tamperedPack = await desktopA.fetchVerifiedRulePack('1.2.0')

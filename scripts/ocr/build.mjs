@@ -18,6 +18,32 @@ export const OCR_LANGUAGE_CODES = [
   'kor',
   'rus'
 ]
+
+export async function buildOcrLicenseNotices(packageDirectories, workspaceRoot = root) {
+  const packages = []
+  for (const directory of packageDirectories) {
+    const path = join(workspaceRoot, directory)
+    const pkg = JSON.parse(await readFile(join(path, 'package.json'), 'utf8'))
+    packages.push({ path, pkg })
+  }
+  // 按包身份排序，避免共享安装的真实路径改变已发布许可证区块的顺序。
+  packages.sort((left, right) => {
+    for (const field of ['name', 'version']) {
+      if (left.pkg[field] < right.pkg[field]) return -1
+      if (left.pkg[field] > right.pkg[field]) return 1
+    }
+    return 0
+  })
+  let notices = 'Open-Science optional PDF OCR component — third-party notices\n'
+  for (const { path, pkg } of packages) {
+    notices += `\n===== ${pkg.name}@${pkg.version} (${pkg.license}) =====\n`
+    for (const file of (await readdir(path)).sort())
+      if (/^(license|copying|notice)/i.test(file) && (await stat(join(path, file))).isFile())
+        notices += '\n' + (await readFile(join(path, file), 'utf8'))
+  }
+  return notices
+}
+
 export async function buildOcr(output = join(root, 'out/ocr')) {
   await mkdir(output, { recursive: true })
   const banner =
@@ -86,16 +112,7 @@ export async function buildOcr(output = join(root, 'out/ocr')) {
     )
   )
   for (const code of OCR_LANGUAGE_CODES) packages.add(`node_modules/@tesseract.js-data/${code}`)
-  let notices = 'Open-Science optional PDF OCR component — third-party notices\n'
-  for (const directory of [...packages].sort()) {
-    const path = join(root, directory)
-    const pkg = JSON.parse(await readFile(join(path, 'package.json'), 'utf8'))
-    notices += `\n===== ${pkg.name}@${pkg.version} (${pkg.license}) =====\n`
-    for (const file of (await readdir(path)).sort())
-      if (/^(license|copying|notice)/i.test(file) && (await stat(join(path, file))).isFile())
-        notices += '\n' + (await readFile(join(path, file), 'utf8'))
-  }
-  await writeFile(join(output, 'licenses.txt'), notices)
+  await writeFile(join(output, 'licenses.txt'), await buildOcrLicenseNotices(packages))
   // First-party URLs are publication targets; a local build does not publish these files.
   const assets = []
   for (const file of [

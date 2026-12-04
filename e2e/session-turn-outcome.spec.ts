@@ -18,7 +18,7 @@ const HOLD_PROMPT = 'Hold the turn outcome fixture.'
 const ARTIFACT_PROMPT = 'Create the turn outcome retry artifact.'
 const FAILURE = 'Synthetic turn outcome failure.'
 const SAVE_WARNING =
-  'Open-Science could not save the latest conversation changes. Retry before closing the app.'
+  'ClinArc could not save the latest conversation changes. Retry before closing the app.'
 
 const selectNotice = async (page: Page, kind: 'action' | 'turn' | 'session'): Promise<Locator> => {
   const slot = page.getByTestId('conversation-composer-dock').getByTestId('composer-notice-slot')

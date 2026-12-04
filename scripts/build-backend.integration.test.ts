@@ -1,5 +1,15 @@
 import { execFileSync } from 'node:child_process'
-import { cp, mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import {
+  cp,
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  symlink,
+  writeFile
+} from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -10,40 +20,46 @@ import {
   desktopBackendDependencies
 } from './backend-dependencies.mjs'
 
-it('isolates desktop bundles from CLI output and runs all native locales and workers without external i18next', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'desktop-backend-build-'))
-  const put = async (file: string, content: string): Promise<void> => {
-    await mkdir(dirname(join(root, file)), { recursive: true })
-    await writeFile(join(root, file), content)
-  }
-  const require = createRequire(import.meta.url)
-  const packageRoot = dirname(require.resolve('i18next/package.json'))
-  try {
-    for (const file of [
-      'packages/open-science/installation-startup.cjs',
-      'src/shared/i18n/core.ts',
-      'src/shared/locale.ts'
-    ])
-      await put(file, await readFile(join(process.cwd(), file), 'utf8'))
-    await cp(
-      join(process.cwd(), 'src/shared/i18n/locales'),
-      join(root, 'src/shared/i18n/locales'),
-      { recursive: true }
-    )
-    await cp(packageRoot, join(root, 'node_modules/i18next'), { recursive: true })
-    const dependencies = { i18next: '25.10.10' }
-    await put('package.json', JSON.stringify({ dependencies }))
-    await put(
-      'src/main/node-entry.ts',
-      `
+it.each(['direct', 'directory-link'] as const)(
+  'isolates desktop bundles from CLI output and runs all native locales and workers without external i18next (%s root)',
+  async (mode) => {
+    const container = await mkdtemp(join(tmpdir(), 'desktop-backend-build-'))
+    const physicalRoot = join(container, 'project')
+    const root = mode === 'directory-link' ? join(container, 'project-alias') : physicalRoot
+    const put = async (file: string, content: string): Promise<void> => {
+      await mkdir(dirname(join(root, file)), { recursive: true })
+      await writeFile(join(root, file), content)
+    }
+    const require = createRequire(import.meta.url)
+    const packageRoot = dirname(require.resolve('i18next/package.json'))
+    try {
+      await mkdir(physicalRoot)
+      if (mode === 'directory-link') await symlink(physicalRoot, root, 'junction')
+      for (const file of [
+        'packages/open-science/installation-startup.cjs',
+        'src/shared/i18n/core.ts',
+        'src/shared/locale.ts'
+      ])
+        await put(file, await readFile(join(process.cwd(), file), 'utf8'))
+      await cp(
+        join(process.cwd(), 'src/shared/i18n/locales'),
+        join(root, 'src/shared/i18n/locales'),
+        { recursive: true }
+      )
+      await cp(packageRoot, join(root, 'node_modules/i18next'), { recursive: true })
+      const dependencies = { i18next: '25.10.10' }
+      await put('package.json', JSON.stringify({ dependencies }))
+      await put(
+        'src/main/node-entry.ts',
+        `
       export * from '../shared/i18n/core';
       export { default as worker } from './locale-worker?nodeWorker';
       export const diagnosticStack = () => new Error().stack;
     `
-    )
-    await put(
-      'src/main/locale-worker.ts',
-      `
+      )
+      await put(
+        'src/main/locale-worker.ts',
+        `
       import { parentPort } from 'node:worker_threads';
       import { createI18nInstance, initializeI18nInstance } from '../shared/i18n/core';
       const instance = initializeI18nInstance(createI18nInstance(), {
@@ -52,39 +68,41 @@ it('isolates desktop bundles from CLI output and runs all native locales and wor
       });
       parentPort.postMessage(instance.t('Worker ready'));
     `
-    )
-    for (const desktop of [false, true]) {
-      const builder = await createBackendBuilder({ root, desktop })
-      try {
-        expect(await builder.rebuild()).toBe(1)
-      } finally {
-        await builder.dispose()
+      )
+      for (const desktop of [false, true]) {
+        const builder = await createBackendBuilder({ root, desktop })
+        try {
+          expect(await builder.rebuild()).toBe(1)
+        } finally {
+          await builder.dispose()
+        }
       }
-    }
-    const cli = await readFile(join(root, 'out/backend/index.cjs'), 'utf8')
-    const cliMap = JSON.parse(await readFile(join(root, 'out/backend/index.cjs.map'), 'utf8'))
-    expect(cliMap.sourcesContent).toContainEqual(expect.stringContaining('diagnosticStack'))
-    const desktopOut = join(root, 'out/desktop-backend-build')
-    for (const file of (await readdir(desktopOut)).filter((name) => name.endsWith('.cjs.map'))) {
-      expect(JSON.parse(await readFile(join(desktopOut, file), 'utf8'))).not.toHaveProperty(
-        'sourcesContent'
+      const cli = await readFile(join(root, 'out/backend/index.cjs'), 'utf8')
+      const cliMap = JSON.parse(await readFile(join(root, 'out/backend/index.cjs.map'), 'utf8'))
+      expect(cliMap.sourcesContent).toContainEqual(expect.stringContaining('diagnosticStack'))
+      const desktopOut = join(root, 'out/desktop-backend-build')
+      for (const file of (await readdir(desktopOut)).filter((name) => name.endsWith('.cjs.map'))) {
+        expect(JSON.parse(await readFile(join(desktopOut, file), 'utf8'))).not.toHaveProperty(
+          'sourcesContent'
+        )
+      }
+      const metadata = JSON.parse(
+        await readFile(join(root, 'out/desktop-backend-build/dependencies.json'), 'utf8')
       )
-    }
-    const metadata = JSON.parse(
-      await readFile(join(root, 'out/desktop-backend-build/dependencies.json'), 'utf8')
-    )
-    expect(desktopBackendDependencies(dependencies, metadata)).toEqual([])
-    expect(
-      await readFile(
-        join(root, 'out/desktop-backend-build/third-party-licenses/THIRD-PARTY-NOTICES.txt'),
-        'utf8'
-      )
-    ).toContain((await readFile(join(packageRoot, 'LICENSE'), 'utf8')).trim())
-    // Stage only the build output, as the installed backend has no TypeScript source tree.
-    await cp(desktopOut, join(root, 'installed/resources/backend/out/backend'), { recursive: true })
-    await put(
-      'compare.cjs',
-      `
+      expect(desktopBackendDependencies(dependencies, metadata)).toEqual([])
+      expect(
+        await readFile(
+          join(root, 'out/desktop-backend-build/third-party-licenses/THIRD-PARTY-NOTICES.txt'),
+          'utf8'
+        )
+      ).toContain((await readFile(join(packageRoot, 'LICENSE'), 'utf8')).trim())
+      // Stage only the build output, as the installed backend has no TypeScript source tree.
+      await cp(desktopOut, join(root, 'installed/resources/backend/out/backend'), {
+        recursive: true
+      })
+      await put(
+        'compare.cjs',
+        `
       const assert = require('node:assert/strict');
       const fs = require('node:fs');
       const path = require('node:path');
@@ -115,85 +133,87 @@ it('isolates desktop bundles from CLI output and runs all native locales and wor
       }
       console.log('COMPARISON_RESULT=' + JSON.stringify({ comparisons }));
     `
-    )
-    const options = {
-      cwd: root,
-      encoding: 'utf8' as const,
-      timeout: 15_000,
-      env: {
-        ...process.env,
-        OPEN_SCIENCE_CONFIG_ROOT: join(root, 'config'),
-        OPEN_SCIENCE_INSTALLATION_STATE_ROOT: join(root, 'installation-state')
+      )
+      const options = {
+        cwd: root,
+        encoding: 'utf8' as const,
+        timeout: 15_000,
+        env: {
+          ...process.env,
+          OPEN_SCIENCE_CONFIG_ROOT: join(root, 'config'),
+          OPEN_SCIENCE_INSTALLATION_STATE_ROOT: join(root, 'installation-state')
+        }
       }
-    }
-    const comparisonOutput = execFileSync(
-      process.execPath,
-      ['--enable-source-maps', join(root, 'compare.cjs')],
-      options
-    )
-      .split(/\r?\n/)
-      .filter((line) => line.startsWith('COMPARISON_RESULT='))
-    expect(comparisonOutput).toHaveLength(1)
-    expect(
-      JSON.parse(comparisonOutput[0].slice('COMPARISON_RESULT='.length)).comparisons
-    ).toBeGreaterThan(7000)
-    // Physical removal also covers the separate worker process; it cannot borrow the test runner's copy.
-    await rename(join(root, 'node_modules/i18next'), join(root, 'parked-i18next'))
-    await put(
-      'worker.cjs',
-      `
+      const comparisonOutput = execFileSync(
+        process.execPath,
+        ['--enable-source-maps', join(root, 'compare.cjs')],
+        options
+      )
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith('COMPARISON_RESULT='))
+      expect(comparisonOutput).toHaveLength(1)
+      expect(
+        JSON.parse(comparisonOutput[0].slice('COMPARISON_RESULT='.length)).comparisons
+      ).toBeGreaterThan(7000)
+      // Physical removal also covers the separate worker process; it cannot borrow the test runner's copy.
+      await rename(join(root, 'node_modules/i18next'), join(root, 'parked-i18next'))
+      await put(
+        'worker.cjs',
+        `
       require('./out/desktop-backend-build/index.cjs').worker().once('message', (value) => {
         require('node:assert/strict').equal(value, 'Bereit'); console.log(value);
       });
     `
-    )
-    expect(
-      execFileSync(process.execPath, [join(root, 'worker.cjs')], options)
-        .trim()
-        .split(/\r?\n/)
-        .at(-1)
-    ).toBe('Bereit')
-    expect(() =>
-      execFileSync(process.execPath, [join(root, 'out/backend/index.cjs')], {
-        ...options,
-        stdio: 'pipe'
-      })
-    ).toThrow()
-    await rename(join(root, 'parked-i18next'), join(root, 'node_modules/i18next'))
-    const manifest = JSON.parse(
-      await readFile(join(root, 'node_modules/i18next/package.json'), 'utf8')
-    )
-    await put(
-      'node_modules/i18next/package.json',
-      JSON.stringify({ ...manifest, version: '99.0.0' })
-    )
-    const future = await createBackendBuilder({ root, desktop: true })
-    try {
-      await future.rebuild()
-    } finally {
-      await future.dispose()
-    }
-    // Bundling is the default for packages that never read their own files, so a version
-    // change stays inside the bundle instead of silently reintroducing an installed copy.
-    expect(
-      desktopBackendDependencies(
-        dependencies,
-        JSON.parse(
-          await readFile(join(root, 'out/desktop-backend-build/dependencies.json'), 'utf8')
+      )
+      expect(
+        execFileSync(process.execPath, [join(root, 'worker.cjs')], options)
+          .trim()
+          .split(/\r?\n/)
+          .at(-1)
+      ).toBe('Bereit')
+      expect(() =>
+        execFileSync(process.execPath, [join(root, 'out/backend/index.cjs')], {
+          ...options,
+          stdio: 'pipe'
+        })
+      ).toThrow()
+      await rename(join(root, 'parked-i18next'), join(root, 'node_modules/i18next'))
+      const manifest = JSON.parse(
+        await readFile(join(root, 'node_modules/i18next/package.json'), 'utf8')
+      )
+      await put(
+        'node_modules/i18next/package.json',
+        JSON.stringify({ ...manifest, version: '99.0.0' })
+      )
+      const future = await createBackendBuilder({ root, desktop: true })
+      try {
+        await future.rebuild()
+      } finally {
+        await future.dispose()
+      }
+      // Bundling is the default for packages that never read their own files, so a version
+      // change stays inside the bundle instead of silently reintroducing an installed copy.
+      expect(
+        desktopBackendDependencies(
+          dependencies,
+          JSON.parse(
+            await readFile(join(root, 'out/desktop-backend-build/dependencies.json'), 'utf8')
+          )
         )
-      )
-    ).toEqual([])
-    expect(
-      await readFile(
-        join(root, 'out/desktop-backend-build/third-party-licenses/THIRD-PARTY-NOTICES.txt'),
-        'utf8'
-      )
-    ).toContain((await readFile(join(packageRoot, 'LICENSE'), 'utf8')).trim())
-    expect(await readFile(join(root, 'out/backend/index.cjs'), 'utf8')).toBe(cli)
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
-}, 30_000)
+      ).toEqual([])
+      expect(
+        await readFile(
+          join(root, 'out/desktop-backend-build/third-party-licenses/THIRD-PARTY-NOTICES.txt'),
+          'utf8'
+        )
+      ).toContain((await readFile(join(packageRoot, 'LICENSE'), 'utf8')).trim())
+      expect(await readFile(join(root, 'out/backend/index.cjs'), 'utf8')).toBe(cli)
+    } finally {
+      await rm(container, { recursive: true, force: true })
+    }
+  },
+  30_000
+)
 
 it('rebuilds raw resources, worker edits and newly discovered workers without Electron imports', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dev-backend-build-'))

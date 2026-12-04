@@ -61,6 +61,46 @@ describe('Vitest discovery boundaries', () => {
     )
   })
 
+  it('collects the ClinArc Node bridge while preserving ordinary Vitest Node tests', () => {
+    const probe = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { createVitest } from 'vitest/node'
+         const ctx = await createVitest('test', { watch: false })
+         try {
+           const specs = await ctx.globTestSpecifications([
+             'test/config/clinarc-node-suites.test.ts',
+             'src/main/runtime-network-node.test.ts',
+             'cloud-control-plane/test/control-plane.node.test.ts',
+             'test/config/clinarc-license-ledger.node.test.ts',
+             'src/shared/clinarc/contracts.node.test.ts'
+           ])
+           console.log(JSON.stringify(specs.map(spec => spec.moduleId)))
+         } finally { await ctx.close() }`
+      ],
+      {
+        cwd: process.cwd(),
+        env: { ...process.env, VITEST_PORTABLE_CI: '0' },
+        encoding: 'utf8',
+        timeout: 30_000
+      }
+    )
+    expect(probe.error).toBeUndefined()
+    expect(probe.status, probe.stderr).toBe(0)
+    expect(
+      JSON.parse(probe.stdout)
+        .map((path: string) => resolve(path))
+        .sort()
+    ).toEqual(
+      [
+        resolve('src/main/runtime-network-node.test.ts'),
+        resolve('test/config/clinarc-node-suites.test.ts')
+      ].sort()
+    )
+  })
+
   it('limits partition selection to portable CI and rejects unknown scopes', () => {
     expect(portableTestScopeFor({ OPEN_SCIENCE_CI_PORTABLE_SCOPE: 'host' })).toBeUndefined()
     for (const scope of ['host', 'packages']) {

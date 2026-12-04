@@ -439,7 +439,7 @@ export class SessionPackageDesktop {
       if (!desktopCallerId)
         throw new ApplicationCommandError(
           'command-unavailable',
-          'Review and confirm this export in Open-Science Desktop.'
+          'Review and confirm this export in ClinArc Desktop.'
         )
       const snapshot = this.operations.snapshot
       const pending = this.sensitiveReview
@@ -915,7 +915,7 @@ export class SessionPackageDesktop {
       this.operations.setAgentFailure('requires-update')
       throw new Error(
         translate(
-          'This Session package requires a newer version of Open Science. Update Open Science, then try importing it again.'
+          'This Session package requires a newer version of ClinArc. Update ClinArc, then try importing it again.'
         ),
         { cause: error }
       )

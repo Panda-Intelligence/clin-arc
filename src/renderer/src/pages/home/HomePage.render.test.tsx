@@ -4,7 +4,10 @@ import { createRoot, type Root } from 'react-dom/client'
 import { fireEvent, within } from '@testing-library/dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { APP } from '../../../../shared/app-config'
 import type { JobSummary } from '../../../../shared/compute'
+
+const originalWebsiteUrl = APP.links.website
 import type { ProjectFilesChangedEvent } from '../../../../shared/project-files'
 import type { Project } from '../../../../shared/projects'
 import type { EnvironmentCheckResult } from '../../../../shared/settings'
@@ -390,6 +393,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  Object.assign(APP.links, { website: originalWebsiteUrl })
   act(() => root.unmount())
   container.remove()
   document.body.innerHTML = ''
@@ -418,11 +422,28 @@ describe('HomePage package export progress', () => {
     )
     expect(button).not.toBeNull()
     expect(button?.closest('header')).not.toBeNull()
-    expect(container.querySelector('header a')?.textContent).toBe('ClinArc')
+    expect(container.querySelector('header')?.textContent).toContain('ClinArc')
+    expect(container.querySelector('header a')).toBeNull()
     expect(container.querySelector('button[aria-label="Library"]')).toBeNull()
     expect(container.querySelector('button[aria-label="Resource center"]')).toBeNull()
     act(() => button?.click())
     expect(usePackageOperationStore.getState().open).toBe(true)
+  })
+})
+
+describe('HomePage product website', () => {
+  it('links the product name only when a website is configured', () => {
+    Object.assign(APP.links, { website: 'https://www.clinarc.example/' })
+    act(() =>
+      root.render(
+        <HomePage canDeleteProjects hasCompleteSessionCatalog onOpenGlobalSearch={vi.fn()} />
+      )
+    )
+    const link = container.querySelector('header a')
+    expect(link?.textContent).toBe('ClinArc')
+    expect(link?.getAttribute('href')).toBe('https://www.clinarc.example/')
+    expect(link?.getAttribute('target')).toBe('_blank')
+    expect(link?.getAttribute('rel')).toContain('noreferrer')
   })
 })
 
@@ -2242,7 +2263,7 @@ describe('HomePage activity overview', () => {
     )
     expect(retry).toBeDefined()
     expect(container.querySelector('[role="alert"] p')?.textContent).toBe(
-      'Open-Science could not load projects. Retry to continue.'
+      'ClinArc could not load projects. Retry to continue.'
     )
     expect(container.textContent).not.toContain('database is locked')
     const section = container.querySelector<HTMLElement>('[aria-label="Projects"]')!

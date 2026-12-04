@@ -15,13 +15,13 @@
     System::Call 'kernel32::CreateMutexW(p 0, i 0, w "${APP_GUID}") p.r0 ?e'
     Pop $1
     ${if} $0 == 0
-      DetailPrint `Open-Science uninstall coordination failed win32=$1`
-      MessageBox MB_OK|MB_ICONSTOP "Open-Science could not check whether an installation is running. Retry uninstall after closing its installer." /SD IDOK
+      DetailPrint `${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} uninstall coordination failed win32=$1`
+      MessageBox MB_OK|MB_ICONSTOP "${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} could not check whether an installation is running. Retry uninstall after closing its installer." /SD IDOK
       SetErrorLevel 1
       Abort
     ${elseif} $1 == 183
       System::Call 'kernel32::CloseHandle(p r0)'
-      MessageBox MB_OK|MB_ICONSTOP "An Open-Science installation or uninstall is still open. Close it, then retry uninstall." /SD IDOK
+      MessageBox MB_OK|MB_ICONSTOP "An installation or uninstall of ${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} is still open. Close it, then retry uninstall." /SD IDOK
       SetErrorLevel 2
       Abort
     ${endif}
@@ -38,7 +38,7 @@
     ClearErrors
     ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --uninstall-cli' $R0
     ${if} $R0 != 0
-      DetailPrint "Open-Science CLI launcher cleanup returned $R0; the uninstall will be retried."
+      DetailPrint "${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} CLI launcher cleanup returned $R0; the uninstall will be retried."
       Abort
     ${endif}
   ${endif}
@@ -54,19 +54,19 @@
     nsExec::ExecToLog '"$PLUGINSDIR\windows-uninstall-helper.exe" update-handoff --install-path "$INSTDIR"'
     Pop $0
     StrCmp $0 "0" updatePresentationCleanupComplete
-    DetailPrint `Open-Science update presentation cleanup failure code=$0`
+    DetailPrint `${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} update presentation cleanup failure code=$0`
     ${if} $0 == 2
-      MessageBox MB_OK|MB_ICONSTOP "An Open-Science update is still active. Finish the update and close its update window, then retry uninstall." /SD IDOK
+      MessageBox MB_OK|MB_ICONSTOP "An update for ${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} is still active. Finish the update and close its update window, then retry uninstall." /SD IDOK
     ${else}
-      MessageBox MB_OK|MB_ICONSTOP "Open-Science could not check its update processes. See the uninstall details, then retry." /SD IDOK
+      MessageBox MB_OK|MB_ICONSTOP "${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} could not check its update processes. See the uninstall details, then retry." /SD IDOK
     ${endif}
     Abort
     updatePresentationCleanupComplete:
     nsExec::ExecToLog '"$PLUGINSDIR\windows-uninstall-helper.exe" notebook-sandbox --sandbox-root "$INSTDIR\resources\notebook-network-sandbox\windows"'
     Pop $0
     StrCmp $0 "0" notebookSandboxCleanupComplete
-    DetailPrint `Open-Science Notebook cleanup failure code=$0 sandboxRoot="$INSTDIR\resources\notebook-network-sandbox\windows"`
-    MessageBox MB_OK|MB_ICONSTOP "Open-Science could not safely remove its owned Notebook isolation resources. The uninstall was stopped so the cleanup can be retried." /SD IDOK
+    DetailPrint `${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} Notebook cleanup failure code=$0 sandboxRoot="$INSTDIR\resources\notebook-network-sandbox\windows"`
+    MessageBox MB_OK|MB_ICONSTOP "${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} could not safely remove its owned Notebook isolation resources. The uninstall was stopped so the cleanup can be retried." /SD IDOK
     Abort
     notebookSandboxCleanupComplete:
     !ifdef APP_INSTALLER_STORE_FILE
@@ -75,7 +75,7 @@
         nsExec::ExecToLog '"$PLUGINSDIR\windows-uninstall-helper.exe" prepared-updates --cache "$0" --executable "$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
         Pop $0
         ${if} $0 != 0
-          DetailPrint "Open-Science prepared update cleanup returned $0"
+          DetailPrint "${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} prepared update cleanup returned $0"
         ${endif}
       ${endif}
     !endif
@@ -205,17 +205,17 @@ FunctionEnd
       ${endif}
     ${endif}
     ${if} ${Errors}
-      DetailPrint `Open-Science data protection failure code=parent-path-unresolved path="${DIR}\${FOLDER}"`
+      DetailPrint `${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} data protection failure code=parent-path-unresolved path="${DIR}\${FOLDER}"`
       DetailPrint `Could not safely preserve "${DIR}\${FOLDER}"; its parent path could not be resolved.`
-      MessageBox MB_OK|MB_ICONSTOP "Open-Science could not safely protect its data folder before updating.$\r$\nThe existing data was left untouched." /SD IDOK
+      MessageBox MB_OK|MB_ICONSTOP "${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} could not safely protect its data folder before updating.$\r$\nThe existing data was left untouched." /SD IDOK
       StrCpy $dataProtectionFailed "1"
     ${else}
       StrCpy ${BACKUP} "$R2\.open-science-update-data-${SLOT}"
       ${if} ${FileExists} "${DIR}\${FOLDER}\*.*"
         ${if} ${FileExists} "${BACKUP}"
-          DetailPrint `Open-Science data protection failure code=backup-already-exists path="${DIR}\${FOLDER}" backup="${BACKUP}"`
+          DetailPrint `${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} data protection failure code=backup-already-exists path="${DIR}\${FOLDER}" backup="${BACKUP}"`
           DetailPrint `Could not safely preserve "${DIR}\${FOLDER}" because the backup path already exists: ${BACKUP}`
-          MessageBox MB_OK|MB_ICONSTOP "Open-Science found both the current data folder and an earlier update backup.$\r$\nNo data was changed. Please inspect:$\r$\n${BACKUP}" /SD IDOK
+          MessageBox MB_OK|MB_ICONSTOP "${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} found both the current data folder and an earlier update backup.$\r$\nNo data was changed. Please inspect:$\r$\n${BACKUP}" /SD IDOK
           StrCpy ${BACKUP} ""
           StrCpy $dataProtectionFailed "1"
         ${else}
@@ -239,18 +239,18 @@ FunctionEnd
   ${andIf} "${BACKUP}" != ""
     ${if} ${FileExists} "${BACKUP}\*.*"
       ${if} ${FileExists} "${DIR}\${FOLDER}\*.*"
-        DetailPrint `Open-Science data protection failure code=restore-destination-exists path="${DIR}\${FOLDER}" backup="${BACKUP}"`
+        DetailPrint `${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} data protection failure code=restore-destination-exists path="${DIR}\${FOLDER}" backup="${BACKUP}"`
         DetailPrint `The preserved data remains at: ${BACKUP}`
-        MessageBox MB_OK|MB_ICONSTOP "Open-Science could not restore its data folder because the destination already exists.$\r$\nThe preserved data remains at:$\r$\n${BACKUP}" /SD IDOK
+        MessageBox MB_OK|MB_ICONSTOP "${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} could not restore its data folder because the destination already exists.$\r$\nThe preserved data remains at:$\r$\n${BACKUP}" /SD IDOK
         StrCpy $dataRestoreFailed "1"
       ${else}
         CreateDirectory "${DIR}"
         ClearErrors
         Rename "${BACKUP}" "${DIR}\${FOLDER}"
         ${if} ${Errors}
-          DetailPrint `Open-Science data protection failure code=restore-rename-failed path="${DIR}\${FOLDER}" backup="${BACKUP}"`
+          DetailPrint `${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} data protection failure code=restore-rename-failed path="${DIR}\${FOLDER}" backup="${BACKUP}"`
           DetailPrint `The preserved data remains at: ${BACKUP}`
-          MessageBox MB_OK|MB_ICONSTOP "Open-Science could not restore its data folder after updating.$\r$\nThe preserved data remains at:$\r$\n${BACKUP}" /SD IDOK
+          MessageBox MB_OK|MB_ICONSTOP "${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} could not restore its data folder after updating.$\r$\nThe preserved data remains at:$\r$\n${BACKUP}" /SD IDOK
           StrCpy $dataRestoreFailed "1"
         ${else}
           DetailPrint `Restored the data folder to: ${DIR}\${FOLDER}`
@@ -475,12 +475,12 @@ FunctionEnd
         ${endif}
       ${endif}
       ${if} $R1 == 5
-        MessageBox MB_OK|MB_ICONEXCLAMATION|MB_SETFOREGROUND "Open-Science could not finish updating.$\r$\n$\r$\nWindows denied access to:$\r$\n$INSTDIR\${UNINSTALL_FILENAME}$\r$\n$\r$\nClose this notice, then run the official Open-Science installer as administrator to update this installation.$\r$\n$\r$\nWindows error: $R1"
+        MessageBox MB_OK|MB_ICONEXCLAMATION|MB_SETFOREGROUND "${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} could not finish updating.$\r$\n$\r$\nWindows denied access to:$\r$\n$INSTDIR\${UNINSTALL_FILENAME}$\r$\n$\r$\nClose this notice, then run the official ${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} installer as administrator to update this installation.$\r$\n$\r$\nWindows error: $R1"
       ${elseif} $R1 == 32
       ${orIf} $R1 == 33
-        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION|MB_SETFOREGROUND "Open-Science could not finish updating.$\r$\n$\r$\nAnother process is using:$\r$\n$INSTDIR\${UNINSTALL_FILENAME}$\r$\n$\r$\nClose the process using this file, then choose Retry. Choose Cancel to stop this update.$\r$\n$\r$\nWindows error: $R1" IDRETRY ensureExistingUninstallerIsWritable_retry
+        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION|MB_SETFOREGROUND "${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} could not finish updating.$\r$\n$\r$\nAnother process is using:$\r$\n$INSTDIR\${UNINSTALL_FILENAME}$\r$\n$\r$\nClose the process using this file, then choose Retry. Choose Cancel to stop this update.$\r$\n$\r$\nWindows error: $R1" IDRETRY ensureExistingUninstallerIsWritable_retry
       ${else}
-        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION|MB_SETFOREGROUND "Open-Science could not finish updating.$\r$\n$\r$\nWindows could not replace:$\r$\n$INSTDIR\${UNINSTALL_FILENAME}$\r$\n$\r$\nChoose Retry to try again, or Cancel to stop this update. If the problem continues, report the file path and Windows error below.$\r$\n$\r$\nWindows error: $R1" IDRETRY ensureExistingUninstallerIsWritable_retry
+        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION|MB_SETFOREGROUND "${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} could not finish updating.$\r$\n$\r$\nWindows could not replace:$\r$\n$INSTDIR\${UNINSTALL_FILENAME}$\r$\n$\r$\nChoose Retry to try again, or Cancel to stop this update. If the problem continues, report the file path and Windows error below.$\r$\n$\r$\nWindows error: $R1" IDRETRY ensureExistingUninstallerIsWritable_retry
       ${endif}
 
     ensureExistingUninstallerIsWritable_cancel:
@@ -525,12 +525,12 @@ FunctionEnd
   # NSIS does not consume electron-builder's protocols option. Run after the old uninstaller
   # and file publication on EVERY install, including silent and in-app updates.
   ClearErrors
-  WriteRegStr HKCU "Software\Classes\open-science" "" "URL:Open-Science"
+  WriteRegStr HKCU "Software\Classes\open-science" "" "URL:${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT}"
   WriteRegStr HKCU "Software\Classes\open-science" "URL Protocol" ""
   WriteRegStr HKCU "Software\Classes\open-science\DefaultIcon" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}",0'
   WriteRegStr HKCU "Software\Classes\open-science\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
   ${if} ${Errors}
-    DetailPrint "Open-Science protocol registration failed."
+    DetailPrint "${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} protocol registration failed."
     !insertmacro quitFailedUpdate
   ${endif}
   # Register the bundled ordinary Node CLI during installation so silent WinGet installs are
@@ -539,7 +539,7 @@ FunctionEnd
   ClearErrors
   ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --install-cli' $R0
   ${if} $R0 != 0
-    DetailPrint "Open-Science CLI launcher installation returned $R0; the desktop app remains installed."
+    DetailPrint "${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} CLI launcher installation returned $R0; the desktop app remains installed."
   ${endif}
   Push "installed"
   Call writeUpdateReceipt

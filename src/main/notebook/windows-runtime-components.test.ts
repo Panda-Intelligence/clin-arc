@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { APP } from '../../shared/app-config'
+import { APP, getConfiguredProductUrl } from '../../shared/app-config'
 import catalog from './windows-runtime-catalog.json'
 import {
   assertWindowsRuntimeComponentRelease,
@@ -27,7 +27,7 @@ const release = (source: 'official' | 'patched' = 'patched'): WindowsRuntimeComp
   architecture: 'x64',
   source,
   archive: {
-    url: `${APP.cdnBaseUrl}/notebook-runtime/fixture/component.tar.zst`,
+    url: `${APP.runtimeArtifactCdnBaseUrl}/notebook-runtime/fixture/component.tar.zst`,
     sha256: hash(archive),
     size: Buffer.byteLength(archive)
   },
@@ -55,7 +55,7 @@ const fixture = async () => {
 }
 
 describe('Windows runtime component preparation', () => {
-  it('accepts the shipped catalog under the configured CDN root', () => {
+  it('accepts the shipped catalog under the pinned artifact CDN root', () => {
     for (const entry of catalog.releases) {
       expect(() =>
         assertWindowsRuntimeComponentRelease(entry as unknown as WindowsRuntimeComponentRelease)
@@ -63,10 +63,32 @@ describe('Windows runtime component preparation', () => {
     }
   })
 
-  it('uses the shared CDN configuration while retaining the executable download boundary', async () => {
+  it('keeps application updates separate from pinned executable artifacts', () => {
+    expect(APP.runtimeArtifactCdnBaseUrl).toBe('https://statics.aipoch.com/open-science')
+    expect(APP.runtimeArtifactCdnBaseUrl).not.toBe(APP.cdnBaseUrl)
+    expect(APP.update.manifestUrl).toBe(
+      getConfiguredProductUrl(`${APP.cdnBaseUrl}/app/stable/version.json`)
+    )
+    const candidate = release()
+    expect(() => assertWindowsRuntimeComponentRelease(candidate)).not.toThrow()
+    expect(() =>
+      assertWindowsRuntimeComponentRelease({
+        ...candidate,
+        archive: {
+          ...candidate.archive,
+          url: `${APP.cdnBaseUrl}/notebook-runtime/fixture/component.tar.zst`
+        }
+      })
+    ).toThrow('Invalid Windows runtime component catalog entry')
+  })
+
+  it('uses fixed artifact configuration independently of application and environment overrides', async () => {
     vi.resetModules()
     vi.doMock('../../shared/app-config', () => ({
-      APP: { cdnBaseUrl: 'https://cdn.fixture.test/fixture-app' }
+      APP: {
+        cdnBaseUrl: 'https://updates.fixture.test/clinical-app',
+        runtimeArtifactCdnBaseUrl: 'https://cdn.fixture.test/fixture-app'
+      }
     }))
     vi.stubEnv('OPEN_SCIENCE_ENV_CDN_BASE', 'https://override.fixture.test/fixture-app')
     try {
@@ -81,6 +103,7 @@ describe('Windows runtime component preparation', () => {
       ).not.toThrow()
       for (const url of [
         candidate.archive.url,
+        'https://updates.fixture.test/clinical-app/notebook-runtime/component.tar.zst',
         trusted.replace('https:', 'http:'),
         trusted.replace('cdn.fixture.test', 'override.fixture.test'),
         trusted.replace('cdn.fixture.test', 'cdn.fixture.test.other.test'),

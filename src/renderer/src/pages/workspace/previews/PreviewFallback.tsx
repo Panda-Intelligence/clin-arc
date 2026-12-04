@@ -233,7 +233,7 @@ const getPreviewFailureMessage = (error: unknown, t: TFunction): string | undefi
   }
   if (message === 'Managed preview request failed with status 401.') {
     return t(
-      'Access to this preview requires an authenticated connection. Reconnect to Open-Science and try again.'
+      'Access to this preview requires an authenticated connection. Reconnect to ClinArc and try again.'
     )
   }
   if (/^Managed preview request failed with status 5\d\d\.$/u.test(message)) {

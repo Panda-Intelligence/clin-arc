@@ -3,10 +3,7 @@ import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import {
-  MinimalControlPlaneService,
-  verifyLicenseLeaseOffline
-} from '../src/control-plane-core.ts'
+import { MinimalControlPlaneService, verifyLicenseLeaseOffline } from '../src/control-plane-core.ts'
 
 function signStripe(body: string, secret: string, tsSec: number): string {
   const sig = createHmac('sha256', secret).update(`${tsSec}.${body}`, 'utf8').digest('hex')
@@ -25,19 +22,27 @@ test('Stripe webhook verifies HMAC + anti-replay window, guarantees idempotency,
   const nowSec = 1_800_000_000
   const body = JSON.stringify({
     id: 'evt_stripe_001',
-    type: 'invoice.paid',
+    type: 'customer.subscription.created',
+    created: nowSec,
     data: {
-      subscriptionId: 'sub_uk_01',
-      customerId: 'cus_uk_01',
-      status: 'active',
-      currentPeriodEndSec: nowSec + 3600
+      object: {
+        id: 'sub_uk_01',
+        object: 'subscription',
+        customer: 'cus_uk_01',
+        status: 'active',
+        current_period_end: nowSec + 3600
+      }
     }
   })
 
   // Forged signature & replay outside 300s window must return 401
-  assert.equal(svc.handleStripeWebhook(body, 't=1800000000,v1=deadbeef', secret, nowSec).statusHttp, 401)
   assert.equal(
-    svc.handleStripeWebhook(body, signStripe(body, secret, nowSec - 600), secret, nowSec).statusHttp,
+    svc.handleStripeWebhook(body, 't=1800000000,v1=deadbeef', secret, nowSec).statusHttp,
+    401
+  )
+  assert.equal(
+    svc.handleStripeWebhook(body, signStripe(body, secret, nowSec - 600), secret, nowSec)
+      .statusHttp,
     401
   )
 

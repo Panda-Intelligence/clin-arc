@@ -176,18 +176,22 @@ export const registerWindowsTitleBarIpc = ({
                     { ...item('Full screen', 'togglefullscreen'), checked: window.isFullScreen() }
                   ]
                 : [
-                    ...(['Documentation', 'GitHub'] as const).map((label) => ({
-                      label: request.labels[label],
-                      click: () => {
-                        void shell
-                          .openExternal(
-                            label === 'Documentation' ? APP.links.docs : APP.links.githubRepo
-                          )
-                          .catch((error: unknown) =>
-                            log.warn('help link open failed', diagnosticErrorFields(error))
-                          )
+                    ...(['Documentation', 'GitHub'] as const).map((label) => {
+                      const url = label === 'Documentation' ? APP.links.docs : APP.links.githubRepo
+                      return {
+                        label: request.labels[label],
+                        enabled: url !== undefined,
+                        click: url
+                          ? () => {
+                              void shell
+                                .openExternal(url)
+                                .catch((error: unknown) =>
+                                  log.warn('help link open failed', diagnosticErrorFields(error))
+                                )
+                            }
+                          : undefined
                       }
-                    }))
+                    })
                   ]
         window.once('closed', onClosed)
         window.webContents.on('did-start-navigation', onNavigation)

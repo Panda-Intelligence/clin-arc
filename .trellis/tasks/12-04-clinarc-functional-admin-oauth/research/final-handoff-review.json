@@ -1,0 +1,10 @@
+{
+  "checked_at": "2026-12-04T11:46:24.023324+08:00",
+  "independent_review": "passed; report timing precision clarified",
+  "verified_source_files": 80,
+  "current_sources_match_verified_after": true,
+  "core_node": "114 passed; 0 failed; 0 skipped",
+  "postfix_project_tests": "6 files passed; 150 tests passed; 8 Linux-specific skipped on macOS",
+  "full_repository_gate": "not passed; initial full result preserved",
+  "report_sha256": "df5661aeb4b585e132dbd1bd267d7d937520ae6b27c3a4a630eb67fa28eecfa9"
+}

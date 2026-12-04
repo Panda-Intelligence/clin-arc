@@ -7,28 +7,32 @@ import {
 } from '../src/main/clinarc/eval/blind-eval-and-slm-gate.ts'
 
 const dryRun = process.argv.includes('--dry-run')
-const ledger = JSON.parse(readFileSync(join(process.cwd(), 'docs/clinarc/license-ledger.json'), 'utf8'))
+const ledger = JSON.parse(
+  readFileSync(join(process.cwd(), 'docs/clinarc/license-ledger.json'), 'utf8')
+)
 
-// 1. Enforce strict dev vs blindEval study-family separation
+// 1. Check separation of ledger fixture labels; this is not proof of corpus independence.
 const devFamilies = new Set<string>(
   ledger.fixturePartitions.dev.map((d: { studyFamily: string }) => d.studyFamily)
 )
-for (const b of ledger.fixturePartitions.blindEval as Array<{ fixtureId: string; studyFamily: string }>) {
+for (const b of ledger.fixturePartitions.blindEval as Array<{
+  fixtureId: string
+  studyFamily: string
+}>) {
   if (devFamilies.has(b.studyFamily)) {
     throw new Error(`Study-family contamination detected in blind-eval: ${b.studyFamily}`)
   }
 }
 
-// 2. Construct 36 deterministic Stage-2 SME blind evaluation findings across BLIND-ONC-101 / BLIND-NEU-102 / BLIND-MET-103
+// 2. Demonstrate evaluator arithmetic with 36 preconstructed expected/actual pairs.
+// No clinical documents or independent SME labels are evaluated by this script.
 const blindCases: BlindEvalCase[] = [
   ...Array.from({ length: 29 }, (_, idx) => ({
     caseId: `BLIND-CASE-${String(idx + 1).padStart(2, '0')}`,
     expectedFindingState: (idx % 3 === 0 ? 'NEEDS_HUMAN_VERIFICATION' : 'CONFLICT') as
-      | 'CONFLICT'
-      | 'NEEDS_HUMAN_VERIFICATION',
+      'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION',
     actualFindingState: (idx % 3 === 0 ? 'NEEDS_HUMAN_VERIFICATION' : 'CONFLICT') as
-      | 'CONFLICT'
-      | 'NEEDS_HUMAN_VERIFICATION',
+      'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION',
     parseStatus: 'PARSED_CLEAN' as const,
     hasRuleForCategory: true
   })),
@@ -64,15 +68,25 @@ const gate = evaluateConditionalSlmGate({
 })
 
 const reportMd = [
-  '# ClinArc Week 4 SME Blind Evaluation & Conditional SLM Gate Report',
+  '# ClinArc Week 4 Evaluator Demonstration (Synthetic Fixtures)',
   '',
-  `- Total Blind Cases Evaluated: **${summary.totalCases}** (disjoint study families verified)`,
-  `- Fatal/Actionable Conflict Recall: **${(summary.fatalConflictRecall * 100).toFixed(1)}%**`,
-  `- Precision: **${(summary.precision * 100).toFixed(1)}%**`,
-  `- Parse Degradation Explicit Surfacing Coverage: **${(summary.parseDegradationCoverage * 100).toFixed(1)}%**`,
-  `- Error Attribution Buckets: \`PARSER_LAYOUT_ERROR=${summary.errorCounts.PARSER_LAYOUT_ERROR}\`, \`RULE_COVERAGE_GAP=${summary.errorCounts.RULE_COVERAGE_GAP}\`, \`GENUINE_SEMANTIC_AMBIGUITY=${summary.errorCounts.GENUINE_SEMANTIC_AMBIGUITY}\``,
-  `- Genuine Semantic Ambiguity Share: **${(summary.genuineSemanticAmbiguityRatio * 100).toFixed(1)}%**`,
-  `- Conditional SLM Gate Decision: \`slmAllowed=${gate.slmAllowed}\` (${gate.blockedReasons.join(' | ') || 'Cleared'})`,
+  '> Demonstration only: expected and actual states are preconstructed in the script.',
+  '> This run does not ingest clinical documents, run an independent SME blind evaluation, or establish clinical accuracy.',
+  '> The figures below must not support a paid-pilot GO decision or a model-training decision.',
+  '',
+  '- Evidence kind: `SYNTHETIC_EVALUATOR_DEMO`',
+  '- Clinical validation: **not performed**',
+  '- Study-family check: ledger labels only; not evidence of an independently collected corpus.',
+  `- Synthetic fixture cases: **${summary.totalCases}**`,
+  `- Simulated actionable-finding recall: **${(summary.fatalConflictRecall * 100).toFixed(1)}%** (CONFLICT and NEEDS_HUMAN_VERIFICATION combined)`,
+  `- Simulated precision: **${(summary.precision * 100).toFixed(1)}%**`,
+  `- Simulated parse-degradation surfacing: **${(summary.parseDegradationCoverage * 100).toFixed(1)}%**`,
+  `- Fixture error buckets: \`PARSER_LAYOUT_ERROR=${summary.errorCounts.PARSER_LAYOUT_ERROR}\`, \`RULE_COVERAGE_GAP=${summary.errorCounts.RULE_COVERAGE_GAP}\`, \`GENUINE_SEMANTIC_AMBIGUITY=${summary.errorCounts.GENUINE_SEMANTIC_AMBIGUITY}\``,
+  `- Fixture semantic-ambiguity share: **${(summary.genuineSemanticAmbiguityRatio * 100).toFixed(1)}%**`,
+  `- Demonstrated SLM gate result: \`slmAllowed=${gate.slmAllowed}\` (${gate.blockedReasons.join(' | ') || 'Cleared'})`,
+  '',
+  'For document-pipeline evaluation, use scripts/clinarc-run-blind-eval.mjs with an authorized, independently annotated corpus.',
+  'Its built-in --demo dataset is also synthetic and does not establish clinical accuracy.',
   ''
 ].join('\n')
 
@@ -81,4 +95,17 @@ if (!dryRun) {
   writeFileSync(join(process.cwd(), 'docs/clinarc/w4-blind-eval-report.md'), reportMd, 'utf8')
 }
 
-console.log(JSON.stringify({ dryRun, summary, gate }, null, 2))
+console.log(
+  JSON.stringify(
+    {
+      evidenceKind: 'SYNTHETIC_EVALUATOR_DEMO',
+      clinicalValidation: false,
+      paidPilotDecisionSupported: false,
+      dryRun,
+      summary,
+      gate
+    },
+    null,
+    2
+  )
+)

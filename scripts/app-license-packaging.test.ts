@@ -77,6 +77,9 @@ it('uses the original license with informational NSIS copy and a normal Next but
   expect(include).not.toContain('!include "${BUILD_RESOURCES_DIR}/installer.nsh"')
   expect(include).toContain('!macro customWelcomePage')
   expect(include).toContain('!define MUI_LICENSEPAGE_BUTTON "$(^NextBtn)"')
+  expect(include).toContain(
+    '!define MUI_LICENSEPAGE_TEXT_TOP "${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} is distributed under the Apache License 2.0."'
+  )
   for (const setting of [
     'MUI_PAGE_HEADER_TEXT',
     'MUI_PAGE_HEADER_SUBTEXT',

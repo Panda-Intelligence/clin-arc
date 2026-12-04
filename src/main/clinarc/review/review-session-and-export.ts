@@ -1,10 +1,5 @@
-import {
-  createHash,
-  createCipheriv,
-  createDecipheriv,
-  randomBytes,
-  scryptSync
-} from 'node:crypto'
+import type { AnchorQuoteEvidence } from '../../../shared/clinarc/fact-ir.ts'
+import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 
@@ -15,10 +10,7 @@ export const QA_REPORT_BANNER_ZH =
   'ClinArc 本地方案一致性预审 · QA 审阅报告（非 CSR 临床研究报告，仅供人工审阅辅助，不声明 21 CFR Part 11 认证）' as const
 
 export type HumanDispositionAction =
-  | 'ACCEPT_CONFLICT'
-  | 'DISMISS_FALSE_POSITIVE'
-  | 'DEFER_WITH_NOTE'
-  | 'RESOLVE_VERIFICATION'
+  'ACCEPT_CONFLICT' | 'DISMISS_FALSE_POSITIVE' | 'DEFER_WITH_NOTE' | 'RESOLVE_VERIFICATION'
 
 export interface ReviewableFinding {
   readonly findingId: string
@@ -27,6 +19,10 @@ export interface ReviewableFinding {
   readonly parseStatus: 'PARSED_CLEAN' | 'PARSE_DEGRADED' | 'PARSE_FAILED'
   readonly summary: string
   readonly verbatimQuotes: readonly string[]
+  readonly sourceEvidence?: readonly AnchorQuoteEvidence[]
+  readonly rulePackVersion?: string
+  readonly rulePackSha256?: string
+  readonly remediationGuidance?: string
   disposition?: HumanDispositionAction
   reviewerRationale?: string
   reviewedBy?: string
@@ -35,10 +31,7 @@ export interface ReviewableFinding {
 
 export interface VerifiableReviewEventRecord {
   readonly sequence: number
-  readonly eventType:
-    | 'SESSION_INITIALIZED'
-    | 'HUMAN_DISPOSITION_RECORDED'
-    | 'QA_REPORT_EXPORTED'
+  readonly eventType: 'SESSION_INITIALIZED' | 'HUMAN_DISPOSITION_RECORDED' | 'QA_REPORT_EXPORTED'
   readonly findingId?: string
   readonly action?: HumanDispositionAction
   readonly actorAlias: string
@@ -82,7 +75,9 @@ export function deriveEvidenceBundleKey(passphrase: string, salt16Bytes: Buffer)
   return scryptSync(normalized, salt16Bytes, 32, SCRYPT_PARAMS)
 }
 
-function computeChainHash(payloadWithoutHash: Omit<VerifiableReviewEventRecord, 'eventHash'>): string {
+function computeChainHash(
+  payloadWithoutHash: Omit<VerifiableReviewEventRecord, 'eventHash'>
+): string {
   const canonical = JSON.stringify({
     sequence: payloadWithoutHash.sequence,
     eventType: payloadWithoutHash.eventType,

@@ -1,3 +1,4 @@
+import { APP } from '../../../shared/app-config'
 import type { DatabaseStartupError } from '../../../shared/database-startup'
 
 export type StartupIssueDetails = Omit<DatabaseStartupError, 'code'> & { code: string }
@@ -6,12 +7,27 @@ export type StartupIssueDetails = Omit<DatabaseStartupError, 'code'> & { code: s
 // whole draft (title + body) so no app-side permissions or tokens are involved; GitHub renders the
 // pre-filled form and only asks for an account when the user actually submits.
 
-const ISSUE_BASE_URL = 'https://github.com/aipoch/open-science/issues/new'
+const ISSUE_BASE_URL = `${APP.links.githubIssues}/new`
 
 // GitHub's issues/new query stays reliable well under ~8KB; leave headroom for percent-encoding.
 const MAX_URL_LENGTH = 7800
 
 const STACK_TRUNCATION_NOTE = '… (stack truncated to fit the issue URL)'
+
+// Older backends sent these exact English messages to the startup screen.
+const legacyDatabaseMessages = new Map([
+  ['database_newer_than_app', 'The database was updated by a newer version of Open-Science.'],
+  ['database_open_failed', 'Open-Science could not open its database.'],
+  ['database_migration_failed', 'Open-Science could not update its database. Existing data was not reset.'],
+  ['database_startup_unavailable', 'Open-Science could not finish checking its database.']
+])
+
+export const startupDisplayMessage = (
+  error: Pick<StartupIssueDetails, 'code' | 'message'>
+): string =>
+  legacyDatabaseMessages.get(error.code) === error.message
+    ? error.message.replace('Open-Science', APP.name)
+    : error.message
 
 const buildStartupIssueTitle = (error: StartupIssueDetails): string =>
   `Startup blocked: ${error.code}${error.migrationId ? ` (${error.migrationId})` : ''}`
@@ -34,9 +50,9 @@ const buildStartupIssueBody = (
       : [])
   ]
   const sections = [
-    `## What happened\n\n${error.message}`,
+    `## What happened\n\n${startupDisplayMessage(error)}`,
     `## Environment\n\n| | |\n| --- | --- |\n${environmentRows.map(([key, value]) => `| ${key} | ${value} |`).join('\n')}`,
-    '## Steps to reproduce\n\n1. Launch Open-Science\n2. The startup screen reports the error above'
+    `## Steps to reproduce\n\n1. Launch ${APP.name}\n2. The startup screen reports the error above`
   ]
   if (diagnostics) {
     sections.push(

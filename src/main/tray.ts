@@ -7,6 +7,7 @@ import {
   type NativeImage
 } from 'electron'
 
+import { APP } from '../shared/app-config'
 import type { AppIconVariant } from '../shared/settings'
 import { DEFAULT_APP_ICON_VARIANT } from '../shared/settings-runtime'
 import type { ActiveSessionInfo } from '../shared/storage'
@@ -236,7 +237,7 @@ const createAppTray = (opts: {
     trayNavigationRefreshers.set(tray, refreshNavigation)
     void refreshNavigation()
 
-    tray.setToolTip(headlessWeb ? 'Open-Science (Web)' : 'Open-Science')
+    tray.setToolTip(headlessWeb ? `${APP.name} (Web)` : APP.name)
 
     const primaryAction = (): void => {
       if (headlessWeb) void opts.onOpenWeb!()

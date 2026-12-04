@@ -120,7 +120,7 @@ const focusWithTab = async (page: Page, target: Locator, maxTabs = 80): Promise<
 
 test('opens quick connect and advanced onboarding options with the keyboard', async ({ app }) => {
   const { page } = app
-  const dialog = page.getByRole('dialog', { name: 'Open-Science onboarding' })
+  const dialog = page.getByRole('dialog', { name: 'ClinArc onboarding' })
   const next = dialog.getByRole('button', { name: 'Next', exact: true })
   await expect(next).toBeVisible()
   await expectKeyboardOutcome(page, 'Onboarding', () => expect(dialog).toBeFocused())

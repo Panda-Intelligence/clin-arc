@@ -59,6 +59,10 @@ const BASE_VITEST_EXCLUDE_PATTERNS = [
   'e2e/**',
   // This native addon owns its node:test runner; Vitest cannot collect those suites.
   'packages/credential-identity-probe-native/test/**',
+  // ClinArc 原生测试由桥接套件调用 Node runner，避免 Vitest 重复收集而丢失结果。
+  'src/{main,shared}/clinarc/**/*.node.test.ts',
+  'cloud-control-plane/test/**/*.node.test.ts',
+  'test/config/clinarc-*.node.test.ts',
   'docs/internal/**',
   '.scratch/**',
   'test-results/**',

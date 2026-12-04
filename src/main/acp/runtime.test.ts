@@ -35707,6 +35707,7 @@ describe('background result delivery Notebook execution', () => {
       options: {
         run?: () => Promise<void>
         refusalId?: string
+        captureRequest?: (request: AcpPromptRequest) => void
       } = {}
     ): Promise<TurnContext> => {
       const provenanceContext = await persistUserPrompt(id, text, true)
@@ -35718,25 +35719,25 @@ describe('background result delivery Notebook execution', () => {
         }
       }
       try {
-        await runtime.sendPrompt(
-          withNotebookUserOperation(
-            {
-              sessionId,
-              text,
-              provenanceContext,
-              ...(options.refusalId
-                ? {
-                    notebookSubmission: {
-                      sessionId,
-                      messageBranchId: provenanceContext.messageBranchId,
-                      refusalId: options.refusalId
-                    }
+        const request = withNotebookUserOperation(
+          {
+            sessionId,
+            text,
+            provenanceContext,
+            ...(options.refusalId
+              ? {
+                  notebookSubmission: {
+                    sessionId,
+                    messageBranchId: provenanceContext.messageBranchId,
+                    refusalId: options.refusalId
                   }
-                : {})
-            },
-            { assertCurrent: () => undefined }
-          )
+                }
+              : {})
+          },
+          { assertCurrent: () => undefined }
         )
+        await runtime.sendPrompt(request)
+        options.captureRequest?.(request)
       } finally {
         onPrompt = previousOnPrompt
       }
@@ -36115,8 +36116,14 @@ describe('background result delivery Notebook execution', () => {
 
   it('lets a late result use a live older grant while a session stop still targets the newer user turn', async () => {
     const fixture = await setup()
+    // 持有真实调用载体，保证晚结果投递时旧授权仍满足存活前提。
+    let originRequest: AcpPromptRequest | undefined
     try {
-      const origin = await fixture.sendUser('old-request', 'Create the first plot.')
+      const origin = await fixture.sendUser('old-request', 'Create the first plot.', {
+        captureRequest: (request) => {
+          originRequest = request
+        }
+      })
       const runId = await fixture.enqueueRun('old-plot', origin)
       await fixture.sendUser('new-request', 'Summarize the rest of the analysis.')
 
@@ -36126,10 +36133,13 @@ describe('background result delivery Notebook execution', () => {
       })
       await fixture.waitForDelivery(runId)
       expect(result).toContain('plot generated')
+      expect(notebookExecutionIntent(originRequest!)?.scope.promptMessageId).toBe('old-request')
+      expect(notebookExecutionIntent(originRequest!)?.canInheritForBackgroundResult).toBe(true)
       expect(fixture.currentPrompt()).toBe('new-request')
 
       const refusalId = fixture.stop()
       expect(refusalId).toEqual(expect.any(String))
+      expect(notebookExecutionIntent(originRequest!)?.refusalId).toEqual(expect.any(String))
       expect(fixture.currentPrompt()).toBe('new-request')
       expect(fixture.currentRefusal()).toBe(refusalId)
 
@@ -36149,7 +36159,9 @@ describe('background result delivery Notebook execution', () => {
         }
       })
       expect(resumed).toContain('plot generated')
+      expect(notebookExecutionIntent(originRequest!)?.canInheritForBackgroundResult).toBe(false)
     } finally {
+      originRequest = undefined
       await fixture.close()
     }
   })

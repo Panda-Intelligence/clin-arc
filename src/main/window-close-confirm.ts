@@ -7,6 +7,7 @@ import {
 } from 'electron'
 import { randomUUID } from 'node:crypto'
 
+import { APP } from '../shared/app-config'
 import { type ActiveSessionInfo } from '../shared/storage'
 import { englishNativeTranslator, type NativeTranslator } from './locale/main-process-messages'
 import {
@@ -217,10 +218,10 @@ const nativeFallback = async (
           buttons: [translate('Stay'), translate('Retry saving'), translate('Force quit')],
           defaultId: 0,
           cancelId: 0,
-          title: 'Open-Science',
+          title: APP.name,
           message: translate('Saving is not finished'),
           detail: translate(
-            'Open-Science could not confirm that all recent changes were saved. Retry saving, or force quit and risk losing recent changes.'
+            'ClinArc could not confirm that all recent changes were saved. Retry saving, or force quit and risk losing recent changes.'
           )
         }
       : variant === 'quit'
@@ -229,8 +230,8 @@ const nativeFallback = async (
             buttons: [translate('Cancel'), translate('Quit', { context: 'verb' })],
             defaultId: 0,
             cancelId: 0,
-            title: 'Open-Science',
-            message: translate('Quit Open-Science?'),
+            title: APP.name,
+            message: translate('Quit ClinArc?'),
             detail: translate(
               'Quitting will interrupt unfinished tasks. Your saved conversations and files will be kept.'
             )
@@ -240,7 +241,7 @@ const nativeFallback = async (
             buttons: [translate('Minimize to tray'), translate('Quit', { context: 'verb' })],
             defaultId: 0,
             cancelId: 0,
-            title: 'Open-Science',
+            title: APP.name,
             message: translate('Minimize to tray or quit?'),
             detail: translate('Background work may still be running.'),
             checkboxLabel: translate("Don't ask again"),

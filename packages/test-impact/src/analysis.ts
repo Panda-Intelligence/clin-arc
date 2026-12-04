@@ -1,12 +1,15 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseConfiguration, snapshotSourcePaths } from './configuration.js'
 import { withSourceSnapshot } from './snapshot.js'
 import type { AnalyzeRevisionOptions, StaticFileEvidence, StaticImpactReport } from './types.js'
 
-function dependencyDirectory(specifier: string): string {
+const sdkRequire = createRequire(import.meta.url)
+
+function dependencyReadRoots(specifier: string): string[] {
   let directory = dirname(realpathSync(fileURLToPath(import.meta.resolve(specifier))))
   while (basename(directory) !== 'node_modules') {
     const parent = dirname(directory)
@@ -14,7 +17,16 @@ function dependencyDirectory(specifier: string): string {
       throw new Error(`Cannot locate installed tool dependency: ${specifier}`)
     directory = parent
   }
-  return directory
+  const roots = [directory]
+  // 解析器先读取逻辑包入口，仅补充与既有物理安装根完全相同的目录别名。
+  for (const candidate of sdkRequire.resolve.paths(specifier) ?? []) {
+    try {
+      if (realpathSync(candidate) === directory) roots.push(candidate)
+    } catch {
+      // 无法确认真实身份的候选不授权，必要路径仍由子进程的实际读取验证。
+    }
+  }
+  return roots
 }
 
 export async function analyzeRevision(
@@ -41,8 +53,8 @@ export async function analyzeRevision(
       ...new Set([
         snapshot.parent,
         dirname(dirname(engine)),
-        dependencyDirectory('dependency-cruiser'),
-        dependencyDirectory('typescript')
+        ...dependencyReadRoots('dependency-cruiser'),
+        ...dependencyReadRoots('typescript')
       ])
     ]
     const env: NodeJS.ProcessEnv = { PATH: process.env.PATH }

@@ -1286,10 +1286,10 @@ describe('NSIS installer include (build/installer.nsh)', () => {
   it('records the helper phase and exit code when cleanup fails', () => {
     const cleanup = readFileSync(join(repoRoot, 'build/windows-program-cleanup.nsh'), 'utf8')
     expect(cleanup).toContain(
-      'Open-Science windows-uninstall-helper program-data-paths exit code=$R0 phase=resolve-configured-data-locations'
+      '${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} windows-uninstall-helper program-data-paths exit code=$R0 phase=resolve-configured-data-locations'
     )
     expect(cleanup).toContain(
-      'Open-Science windows-uninstall-helper program-cleanup exit code=$R0 phase=remove-staged-program-files'
+      '${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} windows-uninstall-helper program-cleanup exit code=$R0 phase=remove-staged-program-files'
     )
 
     const helper = readFileSync(join(repoRoot, 'build/windows-uninstall-helper.cs'), 'utf8')
@@ -1625,15 +1625,34 @@ SectionEnd
     )
   })
 
+  it('labels Windows installer notices and progress with the packaged product name', () => {
+    const publication = readFileSync(
+      join(repoRoot, 'build/windows-install-publication.nsh'),
+      'utf8'
+    )
+    const displayed = (include + '\n' + publication)
+      .split('\n')
+      .filter((line) => /^\s*(?:MessageBox|DetailPrint)\b/.test(line))
+    expect(displayed.join('\n')).not.toMatch(/Open[- ]Science/i)
+    expect(publication).toContain('$(^Extract)${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT}')
+    expect(
+      displayed.some((line) =>
+        line.includes('${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} could not finish updating.')
+      )
+    ).toBe(true)
+  })
+
   it('records actionable cleanup failure reasons in the NSIS detail log', () => {
-    expect(include).toContain('Open-Science Notebook cleanup failure code=$0')
+    expect(include).toContain('${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} Notebook cleanup failure code=$0')
     for (const code of [
       'parent-path-unresolved',
       'backup-already-exists',
       'restore-destination-exists',
       'restore-rename-failed'
     ]) {
-      expect(include).toContain(`Open-Science data protection failure code=${code}`)
+      expect(include).toContain(
+        `\${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT} data protection failure code=${code}`
+      )
     }
   })
 })

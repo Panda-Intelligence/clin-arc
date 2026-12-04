@@ -60,9 +60,14 @@ const CATEGORY_COMPARATOR: Readonly<Record<string, string>> = {
 }
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
-const boundedText = (value: unknown, limit: number): value is string =>
-  typeof value === 'string' && value.trim().length > 0 && value.length <= limit &&
-  !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value)
+const boundedText = (value: unknown, limit: number): value is string => {
+  if (typeof value !== 'string' || value.trim().length === 0 || value.length > limit) return false
+  for (const character of value) {
+    const code = character.charCodeAt(0)
+    if (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) return false
+  }
+  return true
+}
 
 export function validateAndNormalizeRulePackJson(
   rawJson: string,

@@ -4,7 +4,7 @@ import {
 } from '@/components/runtime-update-outcome-notice'
 import { SideChatProvider } from './pages/workspace/use-side-chat-controller'
 import { WorkspaceComposerDraftsProvider } from './pages/workspace/workspace-composer-drafts'
-import { lazy, Suspense, useCallback, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DeferredPresentationOwner } from '@/components/DeferredPresentationOwner'
@@ -44,10 +44,12 @@ const WorkspacePage = lazy(() =>
     default: WorkspacePage
   }))
 )
-const ClinArcReviewWorkbench = lazy(() =>
-  import('@/pages/clinarc/ClinArcReviewWorkbench').then(({ ClinArcReviewWorkbench }) => ({
-    default: ClinArcReviewWorkbench
-  }))
+const ClinArcReviewWorkbench = memo(
+  lazy(() =>
+    import('@/pages/clinarc/ClinArcReviewWorkbench').then(({ ClinArcReviewWorkbench }) => ({
+      default: ClinArcReviewWorkbench
+    }))
+  )
 )
 
 const OnboardingWizard = lazy(() =>
@@ -151,7 +153,7 @@ const ApplicationPresentationContent = ({
           <ErrorNotice
             fullPage
             title={t('Settings could not be loaded')}
-            description={t('Open-Science could not load settings. Retry to continue.')}
+            description={t('ClinArc could not load settings. Retry to continue.')}
             errorCode={
               startup.settings.loadFailure
                 ? `SETTINGS_${startup.settings.loadFailure.toUpperCase().replaceAll('-', '_')}`
@@ -173,7 +175,7 @@ const ApplicationPresentationContent = ({
               <StartupIssueDialog
                 error={{
                   code: `SETTINGS_${(startup.settings.loadFailure ?? 'unknown').toUpperCase().replaceAll('-', '_')}`,
-                  message: 'Open-Science could not load settings. Retry to continue.',
+                  message: 'ClinArc could not load settings. Retry to continue.',
                   retryable: true,
                   diagnostics: `stage=settings-load; reason=${startup.settings.loadFailure ?? 'unknown'}; attempt=${startup.settings.loadAttempt}; revision=${startup.settings.snapshotRevision}`
                 }}

@@ -48,8 +48,8 @@ export type WindowsRuntimeComponentDependencies = Readonly<{
 export class WindowsRuntimeIncompatibleError extends Error {}
 
 const digestPattern = /^[a-f0-9]{64}$/
-// Executable downloads use application configuration, never the environment-bundle override.
-const componentCdnRoot = new URL(`${APP.cdnBaseUrl}/notebook-runtime/`)
+// 可执行组件只使用固定制品源，不继承应用更新地址或环境包的覆写。
+const componentCdnRoot = new URL(`${APP.runtimeArtifactCdnBaseUrl}/notebook-runtime/`)
 const executableName = (component: WindowsRuntimeComponent): string =>
   component === 'node' ? 'node.exe' : 'pwsh.exe'
 

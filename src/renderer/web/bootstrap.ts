@@ -58,7 +58,7 @@ document.documentElement.setAttribute(WEB_EVENT_SURFACE_ATTRIBUTE, 'true')
 
 const authorizationExpiredMessage = (): string =>
   t(
-    'Access authorization has expired. Reopen the Web link from Open-Science on the host computer, or return to the remote access entry page to pair again.'
+    'Access authorization has expired. Reopen the Web link from ClinArc on the host computer, or return to the remote access entry page to pair again.'
   )
 
 class AuthorizationExpiredError extends Error {}
@@ -204,7 +204,7 @@ const fetchBootstrap = async (): Promise<unknown> => {
           throw responseError(
             response,
             await response.text(),
-            `Open-Science returned HTTP ${response.status}.`
+            t('ClinArc returned HTTP {{status}}.', { status: response.status })
           )
         }
         return await response.json()
@@ -216,7 +216,7 @@ const fetchBootstrap = async (): Promise<unknown> => {
   }
   throw lastError instanceof Error
     ? lastError
-    : new Error('Unable to initialize Open-Science Remote.')
+    : new Error(t('Unable to initialize ClinArc Remote.'))
 }
 
 const showConnectionFailure = (error: unknown): void => {
@@ -317,7 +317,7 @@ const invokeRaw = async (
   } catch {
     if (!response.ok) throw responseError(response, body, `RPC ${channel} failed`)
     throw new Error(
-      'Open-Science returned an invalid response. Try reconnecting to the remote computer.'
+      t('ClinArc returned an invalid response. Try reconnecting to the remote computer.')
     )
   }
   if (!payload.ok) {
@@ -561,8 +561,10 @@ const installWebApi = async (): Promise<EventCursor> => {
   const parsedBootstrap = webRpcBootstrapSchema.safeParse(await fetchBootstrap())
   if (!parsedBootstrap.success) {
     throw new Error(
-      `Incompatible Open-Science Web RPC protocol. Expected version ${WEB_RPC_PROTOCOL_VERSION}. ` +
-        describeBootstrapIssues(parsedBootstrap.error.issues)
+      t('Incompatible ClinArc Web RPC protocol. Expected version {{version}}. {{detail}}', {
+        version: WEB_RPC_PROTOCOL_VERSION,
+        detail: describeBootstrapIssues(parsedBootstrap.error.issues)
+      })
     )
   }
   const bootstrap = parsedBootstrap.data
@@ -611,7 +613,7 @@ const installWebApi = async (): Promise<EventCursor> => {
               throw responseError(
                 response,
                 await response.text(),
-                `Open-Science returned HTTP ${response.status}.`
+                t('ClinArc returned HTTP {{status}}.', { status: response.status })
               )
             }
           })

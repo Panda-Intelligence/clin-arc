@@ -59,7 +59,7 @@ export function ComputePythonEnvironmentControl({
           className="min-w-0 flex-1 rounded-md border border-input bg-background px-2 py-2 text-sm"
           onChange={changeSelection}
         >
-          <option value={MANAGED_OPTION}>{t('Open-Science (recommended)')}</option>
+          <option value={MANAGED_OPTION}>{t('ClinArc (recommended)')}</option>
           {selection.kind === 'custom' &&
             !candidates.some((candidate) => candidate.interpreterPath === selected) && (
               <option value={selected}>

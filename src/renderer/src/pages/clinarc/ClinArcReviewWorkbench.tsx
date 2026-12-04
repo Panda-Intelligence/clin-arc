@@ -64,35 +64,68 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const previewContainerRef = useRef<HTMLDivElement | null>(null)
+  const sessionGenerationRef = useRef(0)
+  const savedSessionsRequestRef = useRef(0)
+  const activeSnapshotRef = useRef<ClinArcPreCheckSnapshot | null>(null)
 
-  const refreshSavedSessions = useCallback(async () => {
-    if (!window.clinarc?.listSessions) return
+  const refreshSavedSessions = useCallback(async (generation: number) => {
+    if (generation !== sessionGenerationRef.current || !window.clinarc?.listSessions) return
+    const requestId = ++savedSessionsRequestRef.current
     try {
       const list = await window.clinarc.listSessions()
-      setSavedSessions(list)
+      if (
+        generation === sessionGenerationRef.current &&
+        requestId === savedSessionsRequestRef.current
+      ) {
+        setSavedSessions(list)
+      }
     } catch {
       // Ignore if registry is empty before first run
     }
   }, [])
 
-  const refreshLicenseAndRuleState = useCallback(async () => {
-    if (!window.clinarc?.getLicenseStatus) return
+  useEffect(() => {
+    let active = true
     try {
-      const st = await window.clinarc.getLicenseStatus()
-      setLicenseStatus(st)
-      setControlPlaneOriginInput((prev) => prev || st.controlPlaneOrigin)
-      if (st.readOnlyDegraded) {
-        setShowLicenseDrawer(true)
+      if (window.clinarc?.listSessions) {
+        const requestId = ++savedSessionsRequestRef.current
+        void window.clinarc
+          .listSessions()
+          .then((list) => {
+            if (active && requestId === savedSessionsRequestRef.current) setSavedSessions(list)
+          })
+          .catch(() => {
+            // 首次启动尚无会话时保留空列表。
+          })
       }
     } catch {
-      // Keep local defaults if bridge not yet initialized
+      // 桥接尚未就绪时保留本地默认状态。
+    }
+
+    try {
+      if (window.clinarc?.getLicenseStatus) {
+        void window.clinarc
+          .getLicenseStatus()
+          .then((status) => {
+            if (!active) return
+            setLicenseStatus(status)
+            setControlPlaneOriginInput((previous) => previous || status.controlPlaneOrigin)
+            if (status.readOnlyDegraded) setShowLicenseDrawer(true)
+          })
+          .catch(() => {
+            // 状态读取失败时沿用现有离线默认状态。
+          })
+      }
+    } catch {
+      // 桥接尚未就绪时保留本地默认状态。
+    }
+
+    return () => {
+      active = false
+      sessionGenerationRef.current += 1
+      activeSnapshotRef.current = null
     }
   }, [])
-
-  useEffect(() => {
-    void refreshSavedSessions()
-    void refreshLicenseAndRuleState()
-  }, [refreshSavedSessions, refreshLicenseAndRuleState])
 
   const visibleFindings: readonly ClinArcWorkbenchFinding[] = useMemo(
     () => snapshot?.findings.filter((f) => filter === 'ALL' || f.state === filter) ?? [],
@@ -100,7 +133,8 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
   )
 
   const selectedFinding = useMemo(
-    () => visibleFindings.find((f) => f.findingId === selectedFindingId) ?? visibleFindings[0] ?? null,
+    () =>
+      visibleFindings.find((f) => f.findingId === selectedFindingId) ?? visibleFindings[0] ?? null,
     [visibleFindings, selectedFindingId]
   )
 
@@ -155,7 +189,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
       setLicenseStatus(res.status)
       setStatusMessage(
         res.offlineFallback
-          ? `${t('Offline 72h grace active')} (${res.status.graceRemainingHours ?? 0}h)`
+          ? `${t('Offline 72h grace active')} (${t('{{hours}}h', { hours: res.status.graceRemainingHours ?? 0 })})`
           : `${t('Lease verified')}: ${res.status.entitlementMode}`
       )
     } catch (err) {
@@ -174,7 +208,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
       setLicenseStatus(outcome.status)
       setStatusMessage(
         outcome.updated
-          ? `${t('Rule pack hot-updated')}: v${outcome.previousVersion} -> v${outcome.activeVersion} (${outcome.ruleCount} rules · SHA-256 ${outcome.sha256.slice(0, 12)})`
+          ? `${t('Rule pack hot-updated')}: v${outcome.previousVersion} -> v${outcome.activeVersion} (${t('{{count}} rules', { count: outcome.ruleCount, defaultValue_one: '{{count}} rule' })} · ${t('SHA-256')} ${outcome.sha256.slice(0, 12)})`
           : `${t('Rule pack already up to date')}: v${outcome.activeVersion}`
       )
     } catch (err) {
@@ -183,12 +217,19 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
   }
 
   const handlePickClinicalFile = async (role: DocRole): Promise<void> => {
+    const generation = sessionGenerationRef.current
     setErrorMessage(null)
-    const res = await window.clinarc.pickClinicalFile({ role })
-    if (res.canceled || !res.filePath) return
-    if (role === 'PROTOCOL') setProtocolPath(res.filePath)
-    else if (role === 'SOA') setSoaPath(res.filePath)
-    else setIcfPath(res.filePath)
+    try {
+      const res = await window.clinarc.pickClinicalFile({ role })
+      if (generation !== sessionGenerationRef.current || res.canceled || !res.filePath) return
+      if (role === 'PROTOCOL') setProtocolPath(res.filePath)
+      else if (role === 'SOA') setSoaPath(res.filePath)
+      else setIcfPath(res.filePath)
+    } catch (err) {
+      if (generation === sessionGenerationRef.current) {
+        setErrorMessage(err instanceof Error ? err.message : String(err))
+      }
+    }
   }
 
   const handleDropFile = (role: DocRole, event: DragEvent<HTMLDivElement>): void => {
@@ -203,37 +244,56 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
   }
 
   const handlePickOutputDirectory = async (): Promise<void> => {
+    const generation = sessionGenerationRef.current
     setErrorMessage(null)
-    const res = await window.clinarc.pickOutputDirectory()
-    if (!res.canceled && res.directoryPath) {
-      setOutputDir(res.directoryPath)
+    try {
+      const res = await window.clinarc.pickOutputDirectory()
+      if (generation === sessionGenerationRef.current && !res.canceled && res.directoryPath) {
+        setOutputDir(res.directoryPath)
+      }
+    } catch (err) {
+      if (generation === sessionGenerationRef.current) {
+        setErrorMessage(err instanceof Error ? err.message : String(err))
+      }
     }
+  }
+
+  const beginSessionTransition = (): number => {
+    const generation = ++sessionGenerationRef.current
+    // Invalidate synchronously: callbacks from the previous render must not act
+    // on its snapshot while React is committing the new selection.
+    activeSnapshotRef.current = null
+    setSnapshot(null)
+    setSelectedFindingId(null)
+    setActivePreviewRole('PROTOCOL')
+    setActiveAnchor(null)
+    setFilter('ALL')
+    setRationale('')
+    setBundlePassphrase('')
+    setLastEncryptedBundlePath(null)
+    setVerificationOutcome(null)
+    setErrorMessage(null)
+    setStatusMessage(null)
+    return generation
   }
 
   const applyLoadedSnapshot = (res: ClinArcPreCheckSnapshot): void => {
+    activeSnapshotRef.current = res
     setSnapshot(res)
+    setSessionIdInput(res.sessionId)
     setOutputDir(res.outputDir)
-    for (const src of res.sources ?? []) {
-      if (src.role === 'PROTOCOL') setProtocolPath(src.filePath)
-      else if (src.role === 'SOA') setSoaPath(src.filePath)
-      else if (src.role === 'ICF') setIcfPath(src.filePath)
-    }
+    setProtocolPath(res.sources?.find((source) => source.role === 'PROTOCOL')?.filePath ?? '')
+    setSoaPath(res.sources?.find((source) => source.role === 'SOA')?.filePath ?? '')
+    setIcfPath(res.sources?.find((source) => source.role === 'ICF')?.filePath ?? '')
     const firstFinding = res.findings[0] ?? null
     setSelectedFindingId(firstFinding?.findingId ?? null)
     const firstAnchor = firstFinding?.anchors?.[0] ?? null
-    if (firstAnchor) {
-      setActivePreviewRole(firstAnchor.documentRole)
-      setActiveAnchor(firstAnchor)
-    } else if (res.documentPreviews?.[0]) {
-      setActivePreviewRole(res.documentPreviews[0].role)
-      setActiveAnchor(null)
-    }
+    setActivePreviewRole(firstAnchor?.documentRole ?? res.documentPreviews?.[0]?.role ?? 'PROTOCOL')
+    setActiveAnchor(firstAnchor)
   }
 
   const handleRunPreCheck = async (): Promise<void> => {
-    setErrorMessage(null)
-    setStatusMessage(null)
-    setVerificationOutcome(null)
+    const generation = beginSessionTransition()
     try {
       const sources = [
         protocolPath.trim()
@@ -248,40 +308,41 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
       ].filter((item): item is NonNullable<typeof item> => item !== null)
 
       const res = await window.clinarc.runPreCheck({
-        sessionId: sessionIdInput.trim() || `session-${Date.now()}`,
+        sessionId: sessionIdInput,
         outputDir: outputDir.trim(),
         actorAlias: 'local.reviewer',
         sources
       })
+      if (generation !== sessionGenerationRef.current) return
       applyLoadedSnapshot(res)
-      await refreshSavedSessions()
+      await refreshSavedSessions(generation)
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err))
+      if (generation === sessionGenerationRef.current) {
+        setErrorMessage(err instanceof Error ? err.message : String(err))
+      }
     }
   }
 
   const handleResumeSavedSession = async (stateFilePath: string): Promise<void> => {
-    setErrorMessage(null)
-    setStatusMessage(null)
-    setVerificationOutcome(null)
+    const generation = beginSessionTransition()
     try {
       const restored = await window.clinarc.loadSession({ stateFilePath })
-      setSessionIdInput(restored.sessionId)
+      if (generation !== sessionGenerationRef.current) return
       applyLoadedSnapshot(restored)
       setStatusMessage(restored.outputDir)
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err))
+      if (generation === sessionGenerationRef.current) {
+        setErrorMessage(err instanceof Error ? err.message : String(err))
+      }
     }
   }
 
   const handleDisposition = async (
     action:
-      | 'ACCEPT_CONFLICT'
-      | 'DISMISS_FALSE_POSITIVE'
-      | 'DEFER_WITH_NOTE'
-      | 'RESOLVE_VERIFICATION'
+      'ACCEPT_CONFLICT' | 'DISMISS_FALSE_POSITIVE' | 'DEFER_WITH_NOTE' | 'RESOLVE_VERIFICATION'
   ): Promise<void> => {
-    if (!snapshot || !selectedFinding) return
+    if (!snapshot || activeSnapshotRef.current !== snapshot || !selectedFinding) return
+    const generation = sessionGenerationRef.current
     setErrorMessage(null)
     try {
       const updated = await window.clinarc.recordDisposition({
@@ -291,16 +352,21 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
         rationale,
         actorAlias: 'local.reviewer'
       })
+      if (generation !== sessionGenerationRef.current) return
+      activeSnapshotRef.current = updated
       setSnapshot(updated)
       setRationale('')
-      await refreshSavedSessions()
+      await refreshSavedSessions(generation)
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err))
+      if (generation === sessionGenerationRef.current) {
+        setErrorMessage(err instanceof Error ? err.message : String(err))
+      }
     }
   }
 
   const handleExportQa = async (): Promise<void> => {
-    if (!snapshot) return
+    if (!snapshot || activeSnapshotRef.current !== snapshot) return
+    const generation = sessionGenerationRef.current
     setErrorMessage(null)
     setVerificationOutcome(null)
     try {
@@ -309,44 +375,55 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
         actorAlias: 'local.reviewer',
         passphrase: bundlePassphrase.trim() || undefined
       })
+      if (generation !== sessionGenerationRef.current) return
       setStatusMessage(out.outputDir)
-      if (out.encryptedBundlePath) {
-        setLastEncryptedBundlePath(out.encryptedBundlePath)
-      }
-      await refreshSavedSessions()
+      setLastEncryptedBundlePath(out.encryptedBundlePath ?? null)
+      await refreshSavedSessions(generation)
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err))
+      if (generation === sessionGenerationRef.current) {
+        setErrorMessage(err instanceof Error ? err.message : String(err))
+      }
     }
   }
 
   const handleVerifyBundle = async (): Promise<void> => {
+    if (!snapshot || activeSnapshotRef.current !== snapshot) return
+    const generation = sessionGenerationRef.current
     const targetPath =
       lastEncryptedBundlePath ??
       (snapshot ? `${snapshot.outputDir}/ClinArc_Evidence_Bundle.enc.json` : '')
     if (!targetPath || !bundlePassphrase.trim()) return
     setErrorMessage(null)
+    setVerificationOutcome(null)
     try {
       const result = await window.clinarc.verifyEvidenceBundle({
         bundlePath: targetPath,
         passphrase: bundlePassphrase.trim()
       })
+      if (generation !== sessionGenerationRef.current) return
       setVerificationOutcome(result)
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err))
+      if (generation === sessionGenerationRef.current) {
+        setErrorMessage(err instanceof Error ? err.message : String(err))
+      }
     }
   }
 
   const handleExportEdc = async (): Promise<void> => {
-    if (!snapshot) return
+    if (!snapshot || activeSnapshotRef.current !== snapshot) return
+    const generation = sessionGenerationRef.current
     setErrorMessage(null)
     try {
       const out = await window.clinarc.exportEdcDraft({
         sessionId: snapshot.sessionId,
         studyOid: 'CLINARC-STUDY-01'
       })
+      if (generation !== sessionGenerationRef.current) return
       setStatusMessage(out.outputDir)
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err))
+      if (generation === sessionGenerationRef.current) {
+        setErrorMessage(err instanceof Error ? err.message : String(err))
+      }
     }
   }
 
@@ -377,13 +454,18 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
           </span>
           {licenseStatus ? (
             <span className="rounded-md border border-border px-2 py-0.5 font-mono text-[11px] text-text-100">
-              v{licenseStatus.activeRulePackVersion} · {licenseStatus.rulePackRuleCount} rules (
-              {licenseStatus.rulePackSource})
+              v{licenseStatus.activeRulePackVersion} ·{' '}
+              {t('{{count}} rules', {
+                count: licenseStatus.rulePackRuleCount,
+                defaultValue_one: '{{count}} rule'
+              })}{' '}
+              ({licenseStatus.rulePackSource})
             </span>
           ) : null}
           {snapshot?.latestEventHash ? (
             <span className="rounded-md border border-border px-2 py-0.5 font-mono text-[11px] text-text-100">
-              {t('Event chain')}: {snapshot.eventCount ?? 1} · {snapshot.latestEventHash.slice(0, 12)}
+              {t('Event chain')}: {snapshot.eventCount ?? 1} ·{' '}
+              {snapshot.latestEventHash.slice(0, 12)}
             </span>
           ) : null}
         </div>
@@ -457,17 +539,21 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
                   {licenseStatus.entitlementMode}
                   {licenseStatus.subscriptionId ? ` · ${licenseStatus.subscriptionId}` : ''}
                   {licenseStatus.seatsUsed !== undefined && licenseStatus.maxSeats !== undefined
-                    ? ` · ${licenseStatus.seatsUsed}/${licenseStatus.maxSeats} seats`
+                    ? ` · ${t('{{used}}/{{count}} seats', {
+                        used: licenseStatus.seatsUsed,
+                        count: licenseStatus.maxSeats,
+                        defaultValue_one: '{{used}}/{{count}} seat'
+                      })}`
                     : ''}
                   {licenseStatus.graceRemainingHours !== undefined
-                    ? ` · ${licenseStatus.graceRemainingHours}h grace`
+                    ? ` · ${t('{{hours}}h grace', { hours: licenseStatus.graceRemainingHours })}`
                     : ''}
                 </span>
               ) : null}
             </div>
             {licenseStatus ? (
               <span className="font-mono text-[11px] text-text-100">
-                SHA-256 {licenseStatus.activeRulePackSha256.slice(0, 16)}...
+                {t('SHA-256')} {licenseStatus.activeRulePackSha256.slice(0, 16)}...
               </span>
             ) : null}
           </div>
@@ -484,7 +570,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
               <Input
                 value={activationCodeInput}
                 onChange={(e) => setActivationCodeInput(e.target.value)}
-                placeholder="CLINARC-ACT-XXXX-XXXX-XXXX"
+                placeholder={t('CLINARC-ACT-XXXX-XXXX-XXXX')}
                 aria-label={t('Seat activation code')}
                 className="h-8 flex-1 font-mono text-xs"
               />
@@ -577,11 +663,16 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
           <div className="flex items-center gap-2">
             <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
             <span className="font-medium">
-              {verificationOutcome.valid ? t('Bundle chain verified') : t('Bundle verification failed')}
+              {verificationOutcome.valid
+                ? t('Bundle chain verified')
+                : t('Bundle verification failed')}
             </span>
             <span>
               {verificationOutcome.valid
-                ? `${verificationOutcome.eventCount} events · SHA-256 ${verificationOutcome.latestEventHash.slice(0, 16)}...`
+                ? `${t('{{count}} events', {
+                    count: verificationOutcome.eventCount,
+                    defaultValue_one: '{{count}} event'
+                  })} · ${t('SHA-256')} ${verificationOutcome.latestEventHash.slice(0, 16)}...`
                 : verificationOutcome.failureReason}
             </span>
           </div>
@@ -708,7 +799,9 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
                     key={doc.documentId}
                     type="button"
                     size="sm"
-                    variant={activeDocumentPreview?.documentId === doc.documentId ? 'default' : 'outline'}
+                    variant={
+                      activeDocumentPreview?.documentId === doc.documentId ? 'default' : 'outline'
+                    }
                     className="h-6 px-2 text-[11px]"
                     onClick={() => setActivePreviewRole(doc.role)}
                   >
@@ -726,7 +819,10 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
                 <div className="space-y-2">
                   <p className="text-muted-foreground">{t('Source quotes and anchors')}</p>
                   {selectedFinding?.verbatimQuotes.map((quote, idx) => (
-                    <div key={idx} className="rounded-lg border border-border bg-bg-000 p-3 leading-5">
+                    <div
+                      key={idx}
+                      className="rounded-lg border border-border bg-bg-000 p-3 leading-5"
+                    >
                       {quote}
                     </div>
                   ))}
@@ -738,7 +834,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
                       {activeDocumentPreview.fileName} ({activeDocumentPreview.parseStatus})
                     </span>
                     <span className="font-mono">
-                      SHA-256 {activeDocumentPreview.sha256.slice(0, 16)}...
+                      {t('SHA-256')} {activeDocumentPreview.sha256.slice(0, 16)}...
                     </span>
                   </div>
 
@@ -761,9 +857,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
                           <p
                             key={`p-${pIdx}`}
                             className={`rounded px-2 py-1 leading-5 ${
-                              isMatchedQuote
-                                ? 'bg-bg-300 font-medium ring-2 ring-text-000'
-                                : ''
+                              isMatchedQuote ? 'bg-bg-300 font-medium ring-2 ring-text-000' : ''
                             }`}
                           >
                             {para}

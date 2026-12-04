@@ -174,7 +174,7 @@ const EmptyConversationBanner = ({
         <h2 className="text-balance text-lg font-normal text-text-000 md:text-xl">
           {researchTitle
             ? t('What would you like to understand about this research?')
-            : t('What will you research in Open-Science?')}
+            : t('What will you research in ClinArc?')}
         </h2>
         <p className="text-xs text-text-100">
           {researchTitle

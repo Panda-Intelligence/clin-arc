@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { projectRendererFailure } from '../renderer/src/renderer-diagnostics'
+import {
+  installRendererFailureDiagnostics,
+  projectRendererFailure
+} from '../renderer/src/renderer-diagnostics'
 
 import type { RendererFailureReport } from '../shared/diagnostics'
 import {
@@ -9,6 +12,36 @@ import {
 } from './renderer-diagnostics'
 
 describe('createRendererFailureReporter', () => {
+  it('records failures from the existing ClinArc review route', () => {
+    const log = { error: vi.fn(), warn: vi.fn() }
+    const reporter = createRendererFailureReporter({ log })
+    const target = new EventTarget()
+    const outcomes: ReturnType<typeof reporter.report>[] = []
+    const uninstall = installRendererFailureDiagnostics({
+      target,
+      getSurface: () => 'clinarc-review',
+      report: (report) => outcomes.push(reporter.report('renderer', report))
+    })
+
+    target.dispatchEvent(
+      Object.assign(new Event('error'), {
+        error: new TypeError('Synthetic pre-review render failure')
+      })
+    )
+
+    expect(outcomes).toEqual(['recorded'])
+    expect(log.error).toHaveBeenCalledWith(
+      'renderer javascript failure',
+      expect.objectContaining({
+        source: 'window-error',
+        surface: 'clinarc-review',
+        errorCategory: 'type'
+      })
+    )
+    expect(log.warn).not.toHaveBeenCalled()
+    uninstall()
+  })
+
   it('records repeated save recovery cycles independently from failure-report deduplication', () => {
     const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn() }
     const reporter = createRendererFailureReporter({ log, maxReportsPerWindow: 1 })

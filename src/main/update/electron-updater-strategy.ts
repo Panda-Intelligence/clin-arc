@@ -244,7 +244,7 @@ export class ElectronUpdaterStrategy implements UpdateStrategy {
   private readonly arch: string
   private readonly broadcast: UpdateBroadcast
   private readonly fetchImpl?: typeof fetch
-  private readonly manifestUrl: string
+  private readonly manifestUrl: string | undefined
   private readonly log: Logger
   private readonly createCancellationToken: () => MinimalCancellationToken
   // The token for the current download, held so cancel() can abort it. Cleared once download() settles.
@@ -336,7 +336,12 @@ export class ElectronUpdaterStrategy implements UpdateStrategy {
             })
           }
         : undefined)
-    this.status = { state: 'idle', current: this.currentVersion, applyKind: 'restart' }
+    this.status = {
+      state: 'idle',
+      current: this.currentVersion,
+      applyKind: 'restart',
+      updatesConfigured: Boolean(this.manifestUrl)
+    }
     this.preferenceLoaded = deps.downloadPreference?.then((preference) => {
       if (preference) {
         this.downloadPreference = preference
@@ -573,7 +578,8 @@ export class ElectronUpdaterStrategy implements UpdateStrategy {
       ...(this.downloadPreference ? { automaticDownloads: this.downloadPreference.enabled } : {}),
       state: partial.state ?? this.status.state,
       current: this.currentVersion,
-      applyKind: 'restart'
+      applyKind: 'restart',
+      updatesConfigured: Boolean(this.manifestUrl)
     }
     if (this.installerInvalidated && this.status.state === 'ready' && !this.status.localPath)
       this.status = withoutMissingInstaller(this.status)
@@ -670,6 +676,7 @@ export class ElectronUpdaterStrategy implements UpdateStrategy {
   // merge them into the current status. Any failure (network, parse, version drift) leaves the
   // GitHub-link fallback in place — notes are best-effort and never block the update.
   private async hydrateNotes(version: string): Promise<void> {
+    if (!this.manifestUrl) return
     try {
       const manifest = await fetchManifest(this.manifestUrl, this.fetchImpl)
       if (
@@ -689,6 +696,7 @@ export class ElectronUpdaterStrategy implements UpdateStrategy {
   }
 
   async check(): Promise<UpdateStatus> {
+    if (!this.manifestUrl) return this.status
     // Keep provider checks mutually exclusive with downloads. A ready update may still be refreshed,
     // but its events are reconciled against the downloaded version by the subscribers above.
     if (this.applying || this.downloadLifecycle) {
@@ -761,6 +769,7 @@ export class ElectronUpdaterStrategy implements UpdateStrategy {
 
   getBackgroundDownloadOffer(): UpdateStatus | undefined {
     if (
+      this.manifestUrl &&
       this.downloadPreference?.enabled &&
       !this.checkLifecycle &&
       !this.downloadLifecycle &&
@@ -785,6 +794,7 @@ export class ElectronUpdaterStrategy implements UpdateStrategy {
     background: boolean,
     usePatch = true
   ): Promise<UpdateStatus> {
+    if (!this.manifestUrl) return this.status
     // An active download is in flight; ignore repeat clicks / concurrent renderers. Starting a second
     // would overwrite downloadToken and orphan the first (cancel() could no longer stop it). This guard
     // and the token claim below are synchronous so a racing download()/cancel() sees a consistent slot.

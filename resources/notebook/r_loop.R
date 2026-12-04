@@ -1661,7 +1661,8 @@ base::local({
   # read_request after consuming the body and discard the request before it is acknowledged.
   state$current_req <- NULL
 
-  read_request <- function() {
+  # 读完头、正文并缓存请求归属后再处理中断，避免正文与后续探针头错位。
+  read_request <- function() base::suspendInterrupts({
     empty_streak <- 0L
     repeat {
       header <- tryCatch(
@@ -1725,7 +1726,7 @@ base::local({
       )
       return(req)
     }
-  }
+  })
 
   interrupted_response <- function(req_id) {
     environment <- tryCatch(

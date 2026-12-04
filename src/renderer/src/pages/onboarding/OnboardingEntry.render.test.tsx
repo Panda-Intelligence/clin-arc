@@ -67,6 +67,9 @@ describe('Onboarding entry flow', () => {
     await finishWelcomeAnimation()
 
     expect(container.querySelector('button[data-onboarding-action="next"]')).not.toBeNull()
+    expect(container.textContent).toContain(
+      'Review a clinical trial protocol alongside its schedule of activities and consent form.'
+    )
 
     await act(async () => {
       container.querySelector<HTMLButtonElement>('button[data-onboarding-action="next"]')?.click()
@@ -210,7 +213,7 @@ describe('Onboarding entry flow', () => {
     expect(container.querySelector('[data-onboarding-layout="split"]')).toBeNull()
     expect(container.querySelector('[role="dialog"]')).toBe(dialog)
     expect(container.querySelectorAll('ol[aria-label="Setup progress"] > li')).toHaveLength(4)
-    expect(container.textContent).toContain('Where should Open-Science store your data?')
+    expect(container.textContent).toContain('Where should ClinArc store your data?')
     await clickButton(/^Continue$/)
     expect(container.textContent).toContain('Set up the agent runtime')
     expect(container.querySelector('[data-slot="provider-picker"]')).toBeNull()

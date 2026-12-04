@@ -907,7 +907,7 @@ describe('Compute Notebook resource controls', () => {
       'The Notebook environment is changing. Wait, then review the resources again.'
     ],
     ['cleanup-in-progress', 'Notebook cleanup is already in progress.'],
-    ['application-stopping', 'Open-Science is shutting down.'],
+    ['application-stopping', 'ClinArc is shutting down.'],
     ['application-updating', 'An update is in progress. Wait, then review the resources again.'],
     [
       'package-handoff',

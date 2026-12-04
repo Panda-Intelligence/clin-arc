@@ -167,7 +167,7 @@ export function CodeBuddySubscriptionRow({
           : 'login'
   const authActions = {
     login: { label: shared ? t('Connect') : t('Sign in'), icon: LogIn },
-    logout: { label: shared ? t('Disconnect from Open-Science') : t('Sign out'), icon: LogOut },
+    logout: { label: shared ? t('Disconnect from ClinArc') : t('Sign out'), icon: LogOut },
     cancel: { label: t('Cancel sign-in'), icon: X },
     status: { label: pending === 'status' ? t('Checking…') : t('Retry'), icon: RefreshCw }
   }

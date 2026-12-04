@@ -1,5 +1,12 @@
 import { randomBytes } from 'node:crypto'
 import {
+  AdminOidcService,
+  adminIdentityAuditLabel,
+  type AdminOidcEnv,
+  type AdminSession
+} from './admin-oidc.ts'
+import { parseStripeSubscriptionEvent } from './stripe-events.ts'
+import {
   MinimalControlPlaneService,
   generateSeatActivationCodeToken,
   hashActivationCode,
@@ -14,12 +21,12 @@ import {
   verifyStripeWebhookSignature,
   type MinimalEventStatus,
   type MinimalEventType,
-  type SignedLicenseLease,
-  type StripeWebhookEvent
+  type SignedLicenseLease
 } from './control-plane-core.ts'
 import {
   CloudflareD1AndR2Store,
   RulePackVersionExistsError,
+  type AdminAuditInput,
   type D1DatabaseLike,
   type R2BucketLike
 } from './d1-r2-storage.ts'
@@ -38,7 +45,7 @@ export interface StaticAssetFetcher {
   fetch(request: Request): Promise<Response>
 }
 
-export interface ControlPlaneEnv {
+export interface ControlPlaneEnv extends AdminOidcEnv {
   readonly STRIPE_WEBHOOK_SECRET?: string
   readonly CONTROL_PLANE_ADMIN_TOKEN?: string
   readonly ED25519_PRIVATE_KEY_PEM?: string
@@ -74,14 +81,15 @@ function integerInRange(value: unknown, min: number, max: number): value is numb
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
 }
 
-async function readBoundedJson(request: Request, limit = 32768): Promise<
-  | { ok: true; body: Record<string, unknown> }
-  | { ok: false; response: Response }
-> {
+async function readBoundedJson(
+  request: Request,
+  limit = 32768
+): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; response: Response }> {
   const chunks: Uint8Array[] = []
   let size = 0
   const reader = request.body?.getReader()
-  if (!reader) return { ok: false, response: Response.json({ error: 'INVALID_JSON' }, { status: 400 }) }
+  if (!reader)
+    return { ok: false, response: Response.json({ error: 'INVALID_JSON' }, { status: 400 }) }
   try {
     while (true) {
       const next = await reader.read()
@@ -89,7 +97,10 @@ async function readBoundedJson(request: Request, limit = 32768): Promise<
       size += next.value.byteLength
       if (size > limit) {
         await reader.cancel()
-        return { ok: false, response: Response.json({ error: 'PAYLOAD_TOO_LARGE' }, { status: 413 }) }
+        return {
+          ok: false,
+          response: Response.json({ error: 'PAYLOAD_TOO_LARGE' }, { status: 413 })
+        }
       }
       chunks.push(next.value)
     }
@@ -113,7 +124,14 @@ async function readBoundedJson(request: Request, limit = 32768): Promise<
   }
 }
 
-export function createControlPlaneWorker(fallbackService = new MinimalControlPlaneService()) {
+export function createControlPlaneWorker(
+  fallbackService = new MinimalControlPlaneService(),
+  options: { readonly oidcFetch?: typeof fetch } = {}
+): {
+  service: MinimalControlPlaneService
+  fetch(request: Request, env?: ControlPlaneEnv): Promise<Response>
+} {
+  const oidc = new AdminOidcService(options.oidcFetch)
   let cachedPinnedPem: string | undefined
   let cachedPinnedSigner: MinimalControlPlaneService | undefined
 
@@ -148,435 +166,670 @@ export function createControlPlaneWorker(fallbackService = new MinimalControlPla
     service: fallbackService,
     async fetch(request: Request, env: ControlPlaneEnv = {}): Promise<Response> {
       try {
-      const url = new URL(request.url)
-      const nowSec = Math.floor(Date.now() / 1000)
-      if (url.pathname.startsWith('/v1/admin/') && !isAuthorizedAdminRequest(request, url, env)) {
-        return Response.json({ error: 'UNAUTHORIZED_ADMIN' }, { status: 401 })
-      }
+        const url = new URL(request.url)
+        const nowSec = Math.floor(Date.now() / 1000)
+        const localPreview =
+          env.ALLOW_LOCAL_PREVIEW_NO_AUTH === '1' &&
+          !env.CONTROL_PLANE_ADMIN_TOKEN &&
+          (url.hostname === 'localhost' || url.hostname === '127.0.0.1')
+        const authResponse = await oidc.handle(request, env, nowSec, localPreview)
+        if (authResponse) return authResponse
+        let adminSession: AdminSession | null = null
+        if (url.pathname.startsWith('/v1/admin/') && !isAuthorizedAdminRequest(request, url, env)) {
+          adminSession = await oidc.readSession(request, env, nowSec)
+          if (!adminSession)
+            return Response.json(
+              { error: 'UNAUTHORIZED_ADMIN' },
+              { status: 401, headers: { 'cache-control': 'no-store' } }
+            )
+          if (
+            request.method !== 'GET' &&
+            request.method !== 'HEAD' &&
+            !oidc.validCsrf(request, env, adminSession)
+          ) {
+            return Response.json(
+              { error: 'INVALID_CSRF' },
+              { status: 403, headers: { 'cache-control': 'no-store' } }
+            )
+          }
+        }
 
-      if (request.method === 'GET' && url.pathname === '/healthz') {
-        return Response.json({
-          ok: true,
-          service: 'clinarc-control-plane',
-          jurisdiction: 'eu-uk',
-          d1Bound: Boolean(env.CONTROL_PLANE_DB),
-          r2Bound: Boolean(env.RULE_PACK_BUCKET),
-          pinnedSigningKey: Boolean(env.ED25519_PRIVATE_KEY_PEM?.trim())
-        })
-      }
+        if (request.method === 'GET' && url.pathname === '/healthz') {
+          return Response.json({
+            ok: true,
+            service: 'clinarc-control-plane',
+            jurisdiction: 'eu-uk',
+            d1Bound: Boolean(env.CONTROL_PLANE_DB),
+            r2Bound: Boolean(env.RULE_PACK_BUCKET),
+            pinnedSigningKey: Boolean(env.ED25519_PRIVATE_KEY_PEM?.trim())
+          })
+        }
 
-      // Stripe Checkout completion return page (zero card/PII persistence)
-      if (request.method === 'GET' && url.pathname === '/v1/checkout/return') {
-        const sessionId = url.searchParams.get('session_id') ?? ''
-        if (!CHECKOUT_SESSION_RE.test(sessionId)) {
-          return Response.json({ error: 'INVALID_CHECKOUT_SESSION_ID' }, { status: 400 })
+        // Stripe Checkout completion return page (zero card/PII persistence)
+        if (request.method === 'GET' && url.pathname === '/v1/checkout/return') {
+          const sessionId = url.searchParams.get('session_id') ?? ''
+          if (!CHECKOUT_SESSION_RE.test(sessionId)) {
+            return Response.json({ error: 'INVALID_CHECKOUT_SESSION_ID' }, { status: 400 })
+          }
+          return Response.json({
+            ok: true,
+            checkoutSessionId: sessionId,
+            nextStep: 'REDEEM_SEAT_ACTIVATION_CODE_IN_CLINARC_DESKTOP',
+            endpoint: '/v1/licenses/activate'
+          })
         }
-        return Response.json({
-          ok: true,
-          checkoutSessionId: sessionId,
-          nextStep: 'REDEEM_SEAT_ACTIVATION_CODE_IN_CLINARC_DESKTOP',
-          endpoint: '/v1/licenses/activate'
-        })
-      }
 
-      const signerResolved = resolveSigner(env)
-      if (!signerResolved.ok) {
-        return signerResolved.response
-      }
-      const signer = signerResolved.signer
-      const store = resolveStore(env)
+        const signerResolved = resolveSigner(env)
+        if (!signerResolved.ok) {
+          return signerResolved.response
+        }
+        const signer = signerResolved.signer
+        const store = resolveStore(env)
 
-      // 1. Stripe Webhook Intake (D1 idempotent when bound)
-      if (request.method === 'POST' && url.pathname === '/v1/webhooks/stripe') {
-        const rawBody = await request.text()
-        const sig = request.headers.get('stripe-signature') ?? undefined
-        const secret = env.STRIPE_WEBHOOK_SECRET ?? ''
-        if (!store) {
-          const res = signer.handleStripeWebhook(rawBody, sig, secret, nowSec)
-          return Response.json(res, { status: res.statusHttp })
-        }
-        if (!verifyStripeWebhookSignature(rawBody, sig, secret, nowSec)) {
-          return Response.json({ statusHttp: 401 }, { status: 401 })
-        }
-        const event = JSON.parse(rawBody) as StripeWebhookEvent
-        const recorded = await store.recordStripeWebhookIdempotent({
-          stripeEventId: event.id,
-          eventType: event.type,
-          subscriptionId: event.data.subscriptionId,
-          customerId: event.data.customerId,
-          status: event.data.status,
-          currentPeriodEndSec: event.data.currentPeriodEndSec,
-          nowSec
-        })
-        return Response.json({ statusHttp: 200, duplicate: recorded.duplicate }, { status: 200 })
-      }
-
-      // 2. Desktop Workstation First-Time Seat Activation (/v1/licenses/activate)
-      if (request.method === 'POST' && url.pathname === '/v1/licenses/activate') {
-        let body: unknown
-        try {
-          body = await request.json()
-        } catch {
-          return Response.json({ error: 'INVALID_JSON' }, { status: 400 })
-        }
-        if (!validateSeatActivationRequest(body)) {
-          return Response.json({ error: 'INVALID_ACTIVATION_PAYLOAD' }, { status: 400 })
-        }
-        if (!store) {
-          const out = signer.redeemSeatActivation(body, nowSec)
-          return Response.json(out, { status: out.statusHttp })
-        }
-        const redeemed = await store.redeemSeatActivationCode({
-          codeHashSha256: hashActivationCode(body.activationCode),
-          seatIdCandidate: `seat_${randomBytes(8).toString('hex')}`,
-          deviceFingerprintSha256: body.deviceFingerprintSha256,
-          appVersion: body.appVersion,
-          nowSec
-        })
-        if (!redeemed.ok) {
-          return Response.json({ ok: false, error: redeemed.error }, { status: redeemed.statusHttp })
-        }
-        const lease = signer.signLeasePayload(
-          redeemed.subscriptionId,
-          redeemed.subscriptionStatus,
-          redeemed.currentPeriodEndSec,
-          72
-        )
-        await store.saveIssuedLease(lease, nowSec)
-        return Response.json({
-          ok: true,
-          statusHttp: 200,
-          seatId: redeemed.seatId,
-          subscriptionId: redeemed.subscriptionId,
-          lease,
-          publicKeyPem: signer.publicKeyPem,
-          seatsUsed: redeemed.seatsUsed,
-          maxSeats: redeemed.maxSeats
-        })
-      }
-
-      // Refresh is bound to the existing activated device, never just a subscription identifier.
-      if (request.method === 'POST' && url.pathname === '/v1/licenses/refresh') {
-        const parsed = await readBoundedJson(request)
-        if (!parsed.ok) return parsed.response
-        const body = parsed.body
-        if (body.seatId === undefined || body.deviceFingerprintSha256 === undefined) {
-          return Response.json({ error: 'SEAT_BINDING_REQUIRED' }, { status: 400 })
-        }
-        if (!hasOnlyKeys(body, ['subscriptionId', 'seatId', 'deviceFingerprintSha256']) ||
-            typeof body.subscriptionId !== 'string' || !SUBSCRIPTION_ID_RE.test(body.subscriptionId) ||
-            typeof body.seatId !== 'string' || !/^seat_[a-zA-Z0-9_-]{1,96}$/.test(body.seatId) ||
-            typeof body.deviceFingerprintSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(body.deviceFingerprintSha256)) {
-          return Response.json({ error: 'INVALID_REFRESH_PAYLOAD' }, { status: 400 })
-        }
-        const binding = {
-          subscriptionId: body.subscriptionId, seatId: body.seatId,
-          deviceFingerprintSha256: body.deviceFingerprintSha256, nowSec
-        }
-        const sub = store
-          ? await store.refreshActivatedDeviceSeat(binding)
-          : signer.refreshActivatedDeviceSeat(binding)
-        if (!sub) return Response.json({ error: 'SEAT_NOT_ACTIVE' }, { status: 403 })
-        const lease = signer.signLeasePayload(sub.subscriptionId, sub.status, sub.currentPeriodEndSec, 72)
-        if (store) await store.saveIssuedLease(lease, nowSec)
-        return Response.json({ lease, publicKeyPem: signer.publicKeyPem }, {
-          headers: { 'cache-control': 'no-store' }
-        })
-      }
-
-      // 4. Strict 5-Key Minimal Telemetry Ingress (/v1/events/minimal)
-      if (request.method === 'POST' && url.pathname === '/v1/events/minimal') {
-        const rawText = await request.text()
-        if (rawText.length > 2048) {
-          if (store) await store.recordRejectedIngress('PAYLOAD_TOO_LARGE')
-          else signer.recordRejectedIngress('PAYLOAD_TOO_LARGE')
-          return Response.json({ error: 'PAYLOAD_TOO_LARGE' }, { status: 400 })
-        }
-        let parsed: unknown
-        try {
-          parsed = JSON.parse(rawText)
-        } catch {
-          if (store) await store.recordRejectedIngress('INVALID_JSON')
-          else signer.recordRejectedIngress('INVALID_JSON')
-          return Response.json({ error: 'INVALID_JSON' }, { status: 400 })
-        }
-        if (!store) {
-          const out = signer.ingestMinimalEvent(parsed)
-          return Response.json(out, { status: out.statusHttp })
-        }
-        const check = validateMinimalTelemetryAtIngress(parsed)
-        if (!check.ok) {
-          await store.recordRejectedIngress(
-            normalizeRejectionReasonCode(check.reason ?? 'UNKNOWN_INVALID')
-          )
-          return Response.json({ statusHttp: 400, reason: check.reason }, { status: 400 })
-        }
-        const p = parsed as {
-          eventType: MinimalEventType
-          ruleId?: string
-          status: MinimalEventStatus
-          versionId: string
-        }
-        await store.recordMinimalEvent({
-          eventType: p.eventType,
-          ruleId: p.ruleId,
-          status: p.status,
-          versionId: p.versionId,
-          nowSec
-        })
-        return Response.json({ statusHttp: 202 }, { status: 202 })
-      }
-
-      // 5. Update Manifest & R2 Signed Rule Pack Download
-      if (request.method === 'GET' && url.pathname === '/v1/updates/manifest') {
-        if (!store) {
-          let signed = signer.latestStableRulePack
-          if (!signed) {
-            if (signer.getRulePackBlob(DEFAULT_RULE_PACK_VERSION)) {
-              return Response.json({ error: 'STABLE_RULE_PACK_NOT_AVAILABLE' }, { status: 503 })
+        // 1. Stripe Webhook Intake (D1 idempotent when bound)
+        if (request.method === 'POST' && url.pathname === '/v1/webhooks/stripe') {
+          const secret = env.STRIPE_WEBHOOK_SECRET
+          if (!secret?.trim())
+            return Response.json({ error: 'STRIPE_SECRET_NOT_CONFIGURED' }, { status: 503 })
+          const reader = request.body?.getReader()
+          if (!reader) return Response.json({ error: 'INVALID_STRIPE_EVENT' }, { status: 400 })
+          const chunks: Uint8Array[] = []
+          let length = 0
+          try {
+            while (true) {
+              const next = await reader.read()
+              if (next.done) break
+              length += next.value.byteLength
+              if (length > 262144) {
+                await reader.cancel()
+                return Response.json({ error: 'PAYLOAD_TOO_LARGE' }, { status: 413 })
+              }
+              chunks.push(next.value)
             }
-            signed = signer.signRulePack(DEFAULT_RULE_PACK_VERSION,
-              buildCanonicalRulePackBytes(DEFAULT_RULE_PACK_VERSION))
+          } finally {
+            reader.releaseLock()
+          }
+          const bytes = new Uint8Array(length)
+          let offset = 0
+          for (const chunk of chunks) {
+            bytes.set(chunk, offset)
+            offset += chunk.byteLength
+          }
+          const rawBody = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+          const sig = request.headers.get('stripe-signature') ?? undefined
+          if (!store) {
+            const res = signer.handleStripeWebhook(rawBody, sig, secret, nowSec)
+            return Response.json(res, { status: res.statusHttp })
+          }
+          if (!verifyStripeWebhookSignature(rawBody, sig, secret, nowSec)) {
+            return Response.json({ statusHttp: 401 }, { status: 401 })
+          }
+          const parsed = parseStripeSubscriptionEvent(rawBody)
+          if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 })
+          if ('ignored' in parsed) return Response.json({ statusHttp: 200, ignored: true })
+          const event = parsed.event
+          const recorded = await store.recordStripeWebhookIdempotent({
+            stripeEventId: event.id,
+            eventType: event.type,
+            eventCreatedSec: event.createdSec,
+            subscriptionId: event.data.subscriptionId,
+            customerId: event.data.customerId,
+            status: event.data.status,
+            currentPeriodEndSec: event.data.currentPeriodEndSec,
+            nowSec
+          })
+          return Response.json({ statusHttp: 200, duplicate: recorded.duplicate }, { status: 200 })
+        }
+
+        // 2. Desktop Workstation First-Time Seat Activation (/v1/licenses/activate)
+        if (request.method === 'POST' && url.pathname === '/v1/licenses/activate') {
+          let body: unknown
+          try {
+            body = await request.json()
+          } catch {
+            return Response.json({ error: 'INVALID_JSON' }, { status: 400 })
+          }
+          if (!validateSeatActivationRequest(body)) {
+            return Response.json({ error: 'INVALID_ACTIVATION_PAYLOAD' }, { status: 400 })
+          }
+          if (!store) {
+            const out = signer.redeemSeatActivation(body, nowSec)
+            return Response.json(out, { status: out.statusHttp })
+          }
+          const redeemed = await store.redeemSeatActivationCode({
+            codeHashSha256: hashActivationCode(body.activationCode),
+            seatIdCandidate: `seat_${randomBytes(8).toString('hex')}`,
+            deviceFingerprintSha256: body.deviceFingerprintSha256,
+            appVersion: body.appVersion,
+            nowSec
+          })
+          if (!redeemed.ok) {
+            return Response.json(
+              { ok: false, error: redeemed.error },
+              { status: redeemed.statusHttp }
+            )
+          }
+          const lease = signer.signLeasePayload(
+            redeemed.subscriptionId,
+            redeemed.subscriptionStatus,
+            redeemed.currentPeriodEndSec,
+            72
+          )
+          await store.saveIssuedLease(lease, nowSec)
+          return Response.json({
+            ok: true,
+            statusHttp: 200,
+            seatId: redeemed.seatId,
+            subscriptionId: redeemed.subscriptionId,
+            lease,
+            publicKeyPem: signer.publicKeyPem,
+            seatsUsed: redeemed.seatsUsed,
+            maxSeats: redeemed.maxSeats
+          })
+        }
+
+        // Refresh is bound to the existing activated device, never just a subscription identifier.
+        if (request.method === 'POST' && url.pathname === '/v1/licenses/refresh') {
+          const parsed = await readBoundedJson(request)
+          if (!parsed.ok) return parsed.response
+          const body = parsed.body
+          if (body.seatId === undefined || body.deviceFingerprintSha256 === undefined) {
+            return Response.json({ error: 'SEAT_BINDING_REQUIRED' }, { status: 400 })
+          }
+          if (
+            !hasOnlyKeys(body, ['subscriptionId', 'seatId', 'deviceFingerprintSha256']) ||
+            typeof body.subscriptionId !== 'string' ||
+            !SUBSCRIPTION_ID_RE.test(body.subscriptionId) ||
+            typeof body.seatId !== 'string' ||
+            !/^seat_[a-zA-Z0-9_-]{1,96}$/.test(body.seatId) ||
+            typeof body.deviceFingerprintSha256 !== 'string' ||
+            !/^[a-f0-9]{64}$/.test(body.deviceFingerprintSha256)
+          ) {
+            return Response.json({ error: 'INVALID_REFRESH_PAYLOAD' }, { status: 400 })
+          }
+          const binding = {
+            subscriptionId: body.subscriptionId,
+            seatId: body.seatId,
+            deviceFingerprintSha256: body.deviceFingerprintSha256,
+            nowSec
+          }
+          const sub = store
+            ? await store.refreshActivatedDeviceSeat(binding)
+            : signer.refreshActivatedDeviceSeat(binding)
+          if (!sub) return Response.json({ error: 'SEAT_NOT_ACTIVE' }, { status: 403 })
+          const lease = signer.signLeasePayload(
+            sub.subscriptionId,
+            sub.status,
+            sub.currentPeriodEndSec,
+            72
+          )
+          if (store) await store.saveIssuedLease(lease, nowSec)
+          return Response.json(
+            { lease, publicKeyPem: signer.publicKeyPem },
+            {
+              headers: { 'cache-control': 'no-store' }
+            }
+          )
+        }
+
+        // 4. Strict 5-Key Minimal Telemetry Ingress (/v1/events/minimal)
+        if (request.method === 'POST' && url.pathname === '/v1/events/minimal') {
+          const rawText = await request.text()
+          if (rawText.length > 2048) {
+            if (store) await store.recordRejectedIngress('PAYLOAD_TOO_LARGE')
+            else signer.recordRejectedIngress('PAYLOAD_TOO_LARGE')
+            return Response.json({ error: 'PAYLOAD_TOO_LARGE' }, { status: 400 })
+          }
+          let parsed: unknown
+          try {
+            parsed = JSON.parse(rawText)
+          } catch {
+            if (store) await store.recordRejectedIngress('INVALID_JSON')
+            else signer.recordRejectedIngress('INVALID_JSON')
+            return Response.json({ error: 'INVALID_JSON' }, { status: 400 })
+          }
+          if (!store) {
+            const out = signer.ingestMinimalEvent(parsed)
+            return Response.json(out, { status: out.statusHttp })
+          }
+          const check = validateMinimalTelemetryAtIngress(parsed)
+          if (!check.ok) {
+            await store.recordRejectedIngress(
+              normalizeRejectionReasonCode(check.reason ?? 'UNKNOWN_INVALID')
+            )
+            return Response.json({ statusHttp: 400, reason: check.reason }, { status: 400 })
+          }
+          const p = parsed as {
+            eventType: MinimalEventType
+            ruleId?: string
+            status: MinimalEventStatus
+            versionId: string
+          }
+          await store.recordMinimalEvent({
+            eventType: p.eventType,
+            ruleId: p.ruleId,
+            status: p.status,
+            versionId: p.versionId,
+            nowSec
+          })
+          return Response.json({ statusHttp: 202 }, { status: 202 })
+        }
+
+        // 5. Update Manifest & R2 Signed Rule Pack Download
+        if (request.method === 'GET' && url.pathname === '/v1/updates/manifest') {
+          if (!store) {
+            let signed = signer.latestStableRulePack
+            if (!signed) {
+              if (signer.getRulePackBlob(DEFAULT_RULE_PACK_VERSION)) {
+                return Response.json({ error: 'STABLE_RULE_PACK_NOT_AVAILABLE' }, { status: 503 })
+              }
+              signed = signer.signRulePack(
+                DEFAULT_RULE_PACK_VERSION,
+                buildCanonicalRulePackBytes(DEFAULT_RULE_PACK_VERSION)
+              )
+            }
+            return Response.json({
+              minCompatibleAppVersion: '1.0.0',
+              latestAppVersion: '1.4.1',
+              rulePack: signed,
+              publicKeyPem: signer.publicKeyPem
+            })
+          }
+          let latest = await store.getLatestStableRulePack()
+          if (!latest) {
+            if (!store.hasR2Bucket) {
+              return Response.json({ error: 'RULE_PACK_STORAGE_NOT_CONFIGURED' }, { status: 503 })
+            }
+            const defaultBytes = buildCanonicalRulePackBytes(DEFAULT_RULE_PACK_VERSION)
+            latest = signer.signRulePack(DEFAULT_RULE_PACK_VERSION, defaultBytes, {
+              channel: 'stable',
+              signedAtSec: nowSec
+            })
+            try {
+              await store.saveSignedRulePack(latest, defaultBytes)
+            } catch (error) {
+              if (!(error instanceof RulePackVersionExistsError)) throw error
+              latest = await store.getLatestStableRulePack()
+              if (!latest)
+                return Response.json({ error: 'STABLE_RULE_PACK_NOT_AVAILABLE' }, { status: 503 })
+            }
           }
           return Response.json({
             minCompatibleAppVersion: '1.0.0',
             latestAppVersion: '1.4.1',
-            rulePack: signed,
+            rulePack: latest,
             publicKeyPem: signer.publicKeyPem
           })
         }
-        let latest = await store.getLatestStableRulePack()
-        if (!latest) {
-          if (!store.hasR2Bucket) {
-            return Response.json({ error: 'RULE_PACK_STORAGE_NOT_CONFIGURED' }, { status: 503 })
-          }
-          const defaultBytes = buildCanonicalRulePackBytes(DEFAULT_RULE_PACK_VERSION)
-          latest = signer.signRulePack(DEFAULT_RULE_PACK_VERSION, defaultBytes, { channel: 'stable', signedAtSec: nowSec })
-          try {
-            await store.saveSignedRulePack(latest, defaultBytes)
-          } catch (error) {
-            if (!(error instanceof RulePackVersionExistsError)) throw error
-            latest = await store.getLatestStableRulePack()
-            if (!latest) return Response.json({ error: 'STABLE_RULE_PACK_NOT_AVAILABLE' }, { status: 503 })
-          }
-        }
-        return Response.json({
-          minCompatibleAppVersion: '1.0.0',
-          latestAppVersion: '1.4.1',
-          rulePack: latest,
-          publicKeyPem: signer.publicKeyPem
-        })
-      }
 
-      if (request.method === 'GET' && url.pathname.startsWith('/v1/updates/rule-pack/')) {
-        const version = decodeURIComponent(url.pathname.slice('/v1/updates/rule-pack/'.length))
-        if (!SEMVER_RE.test(version)) {
-          return Response.json({ error: 'INVALID_SEMVER' }, { status: 400 })
-        }
-        if (!store) {
-          const memPack = signer.getRulePackBlob(version)
-          if (!memPack) return Response.json({ error: 'RULE_PACK_NOT_FOUND' }, { status: 404 })
-          return new Response(new TextDecoder().decode(memPack.bytes), {
+        if (request.method === 'GET' && url.pathname.startsWith('/v1/updates/rule-pack/')) {
+          const version = decodeURIComponent(url.pathname.slice('/v1/updates/rule-pack/'.length))
+          if (!SEMVER_RE.test(version)) {
+            return Response.json({ error: 'INVALID_SEMVER' }, { status: 400 })
+          }
+          if (!store) {
+            const memPack = signer.getRulePackBlob(version)
+            if (!memPack) return Response.json({ error: 'RULE_PACK_NOT_FOUND' }, { status: 404 })
+            return new Response(new TextDecoder().decode(memPack.bytes), {
+              status: 200,
+              headers: {
+                'content-type': 'application/json; charset=utf-8',
+                'x-clinarc-sha256': memPack.manifest.sha256,
+                'x-clinarc-ed25519-signature': memPack.manifest.signatureBase64
+              }
+            })
+          }
+          const stored = await store.getSignedRulePackWithObject(version)
+          if (!stored || !stored.bytes) {
+            return Response.json({ error: 'RULE_PACK_NOT_FOUND_IN_R2' }, { status: 404 })
+          }
+          return new Response(new TextDecoder().decode(stored.bytes), {
             status: 200,
             headers: {
               'content-type': 'application/json; charset=utf-8',
-              'x-clinarc-sha256': memPack.manifest.sha256,
-              'x-clinarc-ed25519-signature': memPack.manifest.signatureBase64
+              'x-clinarc-sha256': stored.manifest.sha256,
+              'x-clinarc-ed25519-signature': stored.manifest.signatureBase64
             }
           })
         }
-        const stored = await store.getSignedRulePackWithObject(version)
-        if (!stored || !stored.bytes) {
-          return Response.json({ error: 'RULE_PACK_NOT_FOUND_IN_R2' }, { status: 404 })
-        }
-        return new Response(new TextDecoder().decode(stored.bytes), {
-          status: 200,
-          headers: {
-            'content-type': 'application/json; charset=utf-8',
-            'x-clinarc-sha256': stored.manifest.sha256,
-            'x-clinarc-ed25519-signature': stored.manifest.signatureBase64
-          }
-        })
-      }
 
-      // 6. Public Corpus Fine-Tune Gate (/v1/public-trials/finetune-export)
-      if (request.method === 'POST' && url.pathname === '/v1/public-trials/finetune-export') {
-        const body = (await request.json()) as { sourceId?: string; recordId?: string }
-        if (!store) {
-          const res = signer.enqueueFinetuneCorpus(body.sourceId ?? '', body.recordId ?? '')
+        // 6. Public Corpus Fine-Tune Gate (/v1/public-trials/finetune-export)
+        if (request.method === 'POST' && url.pathname === '/v1/public-trials/finetune-export') {
+          const body = (await request.json()) as { sourceId?: string; recordId?: string }
+          if (!store) {
+            const res = signer.enqueueFinetuneCorpus(body.sourceId ?? '', body.recordId ?? '')
+            return Response.json(res, { status: res.statusHttp })
+          }
+          const res = await store.enqueueFinetuneCorpus(
+            body.sourceId ?? '',
+            body.recordId ?? '',
+            nowSec
+          )
           return Response.json(res, { status: res.statusHttp })
         }
-        const res = await store.enqueueFinetuneCorpus(
-          body.sourceId ?? '',
-          body.recordId ?? '',
-          nowSec
-        )
-        return Response.json(res, { status: res.statusHttp })
-      }
 
-      // Internal operator API; authentication runs before parsing bodies or resolving secrets.
-      if (url.pathname.startsWith('/v1/admin/')) {
-        const adminJson = (body: unknown, status = 200) =>
-          Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
-        const audit = async (actionType: string, targetId: string, summary: string) => {
-          const event = { actionType, targetId, summary, nowSec }
-          if (!store) signer.recordAdminAuditEvent(event)
-        }
-        const auditRecord = (actionType: string, targetId: string, summary: string) => ({ actionType, targetId, summary, nowSec })
-        if (request.method === 'GET' && url.pathname === '/v1/admin/overview') {
-          if (!store) return adminJson(signer.getAdminOverview(nowSec))
-          return adminJson(await store.buildAdminOverview({
-            nowSec,
-            publicKeyPem: signer.publicKeyPem,
-            signingKeyMode: signer.signingKeyMode,
-            issueLeaseForMissing: (subId, status, periodEnd) =>
-              signer.signLeasePayload(subId, status, periodEnd, 72)
-          }))
-        }
-        const routes = new Set([
-          '/v1/admin/leases/issue', '/v1/admin/activations/create',
-          '/v1/admin/activations/revoke', '/v1/admin/seats/release',
-          '/v1/admin/rules/sign', '/v1/admin/ledger/upsert'
-        ])
-        if (request.method !== 'POST' || !routes.has(url.pathname)) {
-          return adminJson({ error: 'ADMIN_ROUTE_NOT_FOUND' }, 404)
-        }
-        const parsed = await readBoundedJson(request, url.pathname.endsWith('/rules/sign') ? 524288 : 32768)
-        if (!parsed.ok) return parsed.response
-        const body = parsed.body
-
-        if (url.pathname === '/v1/admin/leases/issue') {
-          if (!hasOnlyKeys(body, ['subscriptionId', 'offlineGraceHours']) ||
-              typeof body.subscriptionId !== 'string' || !SUBSCRIPTION_ID_RE.test(body.subscriptionId)) {
-            return adminJson({ error: 'INVALID_SUBSCRIPTION_ID' }, 400)
+        // Internal operator API; authentication runs before parsing bodies or resolving secrets.
+        if (url.pathname.startsWith('/v1/admin/')) {
+          const adminJson = (body: unknown, status = 200): Response =>
+            Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
+          const audit = async (
+            actionType: string,
+            targetId: string,
+            summary: string
+          ): Promise<void> => {
+            const event = {
+              actionType,
+              targetId,
+              summary: adminSession
+                ? `[${adminIdentityAuditLabel(adminSession.identity)}] ${summary}`
+                : summary,
+              nowSec
+            }
+            if (!store) signer.recordAdminAuditEvent(event)
           }
-          const graceHours = body.offlineGraceHours === undefined ? 72 : body.offlineGraceHours
-          if (!integerInRange(graceHours, 1, 168)) {
-            return adminJson({ error: 'INVALID_OFFLINE_GRACE_HOURS' }, 400)
+          const auditRecord = (
+            actionType: string,
+            targetId: string,
+            summary: string
+          ): AdminAuditInput => ({
+            actionType,
+            targetId,
+            summary: adminSession
+              ? `[${adminIdentityAuditLabel(adminSession.identity)}] ${summary}`
+              : summary,
+            nowSec
+          })
+          if (request.method === 'GET' && url.pathname === '/v1/admin/overview') {
+            if (!store) return adminJson(signer.getAdminOverview(nowSec))
+            return adminJson(
+              await store.buildAdminOverview({
+                nowSec,
+                publicKeyPem: signer.publicKeyPem,
+                signingKeyMode: signer.signingKeyMode,
+                issueLeaseForMissing: (subId, status, periodEnd) =>
+                  signer.signLeasePayload(subId, status, periodEnd, 72)
+              })
+            )
           }
-          const sub = store ? await store.getSubscription(body.subscriptionId) : signer.getSubscription(body.subscriptionId)
-          if (!sub) return adminJson({ error: 'SUBSCRIPTION_NOT_FOUND' }, 404)
-          const lease = store
-            ? signer.signLeasePayload(sub.subscriptionId, sub.status, sub.currentPeriodEndSec, graceHours)
-            : signer.issueLicenseLease(sub.subscriptionId, graceHours)
-          if (store) await store.saveIssuedLease(lease, nowSec,
-            auditRecord('ISSUE_LEASE', sub.subscriptionId, `Issued license lease with ${graceHours}h offline grace`))
-          await audit('ISSUE_LEASE', sub.subscriptionId, `Issued license lease with ${graceHours}h offline grace`)
-          return adminJson({ lease, publicKeyPem: signer.publicKeyPem })
-        }
-
-        if (url.pathname === '/v1/admin/activations/create') {
-          if (!hasOnlyKeys(body, ['subscriptionId', 'maxSeats', 'ttlDays']) ||
-              typeof body.subscriptionId !== 'string' || !SUBSCRIPTION_ID_RE.test(body.subscriptionId)) {
-            return adminJson({ error: 'INVALID_SUBSCRIPTION_ID' }, 400)
+          const routes = new Set([
+            '/v1/admin/leases/issue',
+            '/v1/admin/activations/create',
+            '/v1/admin/activations/revoke',
+            '/v1/admin/seats/release',
+            '/v1/admin/rules/sign',
+            '/v1/admin/ledger/upsert'
+          ])
+          if (request.method !== 'POST' || !routes.has(url.pathname)) {
+            return adminJson({ error: 'ADMIN_ROUTE_NOT_FOUND' }, 404)
           }
-          const maxSeats = body.maxSeats === undefined ? 5 : body.maxSeats
-          const ttlDays = body.ttlDays === undefined ? 30 : body.ttlDays
-          if (!integerInRange(maxSeats, 1, 500) || !integerInRange(ttlDays, 1, 365)) {
-            return adminJson({ error: 'INVALID_ACTIVATION_LIMITS' }, 400)
-          }
-          const sub = store ? await store.getSubscription(body.subscriptionId) : signer.getSubscription(body.subscriptionId)
-          if (!sub) return adminJson({ error: 'SUBSCRIPTION_NOT_FOUND' }, 404)
-          if (sub.status !== 'active' && sub.status !== 'trialing') {
-            return adminJson({ error: 'SUBSCRIPTION_NOT_ENTITLED' }, 403)
-          }
-          if (!store) {
-            const created = signer.issueSeatActivationCode({ subscriptionId: sub.subscriptionId, maxSeats, ttlDays, nowSec })
-            await audit('MINT_SEAT_CODE', created.codePrefix, `Issued ${maxSeats}-seat activation code`)
-            return adminJson(created, 201)
-          }
-          const token = generateSeatActivationCodeToken()
-          const expiresAtSec = nowSec + ttlDays * 86400
-          await store.createSeatActivationCode({
-            codeHashSha256: token.codeHashSha256, codePrefix: token.codePrefix,
-            subscriptionId: sub.subscriptionId, maxSeats, expiresAtSec, createdAtSec: nowSec
-          }, auditRecord('MINT_SEAT_CODE', token.codePrefix, `Issued ${maxSeats}-seat activation code`))
-          await audit('MINT_SEAT_CODE', token.codePrefix, `Issued ${maxSeats}-seat activation code`)
-          return adminJson({
-            activationCode: token.activationCode, codePrefix: token.codePrefix,
-            subscriptionId: sub.subscriptionId, maxSeats, expiresAtSec
-          }, 201)
-        }
-
-        if (url.pathname === '/v1/admin/activations/revoke') {
-          if (!hasOnlyKeys(body, ['codePrefix']) || typeof body.codePrefix !== 'string' ||
-              !isValidActivationCodePrefix(body.codePrefix)) {
-            return adminJson({ error: 'INVALID_ACTIVATION_CODE_PREFIX' }, 400)
-          }
-          const codePrefix = body.codePrefix.trim().toUpperCase()
-          const result = store
-            ? await store.revokeSeatActivationCode(codePrefix,
-                auditRecord('REVOKE_SEAT_CODE', codePrefix, 'Revoked activation code for future redemptions'))
-            : signer.revokeSeatActivationCode(codePrefix)
-          if (result === 'NOT_FOUND') return adminJson({ error: 'ACTIVATION_CODE_NOT_FOUND' }, 404)
-          if (result === 'AMBIGUOUS') return adminJson({ error: 'AMBIGUOUS_ACTIVATION_CODE_PREFIX' }, 409)
-          await audit('REVOKE_SEAT_CODE', codePrefix, 'Revoked activation code for future redemptions')
-          return adminJson({ ok: true, codePrefix })
-        }
-
-        if (url.pathname === '/v1/admin/seats/release') {
-          if (!hasOnlyKeys(body, ['seatId']) || typeof body.seatId !== 'string' ||
-              !/^seat_[a-zA-Z0-9_-]{1,96}$/.test(body.seatId)) {
-            return adminJson({ error: 'INVALID_SEAT_ID' }, 400)
-          }
-          const result = store
-            ? await store.releaseActivatedDeviceSeat(body.seatId,
-                auditRecord('RELEASE_DEVICE_SEAT', body.seatId, 'Released device seat; existing offline lease retains its signed expiry'))
-            : signer.releaseActivatedDeviceSeat(body.seatId)
-          if (!result.released) return adminJson({ error: 'SEAT_NOT_FOUND' }, 404)
-          await audit('RELEASE_DEVICE_SEAT', body.seatId, 'Released device seat; existing offline lease retains its signed expiry')
-          return adminJson({ ok: true, seatId: body.seatId, subscriptionId: result.subscriptionId, capacityRestored: result.capacityRestored === true })
-        }
-
-        if (url.pathname === '/v1/admin/rules/sign') {
-          if (!hasOnlyKeys(body, ['version', 'channel', 'rulePackJson']) ||
-              typeof body.version !== 'string' || body.version.length > 96 || !SEMVER_RE.test(body.version)) {
-            return adminJson({ error: 'INVALID_SEMVER' }, 400)
-          }
-          const channel = body.channel === undefined ? 'stable' : body.channel
-          if (channel !== 'stable' && channel !== 'canary') {
-            return adminJson({ error: 'INVALID_RELEASE_CHANNEL' }, 400)
-          }
-          if (body.rulePackJson !== undefined && typeof body.rulePackJson !== 'string') {
-            return adminJson({ error: 'INVALID_RULE_PACK_JSON' }, 400)
-          }
-          const checked = validateAndNormalizeRulePackJson(
-            (body.rulePackJson as string | undefined) ?? buildCanonicalRulePackJsonString(body.version),
-            body.version
+          const parsed = await readBoundedJson(
+            request,
+            url.pathname.endsWith('/rules/sign') ? 524288 : 32768
           )
-          if (!checked.ok) return adminJson({ error: checked.error }, 400)
-          if (store && !store.hasR2Bucket) {
-            return adminJson({ error: 'RULE_PACK_STORAGE_NOT_CONFIGURED' }, 503)
+          if (!parsed.ok) return parsed.response
+          const body = parsed.body
+
+          if (url.pathname === '/v1/admin/leases/issue') {
+            if (
+              !hasOnlyKeys(body, ['subscriptionId', 'offlineGraceHours']) ||
+              typeof body.subscriptionId !== 'string' ||
+              !SUBSCRIPTION_ID_RE.test(body.subscriptionId)
+            ) {
+              return adminJson({ error: 'INVALID_SUBSCRIPTION_ID' }, 400)
+            }
+            const graceHours = body.offlineGraceHours === undefined ? 72 : body.offlineGraceHours
+            if (!integerInRange(graceHours, 1, 168)) {
+              return adminJson({ error: 'INVALID_OFFLINE_GRACE_HOURS' }, 400)
+            }
+            const sub = store
+              ? await store.getSubscription(body.subscriptionId)
+              : signer.getSubscription(body.subscriptionId)
+            if (!sub) return adminJson({ error: 'SUBSCRIPTION_NOT_FOUND' }, 404)
+            const lease = store
+              ? signer.signLeasePayload(
+                  sub.subscriptionId,
+                  sub.status,
+                  sub.currentPeriodEndSec,
+                  graceHours
+                )
+              : signer.issueLicenseLease(sub.subscriptionId, graceHours)
+            if (store)
+              await store.saveIssuedLease(
+                lease,
+                nowSec,
+                auditRecord(
+                  'ISSUE_LEASE',
+                  sub.subscriptionId,
+                  `Issued license lease with ${graceHours}h offline grace`
+                )
+              )
+            await audit(
+              'ISSUE_LEASE',
+              sub.subscriptionId,
+              `Issued license lease with ${graceHours}h offline grace`
+            )
+            return adminJson({ lease, publicKeyPem: signer.publicKeyPem })
           }
-          const existing = store
-            ? await store.getSignedRulePackWithObject(body.version)
-            : signer.getRulePackBlob(body.version)
-          if (existing) return adminJson({ error: 'RULE_PACK_VERSION_EXISTS' }, 409)
-          const manifest = signer.signRulePack(body.version, checked.bytes, { channel, signedAtSec: nowSec })
-          if (store) await store.saveSignedRulePack(manifest, checked.bytes,
-            auditRecord('SIGN_RULE_PACK', body.version, `Signed ${checked.ruleCount}-rule pack (${channel})`))
-          await audit('SIGN_RULE_PACK', body.version, `Signed ${checked.ruleCount}-rule pack (${channel})`)
-          return adminJson({ manifest, ruleCount: checked.ruleCount }, 201)
+
+          if (url.pathname === '/v1/admin/activations/create') {
+            if (
+              !hasOnlyKeys(body, ['subscriptionId', 'maxSeats', 'ttlDays']) ||
+              typeof body.subscriptionId !== 'string' ||
+              !SUBSCRIPTION_ID_RE.test(body.subscriptionId)
+            ) {
+              return adminJson({ error: 'INVALID_SUBSCRIPTION_ID' }, 400)
+            }
+            const maxSeats = body.maxSeats === undefined ? 5 : body.maxSeats
+            const ttlDays = body.ttlDays === undefined ? 30 : body.ttlDays
+            if (!integerInRange(maxSeats, 1, 500) || !integerInRange(ttlDays, 1, 365)) {
+              return adminJson({ error: 'INVALID_ACTIVATION_LIMITS' }, 400)
+            }
+            const sub = store
+              ? await store.getSubscription(body.subscriptionId)
+              : signer.getSubscription(body.subscriptionId)
+            if (!sub) return adminJson({ error: 'SUBSCRIPTION_NOT_FOUND' }, 404)
+            if (sub.status !== 'active' && sub.status !== 'trialing') {
+              return adminJson({ error: 'SUBSCRIPTION_NOT_ENTITLED' }, 403)
+            }
+            if (!store) {
+              const created = signer.issueSeatActivationCode({
+                subscriptionId: sub.subscriptionId,
+                maxSeats,
+                ttlDays,
+                nowSec
+              })
+              await audit(
+                'MINT_SEAT_CODE',
+                created.codePrefix,
+                `Issued ${maxSeats}-seat activation code`
+              )
+              return adminJson(created, 201)
+            }
+            const token = generateSeatActivationCodeToken()
+            const expiresAtSec = nowSec + ttlDays * 86400
+            await store.createSeatActivationCode(
+              {
+                codeHashSha256: token.codeHashSha256,
+                codePrefix: token.codePrefix,
+                subscriptionId: sub.subscriptionId,
+                maxSeats,
+                expiresAtSec,
+                createdAtSec: nowSec
+              },
+              auditRecord(
+                'MINT_SEAT_CODE',
+                token.codePrefix,
+                `Issued ${maxSeats}-seat activation code`
+              )
+            )
+            await audit(
+              'MINT_SEAT_CODE',
+              token.codePrefix,
+              `Issued ${maxSeats}-seat activation code`
+            )
+            return adminJson(
+              {
+                activationCode: token.activationCode,
+                codePrefix: token.codePrefix,
+                subscriptionId: sub.subscriptionId,
+                maxSeats,
+                expiresAtSec
+              },
+              201
+            )
+          }
+
+          if (url.pathname === '/v1/admin/activations/revoke') {
+            if (
+              !hasOnlyKeys(body, ['codePrefix']) ||
+              typeof body.codePrefix !== 'string' ||
+              !isValidActivationCodePrefix(body.codePrefix)
+            ) {
+              return adminJson({ error: 'INVALID_ACTIVATION_CODE_PREFIX' }, 400)
+            }
+            const codePrefix = body.codePrefix.trim().toUpperCase()
+            const result = store
+              ? await store.revokeSeatActivationCode(
+                  codePrefix,
+                  auditRecord(
+                    'REVOKE_SEAT_CODE',
+                    codePrefix,
+                    'Revoked activation code for future redemptions'
+                  )
+                )
+              : signer.revokeSeatActivationCode(codePrefix)
+            if (result === 'NOT_FOUND')
+              return adminJson({ error: 'ACTIVATION_CODE_NOT_FOUND' }, 404)
+            if (result === 'AMBIGUOUS')
+              return adminJson({ error: 'AMBIGUOUS_ACTIVATION_CODE_PREFIX' }, 409)
+            await audit(
+              'REVOKE_SEAT_CODE',
+              codePrefix,
+              'Revoked activation code for future redemptions'
+            )
+            return adminJson({ ok: true, codePrefix })
+          }
+
+          if (url.pathname === '/v1/admin/seats/release') {
+            if (
+              !hasOnlyKeys(body, ['seatId']) ||
+              typeof body.seatId !== 'string' ||
+              !/^seat_[a-zA-Z0-9_-]{1,96}$/.test(body.seatId)
+            ) {
+              return adminJson({ error: 'INVALID_SEAT_ID' }, 400)
+            }
+            const result = store
+              ? await store.releaseActivatedDeviceSeat(
+                  body.seatId,
+                  auditRecord(
+                    'RELEASE_DEVICE_SEAT',
+                    body.seatId,
+                    'Released device seat; existing offline lease retains its signed expiry'
+                  )
+                )
+              : signer.releaseActivatedDeviceSeat(body.seatId)
+            if (!result.released) return adminJson({ error: 'SEAT_NOT_FOUND' }, 404)
+            await audit(
+              'RELEASE_DEVICE_SEAT',
+              body.seatId,
+              'Released device seat; existing offline lease retains its signed expiry'
+            )
+            return adminJson({
+              ok: true,
+              seatId: body.seatId,
+              subscriptionId: result.subscriptionId,
+              capacityRestored: result.capacityRestored === true
+            })
+          }
+
+          if (url.pathname === '/v1/admin/rules/sign') {
+            if (
+              !hasOnlyKeys(body, ['version', 'channel', 'rulePackJson']) ||
+              typeof body.version !== 'string' ||
+              body.version.length > 96 ||
+              !SEMVER_RE.test(body.version)
+            ) {
+              return adminJson({ error: 'INVALID_SEMVER' }, 400)
+            }
+            const channel = body.channel === undefined ? 'stable' : body.channel
+            if (channel !== 'stable' && channel !== 'canary') {
+              return adminJson({ error: 'INVALID_RELEASE_CHANNEL' }, 400)
+            }
+            if (body.rulePackJson !== undefined && typeof body.rulePackJson !== 'string') {
+              return adminJson({ error: 'INVALID_RULE_PACK_JSON' }, 400)
+            }
+            const checked = validateAndNormalizeRulePackJson(
+              (body.rulePackJson as string | undefined) ??
+                buildCanonicalRulePackJsonString(body.version),
+              body.version
+            )
+            if (!checked.ok) return adminJson({ error: checked.error }, 400)
+            if (store && !store.hasR2Bucket) {
+              return adminJson({ error: 'RULE_PACK_STORAGE_NOT_CONFIGURED' }, 503)
+            }
+            const existing = store
+              ? await store.getSignedRulePackWithObject(body.version)
+              : signer.getRulePackBlob(body.version)
+            if (existing) return adminJson({ error: 'RULE_PACK_VERSION_EXISTS' }, 409)
+            const manifest = signer.signRulePack(body.version, checked.bytes, {
+              channel,
+              signedAtSec: nowSec
+            })
+            if (store)
+              await store.saveSignedRulePack(
+                manifest,
+                checked.bytes,
+                auditRecord(
+                  'SIGN_RULE_PACK',
+                  body.version,
+                  `Signed ${checked.ruleCount}-rule pack (${channel})`
+                )
+              )
+            await audit(
+              'SIGN_RULE_PACK',
+              body.version,
+              `Signed ${checked.ruleCount}-rule pack (${channel})`
+            )
+            return adminJson({ manifest, ruleCount: checked.ruleCount }, 201)
+          }
+
+          if (
+            !hasOnlyKeys(body, [
+              'sourceId',
+              'source',
+              'rightsHolder',
+              'version',
+              'canDownload',
+              'canProcess',
+              'canUploadThirdParty',
+              'canTrain',
+              'canRedistribute',
+              'signingRequirementsAndEvidence'
+            ]) ||
+            !validateControlPlaneLedgerEntry(body)
+          ) {
+            return adminJson({ error: 'INVALID_LEDGER_ENTRY' }, 400)
+          }
+          if (store)
+            await store.upsertLedgerEntry(
+              body,
+              nowSec,
+              auditRecord(
+                'UPSERT_LICENSE_LEDGER',
+                body.sourceId,
+                'Updated license ledger permissions'
+              )
+            )
+          else signer.upsertLedgerEntry(body)
+          await audit('UPSERT_LICENSE_LEDGER', body.sourceId, 'Updated license ledger permissions')
+          return adminJson({ ok: true, sourceId: body.sourceId })
         }
 
-        if (!hasOnlyKeys(body, [
-          'sourceId', 'source', 'rightsHolder', 'version', 'canDownload', 'canProcess',
-          'canUploadThirdParty', 'canTrain', 'canRedistribute', 'signingRequirementsAndEvidence'
-        ]) || !validateControlPlaneLedgerEntry(body)) {
-          return adminJson({ error: 'INVALID_LEDGER_ENTRY' }, 400)
+        if (request.method === 'GET' && env.ASSETS) {
+          return env.ASSETS.fetch(request)
         }
-        if (store) await store.upsertLedgerEntry(body, nowSec,
-          auditRecord('UPSERT_LICENSE_LEDGER', body.sourceId, 'Updated license ledger permissions'))
-        else signer.upsertLedgerEntry(body)
-        await audit('UPSERT_LICENSE_LEDGER', body.sourceId, 'Updated license ledger permissions')
-        return adminJson({ ok: true, sourceId: body.sourceId })
-      }
 
-      if (request.method === 'GET' && env.ASSETS) {
-        return env.ASSETS.fetch(request)
-      }
-
-      return Response.json({ error: 'NOT_FOUND' }, { status: 404 })
+        return Response.json({ error: 'NOT_FOUND' }, { status: 404 })
       } catch (error) {
         if (error instanceof RulePackVersionExistsError) {
           return Response.json({ error: 'RULE_PACK_VERSION_EXISTS' }, { status: 409 })

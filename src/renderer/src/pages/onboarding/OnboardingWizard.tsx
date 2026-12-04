@@ -612,7 +612,7 @@ const OnboardingWizard = ({
           ref={dialogRef}
           role="dialog"
           aria-modal="true"
-          aria-label={t('Open-Science onboarding')}
+          aria-label={t('{{appName}} onboarding', { appName: APP.name })}
           tabIndex={-1}
           className={cn(
             'relative z-1 max-h-[min(840px,calc(100svh_-_1.5rem))] overflow-hidden rounded-[1.25rem] border-0 bg-bg-000 shadow-onboarding-shell outline-none transition-[width,max-height] duration-520 ease-onboarding motion-reduce:transition-none onboarding-narrow:w-[calc(100vw_-_1rem)] onboarding-narrow:max-h-[calc(100svh_-_1rem)] onboarding-narrow:rounded-2xl',
@@ -676,14 +676,20 @@ const OnboardingWizard = ({
   return (
     <main className="h-svh overflow-y-auto bg-bg-10 text-text-000">
       <div className="mx-auto min-h-full w-full max-w-[1040px] px-4 py-5 sm:px-8 sm:py-7">
-        <a
-          href={APP.links.website}
-          target="_blank"
-          rel="noreferrer"
-          className="font-serif text-[26px] font-medium leading-none tracking-[-0.02em] text-text-000 transition-colors duration-150 ease-out hover:text-text-100"
-        >
-          Open-Science
-        </a>
+        {APP.links.website ? (
+          <a
+            href={APP.links.website}
+            target="_blank"
+            rel="noreferrer"
+            className="font-serif text-[26px] font-medium leading-none tracking-[-0.02em] text-text-000 transition-colors duration-150 ease-out hover:text-text-100"
+          >
+            {APP.name}
+          </a>
+        ) : (
+          <span className="font-serif text-[26px] font-medium leading-none tracking-[-0.02em] text-text-000">
+            {APP.name}
+          </span>
+        )}
 
         <div
           data-onboarding-layout="split"

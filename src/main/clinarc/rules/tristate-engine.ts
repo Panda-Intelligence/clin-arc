@@ -35,6 +35,7 @@ export interface RuleFactItem {
   readonly unit?: string
   readonly operator?: '>=' | '<=' | '>' | '<' | '='
   readonly threshold?: number
+  readonly thresholdUnit?: string
   readonly expectedCount?: number
   readonly isProcedureMention?: boolean
   readonly totalVisits?: number
@@ -77,7 +78,12 @@ export function loadVersionedRulePack(jsonPath: string): {
   const raw = readFileSync(jsonPath, 'utf8')
   const sha256 = createHash('sha256').update(raw, 'utf8').digest('hex')
   const pack = JSON.parse(raw) as VersionedRulePack
-  if (!pack.packId || !pack.rulePackVersion || !Array.isArray(pack.rules) || pack.rules.length === 0) {
+  if (
+    !pack.packId ||
+    !pack.rulePackVersion ||
+    !Array.isArray(pack.rules) ||
+    pack.rules.length === 0
+  ) {
     throw new Error(`Invalid rule pack structure in ${jsonPath}`)
   }
   return { pack, sha256 }
@@ -87,6 +93,78 @@ function worstStatus(a: ParseStatus, b: ParseStatus): ParseStatus {
   if (a === 'PARSE_FAILED' || b === 'PARSE_FAILED') return 'PARSE_FAILED'
   if (a === 'PARSE_DEGRADED' || b === 'PARSE_DEGRADED') return 'PARSE_DEGRADED'
   return 'PARSED_CLEAN'
+}
+
+interface EligibilityInterval {
+  readonly lower: number
+  readonly upper: number
+  readonly lowerInclusive: boolean
+  readonly upperInclusive: boolean
+  readonly unit: string
+}
+
+function eligibilityInterval(fact: RuleFactItem, key: string): EligibilityInterval | undefined {
+  if (!Number.isFinite(fact.threshold)) return undefined
+  const rawUnit = fact.thresholdUnit?.trim().toLowerCase().replace(/\s+/g, '')
+  let unit = rawUnit
+  let value = fact.threshold!
+  if (key === 'age') {
+    if (rawUnit && /^(?:years?|yrs?)$/.test(rawUnit)) unit = 'years'
+    else if (rawUnit && /^(?:months?|mos?)$/.test(rawUnit)) {
+      unit = 'years'
+      value /= 12
+    }
+  }
+  if (!unit && key === 'ecog') unit = 'score'
+  if (!unit) return undefined
+  return {
+    lower: fact.operator === '<' || fact.operator === '<=' ? -Infinity : value,
+    upper: fact.operator === '>' || fact.operator === '>=' ? Infinity : value,
+    lowerInclusive: fact.operator === '>=' || fact.operator === '=',
+    upperInclusive: fact.operator === '<=' || fact.operator === '=',
+    unit
+  }
+}
+
+function hasSameEligibilityScope(left: RuleFactItem, right: RuleFactItem): boolean {
+  const scopeOf = (fact: RuleFactItem): string | undefined => {
+    const heading = fact.evidence.sectionHeading?.trim().toLowerCase()
+    const text = `${heading ?? ''} ${fact.evidence.verbatimQuote}`
+    // Only unqualified, standalone threshold clauses establish a conjunctive range.
+    // Population/condition prose needs structured scope evidence before a definite conflict.
+    const clause = fact.evidence.verbatimQuote.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, '')
+    const isStandaloneThreshold =
+      /^(?:Age|ANC|Platelets|Hemoglobin|eGFR|ECOG|ALT|AST|Bilirubin)\s*(?:>=|<=|>|<|≥|≤|=)\s*\d+(?:\.\d+)?(?:\s*[^\s.;]+)?[.;]?$/i.test(
+        clause
+      )
+    if (
+      !isStandaloneThreshold ||
+      !heading ||
+      !/\b(?:eligibility|inclusion|criteria|cohort|arm|population)\b/.test(heading) ||
+      fact.isConditional ||
+      /\b(?:exclusion|exclude[ds]?|ineligible|unless|except|if|either|or)\b/i.test(text)
+    )
+      return undefined
+    const populations = Array.from(
+      text.matchAll(/\b(?:cohort|arm|group|part)\s+[a-z0-9]+\b/gi)
+    ).map((match) => match[0].toLowerCase())
+    return JSON.stringify([
+      fact.evidence.documentId,
+      fact.evidence.versionId,
+      fact.evidence.sha256,
+      heading,
+      [...new Set(populations)].sort()
+    ])
+  }
+  const leftScope = scopeOf(left)
+  return leftScope !== undefined && leftScope === scopeOf(right)
+}
+
+function intervalsOverlap(left: EligibilityInterval, right: EligibilityInterval): boolean {
+  if (left.upper < right.lower || right.upper < left.lower) return false
+  if (left.upper === right.lower && !(left.upperInclusive && right.lowerInclusive)) return false
+  if (right.upper === left.lower && !(right.upperInclusive && left.lowerInclusive)) return false
+  return true
 }
 
 export function evaluateConsistencyBundle(
@@ -145,7 +223,9 @@ export function evaluateConsistencyBundle(
         const sf = soa.facts.find(
           (f) =>
             f.visitLabel?.toLowerCase() === pf.visitLabel?.toLowerCase() &&
-            (normKey(f.key) === normKey(pf.key) || pf.key.startsWith('visit_') || Boolean(f.anchorEvent))
+            (normKey(f.key) === normKey(pf.key) ||
+              pf.key.startsWith('visit_') ||
+              Boolean(f.anchorEvent))
         )
         if (!sf) continue
         if (pf.parseStatus !== 'PARSED_CLEAN' || sf.parseStatus !== 'PARSED_CLEAN') {
@@ -280,17 +360,60 @@ export function evaluateConsistencyBundle(
       const proto = docs.find((d) => d.role === 'PROTOCOL')
       if (!proto) continue
       const byKey = new Map<string, RuleFactItem[]>()
-      for (const f of proto.facts.filter((x) => x.threshold !== undefined && x.operator !== undefined)) {
+      for (const f of proto.facts.filter(
+        (x) => x.threshold !== undefined && x.operator !== undefined
+      )) {
         const k = normKey(f.key)
         const list = byKey.get(k) ?? []
         list.push(f)
         byKey.set(k, list)
       }
       for (const [key, items] of byKey.entries()) {
-        if (items.length < 2) continue
-        const first = items[0]
-        for (const other of items.slice(1)) {
-          if (first.operator !== other.operator || first.threshold !== other.threshold) {
+        for (let i = 0; i < items.length; i += 1) {
+          const first = items[i]
+          for (const other of items.slice(i + 1)) {
+            const parseStatus = worstStatus(
+              proto.parseStatus,
+              worstStatus(first.parseStatus, other.parseStatus)
+            )
+            const left = eligibilityInterval(first, key)
+            const right = eligibilityInterval(other, key)
+            if (parseStatus !== 'PARSED_CLEAN') {
+              findings.push(
+                buildFinding(
+                  nextId(),
+                  rule,
+                  packInfo.sha256,
+                  'INSUFFICIENT_EVIDENCE',
+                  parseStatus,
+                  `Eligibility thresholds for "${key}" cannot be compared reliably.`,
+                  'One or both threshold sources have incomplete parse quality.',
+                  [first.evidence, other.evidence]
+                )
+              )
+              continue
+            }
+            if (
+              !left ||
+              !right ||
+              left.unit !== right.unit ||
+              !hasSameEligibilityScope(first, other)
+            ) {
+              findings.push(
+                buildFinding(
+                  nextId(),
+                  rule,
+                  packInfo.sha256,
+                  'NEEDS_HUMAN_VERIFICATION',
+                  'PARSED_CLEAN',
+                  `Verify the units and applicable population for "${key}" thresholds.`,
+                  'The available evidence does not establish comparable units and the same inclusion scope; different cutoffs alone do not prove a conflict.',
+                  [first.evidence, other.evidence]
+                )
+              )
+              continue
+            }
+            if (intervalsOverlap(left, right)) continue
             findings.push(
               buildFinding(
                 nextId(),
@@ -299,7 +422,7 @@ export function evaluateConsistencyBundle(
                 'CONFLICT',
                 'PARSED_CLEAN',
                 `Eligibility threshold conflict for "${key}": ${first.operator} ${first.threshold} vs ${other.operator} ${other.threshold}.`,
-                'Conflicting numeric cutoff or inequality operator within Protocol.',
+                'The eligibility intervals have an empty intersection under the same inclusion scope and comparable units.',
                 [first.evidence, other.evidence]
               )
             )
@@ -332,7 +455,7 @@ export function evaluateConsistencyBundle(
               worstStatus(pf.parseStatus, soa.parseStatus),
               `Cannot verify SoA schedule frequency for "${pf.key}" due to degraded/failed parse.`,
               'Protocol prose or SoA table slice has incomplete parse quality.',
-              [pf.evidence, ...(soa.facts.slice(0, 1).map((f) => f.evidence))]
+              [pf.evidence, ...soa.facts.slice(0, 1).map((f) => f.evidence)]
             )
           )
           continue
@@ -406,9 +529,7 @@ export function evaluateConsistencyBundle(
         (refVisitCount !== undefined || refBloodFact !== undefined)
       ) {
         const refEv =
-          explicitRefVisitFact?.evidence ??
-          refBloodFact?.evidence ??
-          soa?.facts[0]?.evidence
+          explicitRefVisitFact?.evidence ?? refBloodFact?.evidence ?? soa?.facts[0]?.evidence
         if (refEv) {
           findings.push(
             buildFinding(
@@ -466,12 +587,7 @@ export function evaluateConsistencyBundle(
         )
       }
 
-      if (
-        !icfVisitFact &&
-        !icfBloodFact &&
-        icf.facts.length > 0 &&
-        distinctSoaVisits.size >= 4
-      ) {
+      if (!icfVisitFact && !icfBloodFact && icf.facts.length > 0 && distinctSoaVisits.size >= 4) {
         const firstSoaEv = soa?.facts[0]?.evidence
         const firstIcfEv = icf.facts[0]?.evidence
         if (firstSoaEv && firstIcfEv) {
@@ -499,9 +615,7 @@ export function evaluateConsistencyBundle(
         .flatMap((d) =>
           d.facts.filter(
             (f) =>
-              f.sampleSizeN !== undefined ||
-              f.armRatio !== undefined ||
-              f.armCount !== undefined
+              f.sampleSizeN !== undefined || f.armRatio !== undefined || f.armCount !== undefined
           )
         )
 

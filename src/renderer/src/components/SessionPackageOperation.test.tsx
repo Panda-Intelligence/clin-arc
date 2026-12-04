@@ -1999,7 +1999,7 @@ it('shows the Desktop handoff without an approval control in the local Web UI', 
   })
   usePackageOperationStore.getState().receive(sensitiveReview)
   await act(async () => root.render(<SessionPackageOperation />))
-  expect(document.body.textContent).toContain('Open Open-Science Desktop to review this export.')
+  expect(document.body.textContent).toContain('Open ClinArc Desktop to review this export.')
   expect(document.querySelector('input[type="checkbox"]')).toBeNull()
   expect(document.body.textContent).not.toContain('Export anyway')
 })

@@ -99,7 +99,8 @@ export class MacSparkleUpdate {
         { signal }
       )
     },
-    private readonly verifyBundle = verifyApp
+    private readonly verifyBundle = verifyApp,
+    private readonly manifestUrl: string | undefined = APP.update.manifestUrl
   ) {
     this.installedIdentity = lstatSync(sourceBundle, { bigint: true })
     this.key = createPublicKey({
@@ -240,7 +241,8 @@ export class MacSparkleUpdate {
     }
     let verifiedBytes = await this.cached(offer)
     if (!verifiedBytes) {
-      const url = new URL(offer.url + '.from-' + patch.from + '.delta', APP.update.manifestUrl)
+      if (!this.manifestUrl) return false
+      const url = new URL(offer.url + '.from-' + patch.from + '.delta', this.manifestUrl)
       const response = await this.request(url, {
         signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]),
         redirect: 'error'

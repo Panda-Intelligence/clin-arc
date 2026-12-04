@@ -151,7 +151,7 @@ test('keeps the provider tray translucent in both themes and sizes each step to 
   )
   expect(await connect.evaluate((el) => getComputedStyle(el).maxHeight)).toBe(
     await page
-      .getByRole('dialog', { name: 'Open-Science onboarding' })
+      .getByRole('dialog', { name: 'ClinArc onboarding' })
       .evaluate((el) => getComputedStyle(el).maxHeight)
   )
   await connect.getByRole('button', { name: 'Advanced options' }).click()
@@ -179,7 +179,7 @@ test('opens the full provider picker with the defaults and completes onboarding'
   await page.evaluate(() => window.api.settings.setAgentFramework({ id: 'codex' }))
   await page.reload()
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  const dialog = page.getByRole('dialog', { name: 'Open-Science onboarding' })
+  const dialog = page.getByRole('dialog', { name: 'ClinArc onboarding' })
   await dialog.getByRole('button', { name: 'Next', exact: true }).click()
   const storage = await page.evaluate(() => window.api.storage.getInfo())
   expect(storage.isDefault).toBe(true)
@@ -257,7 +257,7 @@ test('keeps search and filters pinned above the configured provider and its deta
     }, gateway.baseUrl)
     await page.reload()
     await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' })
-    const dialog = page.getByRole('dialog', { name: 'Open-Science onboarding' })
+    const dialog = page.getByRole('dialog', { name: 'ClinArc onboarding' })
     await dialog.getByRole('button', { name: 'Next', exact: true }).click()
     const advanced = page.getByRole('button', { name: 'Advanced mode', exact: true })
     await dialog.getByRole('article').filter({ has: advanced }).hover()
@@ -310,7 +310,7 @@ test('keeps the agent setup actions and Notebook actions pinned while their runt
   const { page } = app
   await page.setViewportSize({ width: 620, height: 500 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  const dialog = page.getByRole('dialog', { name: 'Open-Science onboarding' })
+  const dialog = page.getByRole('dialog', { name: 'ClinArc onboarding' })
   await dialog.getByRole('button', { name: 'Next', exact: true }).click()
   await dialog.getByRole('button', { name: 'Advanced options' }).click()
   await dialog.getByRole('button', { name: 'Continue', exact: true }).click()

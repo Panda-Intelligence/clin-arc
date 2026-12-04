@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { APP } from '../../shared/app-config'
 import { loadLinuxBackgroundDownloads } from './linux-background-download'
 
 const busctl = vi.hoisted(() => vi.fn())
@@ -11,8 +12,11 @@ vi.mock('node:child_process', () => ({
 
 let root: string
 let resources: string
+const trustedFeed = APP.cdnBaseUrl + '/app/stable'
 const config =
-  'provider: generic\nchannel: latest\nurl: https://statics.aipoch.com/open-science/app/stable\nupdaterCacheDirName: open-science-updater\n'
+  'provider: generic\nchannel: latest\nurl: ' +
+  trustedFeed +
+  '\nupdaterCacheDirName: open-science-updater\n'
 beforeEach(async () => {
   busctl.mockReset()
   root = await mkdtemp(join(tmpdir(), 'linux-background-'))
@@ -45,11 +49,29 @@ it.each(['deb', 'AppImage'])(
     expect((await load())?.preference.enabled).toBe(false)
   }
 )
+it('does not authorize application downloads from the runtime artifact feed', async () => {
+  await writeFile(join(resources, 'package-type'), 'deb')
+  await writeFile(
+    join(resources, 'app-update.yml'),
+    config.replace(trustedFeed, APP.runtimeArtifactCdnBaseUrl + '/app/stable')
+  )
+  expect(
+    await loadLinuxBackgroundDownloads(root, resources, root, undefined, undefined)
+  ).toBeUndefined()
+  expect(busctl).not.toHaveBeenCalled()
+})
+
 it('keeps unpacked copies and other feeds on manual download', async () => {
   const load = (): ReturnType<typeof loadLinuxBackgroundDownloads> =>
     loadLinuxBackgroundDownloads(root, resources, root, undefined, undefined)
   expect(await load()).toBeUndefined()
   await writeFile(join(resources, 'package-type'), 'deb')
-  await writeFile(join(resources, 'app-update.yml'), config.replace('/stable', '/nightly'))
-  expect(await load()).toBeUndefined()
+  for (const feed of [
+    APP.cdnBaseUrl + '/app/nightly',
+    'https://untrusted.example.test/app/stable',
+    trustedFeed + '?channel=latest'
+  ]) {
+    await writeFile(join(resources, 'app-update.yml'), config.replace(trustedFeed, feed))
+    expect(await load()).toBeUndefined()
+  }
 })

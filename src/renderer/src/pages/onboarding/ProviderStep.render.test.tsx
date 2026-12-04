@@ -509,7 +509,7 @@ describe('ProviderStep', () => {
     })
     await renderStep({ variant: 'quick', onAdvance })
     const card = container.querySelector('.onboarding-provider-card-openai')!
-    await clickButton(/^Sign in with Open-Science$/)
+    await clickButton(/^Sign in with ClinArc$/)
     expect(container.querySelector('.onboarding-quick-feedback details pre')?.textContent).toBe(
       'Download interrupted'
     )
@@ -539,7 +539,7 @@ describe('ProviderStep', () => {
     expect(cancel).toHaveBeenCalledWith(prepare.mock.calls[1][1])
     expect(login).not.toHaveBeenCalled()
     expect(onAdvance).not.toHaveBeenCalled()
-    await clickButton(/^Sign in with Open-Science$/)
+    await clickButton(/^Sign in with ClinArc$/)
     expect(useSettingsStore.getState().setAgentFramework).toHaveBeenCalledWith('codex', {
       runtimeAlreadyDetected: true
     })
@@ -577,7 +577,7 @@ describe('ProviderStep', () => {
       '[aria-label="Codex authentication"] button'
     )
     expect(importButton?.textContent).toBe('Import existing Codex sign-in')
-    expect(signInButton?.textContent).toBe('Sign in with Open-Science')
+    expect(signInButton?.textContent).toBe('Sign in with ClinArc')
     expect(card.textContent).not.toContain('Continue with OpenAI')
     await act(async () => importButton.click())
     expect(saveProvider).toHaveBeenCalledWith(
@@ -597,7 +597,7 @@ describe('ProviderStep', () => {
       warning.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')!.click()
     )
     expect(container.contains(warning)).toBe(false)
-    await clickButton(/^Sign in with Open-Science$/)
+    await clickButton(/^Sign in with ClinArc$/)
     expect(saveProvider).toHaveBeenCalledTimes(1)
     expect(persistProvider).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'codex-isolated' })
@@ -614,7 +614,7 @@ describe('ProviderStep', () => {
     expect(onAdvance).not.toHaveBeenCalled()
     expect(
       Array.from(card.querySelectorAll('button')).find(
-        (button) => button.textContent === 'Sign in with Open-Science'
+        (button) => button.textContent === 'Sign in with ClinArc'
       )?.disabled
     ).toBe(false)
   })
@@ -1256,13 +1256,13 @@ describe('ProviderStep', () => {
     expect(resolveVendorModelApiEndpoints('opencode', model)).toContain('messages')
   })
 
-  // Switches the auth picker to the isolated "Sign in with Open-Science" mode — the only path that
+  // Switches the auth picker to the isolated "Sign in with ClinArc" mode — the only path that
   // runs the browser login (loginIsolatedCodex).
   const switchToIsolatedSignIn = async (): Promise<void> => {
-    await selectOption('Codex authentication', 'Sign in with Open-Science')
+    await selectOption('Codex authentication', 'Sign in with ClinArc')
   }
 
-  it.each(['Import existing Codex sign-in', 'Sign in with Open-Science'])(
+  it.each(['Import existing Codex sign-in', 'Sign in with ClinArc'])(
     'offers %s with the built-in Agent',
     async (mode) => {
       useSettingsStore.setState({
@@ -1278,7 +1278,7 @@ describe('ProviderStep', () => {
       })
       await renderStep()
       await selectOption('Provider type', 'Codex subscription')
-      if (mode === 'Sign in with Open-Science') await switchToIsolatedSignIn()
+      if (mode === 'Sign in with ClinArc') await switchToIsolatedSignIn()
       expect(container.querySelector('[aria-label="Codex authentication"]')?.textContent).toContain(
         mode
       )

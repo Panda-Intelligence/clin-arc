@@ -19,10 +19,16 @@ import { createControlPlaneWorker, type ControlPlaneEnv } from '../src/worker.ts
 const origin = 'https://control.clinarc.test'
 const adminToken = 'clinarc-admin-contract-tests'
 const subscriptionId = 'sub_contract_test'
-const fingerprint = (name: string) => createHash('sha256').update(name).digest('hex')
+const fingerprint = (name: string): string => createHash('sha256').update(name).digest('hex')
 type Worker = ReturnType<typeof createControlPlaneWorker>
 
-function request(worker: Worker, env: ControlPlaneEnv, path: string, body: unknown, authorized = true) {
+function request(
+  worker: Worker,
+  env: ControlPlaneEnv,
+  path: string,
+  body: unknown,
+  authorized = true
+): Promise<Response> {
   return worker.fetch(new Request(origin + path, {
     method: 'POST',
     headers: {
@@ -39,7 +45,15 @@ async function overview(worker: Worker, env: ControlPlaneEnv): Promise<ControlPl
   assert.equal(response.status, 200)
   return response.json() as Promise<ControlPlaneAdminOverview>
 }
-async function setup(mode: 'memory' | 'd1') {
+async function setup(mode: 'memory' | 'd1'): Promise<{
+  worker: Worker
+  service: MinimalControlPlaneService
+  store: CloudflareD1AndR2Store | undefined
+  env: ControlPlaneEnv
+  d1: LocalSqliteD1Adapter | undefined
+  r2: LocalMemoryR2BucketAdapter
+  keys: ReturnType<typeof generatePinnedEd25519KeyPairPem>
+}> {
   const keys = generatePinnedEd25519KeyPairPem()
   const service = new MinimalControlPlaneService({ ed25519PrivateKeyPem: keys.privateKeyPem })
   const worker = createControlPlaneWorker(service)
@@ -58,14 +72,23 @@ async function setup(mode: 'memory' | 'd1') {
   }
   return { worker, service, store, env, d1, r2, keys }
 }
-async function mint(worker: Worker, env: ControlPlaneEnv, maxSeats = 1) {
+async function mint(
+  worker: Worker,
+  env: ControlPlaneEnv,
+  maxSeats = 1
+): Promise<{ activationCode: string; codePrefix: string }> {
   const response = await request(worker, env, '/v1/admin/activations/create',
     { subscriptionId, maxSeats, ttlDays: 30 })
   assert.equal(response.status, 201)
   assert.equal(response.headers.get('cache-control'), 'no-store')
   return response.json() as Promise<{ activationCode: string; codePrefix: string }>
 }
-async function activate(worker: Worker, env: ControlPlaneEnv, code: string, name: string) {
+async function activate(
+  worker: Worker,
+  env: ControlPlaneEnv,
+  code: string,
+  name: string
+): Promise<Response> {
   return request(worker, env, '/v1/licenses/activate', {
     activationCode: code, deviceFingerprintSha256: fingerprint(name), appVersion: '1.4.1'
   }, false)
@@ -208,6 +231,18 @@ test('Rule validator rejects duplicate IDs, mismatched versions/comparators, and
   }
   for (const value of [null, [], 'text', 1]) {
     assert.equal(validateMinimalTelemetryAtIngress(value).statusHttp, 400)
+  }
+})
+
+test('Rule text keeps tabs/newlines and rejects the same remaining C0 control characters', () => {
+  for (let code = 0; code < 0x20; code += 1) {
+    const pack = JSON.parse(buildCanonicalRulePackJsonString('10.0.0'))
+    pack.rules[0].description = `Rule text${String.fromCharCode(code)}continued`
+    assert.equal(
+      validateAndNormalizeRulePackJson(JSON.stringify(pack), '10.0.0').ok,
+      code === 0x09 || code === 0x0a || code === 0x0d,
+      `Control character ${code}`
+    )
   }
 })
 

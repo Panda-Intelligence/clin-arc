@@ -21,7 +21,7 @@ const mainTitle = 'Visible conversation'
 const backgroundTitle = 'Background conversation'
 const warningTitle = 'Conversation storage needs attention'
 const warningMessage =
-  'Open-Science could not save the latest conversation changes. Retry before closing the app.'
+  'ClinArc could not save the latest conversation changes. Retry before closing the app.'
 const liveOpenCodeConfig = process.env.OPEN_SCIENCE_E2E_LIVE_OPENCODE_CONFIG
 const recoveryStateDelayMs = Number(process.env.OPEN_SCIENCE_E2E_RECOVERY_STATE_DELAY_MS ?? 0)
 

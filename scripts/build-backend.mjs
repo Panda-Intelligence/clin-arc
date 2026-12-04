@@ -10,7 +10,7 @@ import {
 import { context } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { wsl2BuildDefines } from './wsl2-build-flags.mjs'
@@ -62,6 +62,8 @@ export async function createBackendBuilder({
   development = false,
   desktop = false
 } = {}) {
+  // 项目输入与输出共享同一真实根，避免目录链接和系统路径别名破坏映射。
+  root = await realpath(root)
   const out = join(root, desktop ? 'out/desktop-backend-build' : 'out/backend')
   const external = desktop ? desktopExternalClosure(root) : undefined
   await mkdir(out, { recursive: true })

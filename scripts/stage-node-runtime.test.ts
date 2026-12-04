@@ -1,7 +1,16 @@
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { constants } from 'node:fs'
-import { access, mkdtemp, mkdir, readFile, readlink, rm, writeFile } from 'node:fs/promises'
+import {
+  access,
+  mkdtemp,
+  mkdir,
+  readFile,
+  readlink,
+  rm,
+  symlink,
+  writeFile
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { c as createTar } from 'tar'
@@ -191,9 +200,14 @@ it('does not retry a non-transient Node runtime response', async () => {
   expect(delays).toEqual([])
 })
 
-it.for(['darwin', 'win32'])(
-  'reuses verified %s output and repairs stale or corrupt staging',
-  async (platform, { skip }) => {
+it.for([
+  ['darwin', 'direct'],
+  ['darwin', 'directory-link'],
+  ['win32', 'direct'],
+  ['win32', 'directory-link']
+] as const)(
+  'reuses verified %s output and repairs stale or corrupt staging (%s parent)',
+  async ([platform, parentKind], { skip }) => {
     if (platform === 'darwin' && process.platform === 'win32')
       skip('Unix runtime launchers require file symlink privileges on Windows.')
     const directory = await temporary()
@@ -225,7 +239,11 @@ it.for(['darwin', 'win32'])(
         .update(await readFile(archive))
         .digest('hex')
     }
-    const output = join(directory, 'output')
+    const outputParent = join(directory, 'runtime-output')
+    await mkdir(outputParent)
+    const outputAlias = join(directory, 'runtime-output-alias')
+    if (parentKind === 'directory-link') await symlink(outputParent, outputAlias, 'junction')
+    const output = join(parentKind === 'directory-link' ? outputAlias : outputParent, 'output')
     const options = {
       platform,
       arch,
@@ -297,6 +315,57 @@ it.for(['darwin', 'win32'])(
       await expect(readFile(marker)).rejects.toMatchObject({ code: 'ENOENT' })
       await writeFile(archive, 'corrupt archive')
       await expect(stageNodeRuntime(options)).rejects.toThrow('checksum mismatch')
+    } finally {
+      nodeRuntime.archives[key] = original
+    }
+  }
+)
+
+it.for(['absolute', 'relative', 'directory-link'] as const)(
+  'rejects npm inputs outside the verified archive through %s paths',
+  async (pathKind) => {
+    const directory = await temporary()
+    const platform = 'win32'
+    const arch = 'x64'
+    const key = `${platform}-${arch}`
+    const original = nodeRuntime.archives[key]
+    const name = `node-v${nodeRuntime.version}-win-${arch}`
+    const outsideDirectory = join(directory, 'outside')
+    const outsideFile = join(outsideDirectory, 'escape.js')
+    await mkdir(outsideDirectory)
+    await writeFile(outsideFile, "module.exports = 'outside-archive'")
+    const outsideAlias = join(directory, 'outside-alias')
+    if (pathKind === 'directory-link') await symlink(outsideDirectory, outsideAlias, 'junction')
+    const requiredPath =
+      pathKind === 'relative'
+        ? '../../../../outside/escape.js'
+        : join(pathKind === 'directory-link' ? outsideAlias : outsideDirectory, 'escape.js')
+    const npmEntries = npmZipFiles(name)
+    npmEntries[`${name}/node_modules/npm/lib/cli/entry.js`] = strToU8(
+      `module.exports = require(${JSON.stringify(requiredPath)})`
+    )
+    const archive = join(directory, original.file)
+    await writeFile(
+      archive,
+      zipSync({
+        [`${name}/node.exe`]: strToU8('executable'),
+        [`${name}/LICENSE`]: strToU8('license'),
+        ...npmEntries
+      })
+    )
+    nodeRuntime.archives[key] = {
+      ...original,
+      sha256: createHash('sha256')
+        .update(await readFile(archive))
+        .digest('hex')
+    }
+    const output = join(directory, 'output')
+    try {
+      await expect(stageNodeRuntime({ platform, arch, cache: directory, output })).rejects.toThrow(
+        'npm resolved a build input outside the verified Node archive.'
+      )
+      await expect(readFile(join(output, 'version.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+      expect(await readFile(outsideFile, 'utf8')).toBe("module.exports = 'outside-archive'")
     } finally {
       nodeRuntime.archives[key] = original
     }

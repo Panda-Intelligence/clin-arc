@@ -133,7 +133,8 @@ and continue to require the certified, version-matched WSL2 assets.
    turn independently of the Project setting.
 3. Send a message with Open-Science Agent and look for spans under the `open-science-agent` service.
 
-These switches default to `1`. Set any to `0` in the same configuration source as the endpoint.
+五个开关默认均为 `0`。需要启用某项时，在端点对应的同一配置来源中显式设为 `1`。
+（2026-12-04，Codex：按当前 ClinArc 运行时契约校正文档。）
 
 | Variable                                         | What it controls                              |
 | ------------------------------------------------ | --------------------------------------------- |
@@ -143,9 +144,9 @@ These switches default to `1`. Set any to `0` in the same configuration source a
 | `OPEN_SCIENCE_AGENT_OTLP_CAPTURE_TOOL_RESULTS`   | MCP tool output previews                      |
 | `OPEN_SCIENCE_AGENT_OTLP_DIAGNOSTICS`            | Local `.env.otel-status.json` status file     |
 
-For metadata-only traces, set all four `CAPTURE_*` switches to `0`. Model request bodies can
-include instructions, conversation history, tool data, and attachments. Authentication examples
-are in [`.env.example`](../.env.example).
+仅收集元数据时，保持四个 `CAPTURE_*` 开关为 `0`；本地状态文件由独立的
+`DIAGNOSTICS` 开关控制。模型请求正文可能包含指令、对话历史、工具数据和附件。
+鉴权配置示例见 [`.env.example`](../.env.example)。
 
 ## Coding-agent navigation
 

@@ -1,5 +1,6 @@
 import { netFetchStandard } from './network-fetch-electron'
 import { ClinArcMainCoordinator, registerClinArcIpcHandlers } from './clinarc/ipc-handlers.ts'
+import { resolveClinArcBundledRulePackPath } from './clinarc/product-profile.ts'
 import { isRuntimeProcessAlive } from './runtime-stop-confirmation'
 import { readServiceLifetime } from './local-service-lifetime'
 import { assertDesktopRuntimeRestartAllowed } from './desktop-runtime-recovery'
@@ -737,18 +738,6 @@ async function startDesktop(): Promise<void> {
   registerWindowsTitleBarIpc({ isMainWindow })
   registerWindowCloseIpcHandler()
   registerWindowFindIpcHandlers()
-  registerClinArcIpcHandlers(
-    ipcMainHandle as (channel: string, listener: (_event: unknown, payload: never) => unknown) => void,
-    new ClinArcMainCoordinator({ sessionIndexDir: join(profilePath, 'clinarc-sessions') }),
-    {
-      showOpenDialog: (opts) =>
-        dialog.showOpenDialog({
-          title: opts.title,
-          properties: [...opts.properties],
-          filters: opts.filters?.map((f) => ({ name: f.name, extensions: [...f.extensions] }))
-        })
-    }
-  )
   ipcMainHandle('window:open-connect-mobile', () => {
     throw new Error('Mobile pairing is disabled in ClinArc.')
   })
@@ -1696,6 +1685,29 @@ async function startDesktop(): Promise<void> {
     app.exit(0)
     return
   }
+  // 仅在后台连接准入成功后建立本地 ClinArc 状态；失败仍由既有启动清理负责。
+  registerClinArcIpcHandlers(
+    ipcMainHandle as (
+      channel: string,
+      listener: (_event: unknown, payload: never) => unknown
+    ) => void,
+    new ClinArcMainCoordinator({
+      sessionIndexDir: join(profilePath, 'clinarc-sessions'),
+      rulePackPath: resolveClinArcBundledRulePackPath({
+        isPackaged: app.isPackaged,
+        resourcesPath: process.resourcesPath,
+        appPath: app.getAppPath()
+      })
+    }),
+    {
+      showOpenDialog: (opts) =>
+        dialog.showOpenDialog({
+          title: opts.title,
+          properties: [...opts.properties],
+          filters: opts.filters?.map((f) => ({ name: f.name, extensions: [...f.extensions] }))
+        })
+    }
+  )
   const locale = (await client.invokeHost('locale:snapshot')) as LocalePreferenceSnapshot
   await i18n.changeLanguage(locale.locale)
   installRelay()
@@ -2114,7 +2126,7 @@ async function startDesktop(): Promise<void> {
               defaultId: 0,
               cancelId: 0,
               title: translate('Move in progress'),
-              message: translate('Open-Science is still moving your data.'),
+              message: translate('ClinArc is still moving your data.'),
               detail: translate(
                 'Your data is safe either way, but quitting now leaves the move unfinished — you may need to start it again. Keep the app open until it finishes.'
               )

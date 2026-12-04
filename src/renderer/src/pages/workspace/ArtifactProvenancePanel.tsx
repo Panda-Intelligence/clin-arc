@@ -1844,7 +1844,7 @@ const ArtifactProvenancePanel = ({
       content={
         <div className="space-y-1.5 text-xs">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span>{t('Manually edited in Open-Science')}</span>
+            <span>{t('Manually edited in ClinArc')}</span>
             {!lockVersion && basedOnVersionId && basedOnVersionNumber !== undefined ? (
               <button
                 type="button"
@@ -2426,7 +2426,7 @@ const ArtifactProvenancePanel = ({
               <p>
                 {provenance.messages.reason === 'message-snapshot-unsupported'
                   ? t(
-                      'This message snapshot was created by a newer version of Open-Science. Update the app to view it.'
+                      'This message snapshot was created by a newer version of ClinArc. Update the app to view it.'
                     )
                   : t(
                       'The immutable message snapshot is not available for this version ({{reason}}).',
@@ -2612,9 +2612,7 @@ const ArtifactProvenancePanel = ({
                               sha256-{lock.lockChecksum}
                             </p>
                             <p>
-                              {t(
-                                'Downloads include Open-Science metadata and tool-native lock files.'
-                              )}
+                              {t('Downloads include ClinArc metadata and tool-native lock files.')}
                             </p>
                           </div>
                         </details>

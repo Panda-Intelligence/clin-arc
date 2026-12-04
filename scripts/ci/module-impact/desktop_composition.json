@@ -152,8 +152,10 @@
     "src/main/runtime-network-node.ts",
     "test/runtime-host.ts",
     "scripts/native-components.test.ts",
+    "scripts/backend-dependencies.d.mts",
     "scripts/backend-dependencies.mjs",
     "scripts/backend-dependencies.test.ts",
+    "scripts/build-backend.d.mts",
     "scripts/build-backend.mjs",
     "scripts/build-notebook-host.mjs",
     "scripts/build-pi-acp.mjs",
@@ -338,7 +340,9 @@
     "src/main/desktop-runtime-info.ts",
     "src/main/desktop-startup-recovery.ts",
     "src/main/desktop-update-integration.ts",
-    "src/main/composition/session-packages.ts"
+    "src/main/composition/session-packages.ts",
+    "scripts/backend-dependencies.d.mts",
+    "scripts/build-backend.d.mts"
   ],
   "consumerModules": ["main_web_service"],
   "testFiles": {

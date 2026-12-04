@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -37,14 +37,22 @@ import {
   type PersistedReviewOwnerSnapshot
 } from './review/review-session-and-export.ts'
 import { exportOoxmlQaReviewReports } from './export/ooxml-qa-report-exporter.ts'
-import { exportGenericCsvDraftSpec } from './edc/edc-draft-and-adapters.ts'
+import {
+  exportGenericCsvDraftSpec,
+  type EdcDraftVisit,
+  type EdcDraftForm,
+  type EdcDraftMatrixCell
+} from './edc/edc-draft-and-adapters.ts'
 import type { DocumentFactIrBundle } from '../../shared/clinarc/fact-ir.ts'
 
 export interface ClinArcNativeDialogPort {
   showOpenDialog: (options: {
     readonly title?: string
     readonly properties: ReadonlyArray<'openFile' | 'openDirectory' | 'createDirectory'>
-    readonly filters?: ReadonlyArray<{ readonly name: string; readonly extensions: readonly string[] }>
+    readonly filters?: ReadonlyArray<{
+      readonly name: string
+      readonly extensions: readonly string[]
+    }>
   }) => Promise<{ readonly canceled: boolean; readonly filePaths: readonly string[] }>
 }
 
@@ -116,8 +124,7 @@ export class ClinArcMainCoordinator {
       const bundledRulePackPath =
         options?.rulePackPath ??
         join(process.cwd(), 'resources/clinarc-rules/core-consistency-v1.json')
-      this.#sessionIndexDir =
-        options?.sessionIndexDir ?? join(tmpdir(), 'clinarc-session-registry')
+      this.#sessionIndexDir = options?.sessionIndexDir ?? join(tmpdir(), 'clinarc-session-registry')
       this.#ocrProvider = options?.ocrProvider
       this.#licenseManager =
         options?.licenseManager ??
@@ -140,9 +147,7 @@ export class ClinArcMainCoordinator {
     return this.#licenseManager.activateSeat(req)
   }
 
-  refreshLicenseLease(req?: {
-    controlPlaneOrigin?: string
-  }): Promise<{
+  refreshLicenseLease(req?: { controlPlaneOrigin?: string }): Promise<{
     readonly offlineFallback: boolean
     readonly status: ClinArcLicenseAndRuleStatus
   }> {
@@ -190,7 +195,7 @@ export class ClinArcMainCoordinator {
       const { ir, preview } = ingestClinicalFileWithPreview({
         documentId: lease.documentId,
         documentRole: src.role,
-        versionId: 'v1.0',
+        versionId: `sha256:${lease.sha256}`,
         filePath: lease.realPath,
         ocrProvider: this.#ocrProvider,
         extraSynonyms: packInfo.pack.synonyms
@@ -219,6 +224,7 @@ export class ClinArcMainCoordinator {
         unit: f.timepoint?.unit,
         operator: f.operator,
         threshold: f.numericThreshold,
+        thresholdUnit: f.thresholdUnit,
         expectedCount: f.expectedCount,
         isProcedureMention:
           f.category === 'PROTOCOL_STATEMENT' &&
@@ -269,6 +275,9 @@ export class ClinArcMainCoordinator {
         state: rf.state,
         parseStatus: rf.parseStatus,
         summary: rf.summary,
+        sourceEvidence: rf.evidence,
+        rulePackVersion: rf.rulePackVersion,
+        rulePackSha256: rf.rulePackSha256,
         remediationGuidance: rf.remediationGuidance,
         verbatimQuotes: rf.evidence.map((e) => e.verbatimQuote),
         anchors
@@ -313,7 +322,9 @@ export class ClinArcMainCoordinator {
       session.findingsMap.set(req.findingId, {
         ...prev,
         disposition: updated.disposition,
-        reviewerRationale: updated.reviewerRationale
+        reviewerRationale: updated.reviewerRationale,
+        reviewedBy: updated.reviewedBy,
+        reviewedAtIso: updated.reviewedAtIso
       })
     }
     this.#persistSessionToDisk(session)
@@ -336,7 +347,7 @@ export class ClinArcMainCoordinator {
     const ooxmlExports = exportOoxmlQaReviewReports({
       outputDir: session.authority.outputRoot,
       inputDigests: session.inputDigests,
-      findings: Array.from(session.findingsMap.values()),
+      findings: session.reviewOwner.toPersistedSnapshot().findings,
       events: session.reviewOwner.events
     })
     this.#persistSessionToDisk(session)
@@ -420,117 +431,147 @@ export class ClinArcMainCoordinator {
 
   exportEdcDraft(req: { sessionId: string; studyOid: string }): ClinArcExportOutcome {
     const session = this.#requireSession(req.sessionId)
-    const soaFacts = session.irBundles
-      .filter((b) => b.documentRole === 'SOA')
-      .flatMap((b) => b.facts)
-
-    const visitsMap = new Map<
-      string,
-      {
-        visitOid: string
-        visitLabel: string
-        nominalDay: number
-        windowMinusDays: number
-        windowPlusDays: number
-        sourceQuoteId: string
-      }
-    >()
-    const formsMap = new Map<
-      string,
-      { formOid: string; formName: string; repeating: boolean; sourceQuoteId: string }
-    >()
-    const fields: Array<{
-      formOid: string
-      fieldOid: string
-      questionText: string
-      dataType: 'TEXT'
-      sourceQuoteId: string
-    }> = []
-    const matrix: Array<{
-      visitOid: string
-      formOid: string
-      isConditional: boolean
-      sourceQuoteId: string
-    }> = []
-
-    for (const f of soaFacts) {
-      const vLabel = f.visitLabel ?? 'V_UNSPEC'
-      const vOid = `V_${vLabel.replace(/[^A-Za-z0-9]/g, '_').toUpperCase().slice(0, 24)}`
-      const fOid = `FRM_${f.procedureKey.toUpperCase().slice(0, 24)}`
-      const quoteId = `${f.evidence.documentId}:${f.evidence.cellRef ?? f.evidence.pageNumber}`
-      if (!visitsMap.has(vOid)) {
-        visitsMap.set(vOid, {
-          visitOid: vOid,
-          visitLabel: vLabel,
-          nominalDay: f.timepoint?.nominalOffset ?? 1,
-          windowMinusDays: Math.abs(f.timepoint?.windowLower ?? 0),
-          windowPlusDays: Math.abs(f.timepoint?.windowUpper ?? 0),
-          sourceQuoteId: quoteId
-        })
-      }
-      if (!formsMap.has(fOid)) {
-        formsMap.set(fOid, {
-          formOid: fOid,
-          formName: f.procedureLabel,
-          repeating: false,
-          sourceQuoteId: quoteId
-        })
-        fields.push({
-          formOid: fOid,
-          fieldOid: `${fOid}_PERF`,
-          questionText: `${f.procedureLabel} Performed`,
-          dataType: 'TEXT',
-          sourceQuoteId: quoteId
-        })
-      }
-      if (!matrix.some((m) => m.visitOid === vOid && m.formOid === fOid)) {
-        matrix.push({
-          visitOid: vOid,
-          formOid: fOid,
-          isConditional: f.requirementLevel === 'CONDITIONAL',
-          sourceQuoteId: quoteId
-        })
-      }
+    if (!req.studyOid.trim())
+      throw new Error('EDC_STUDY_OID_REQUIRED: Enter a study identifier before exporting.')
+    const soaBundles = session.irBundles.filter((bundle) => bundle.documentRole === 'SOA')
+    if (soaBundles.length === 0) {
+      throw new Error(
+        'EDC_SOA_REQUIRED: Import a Schedule of Activities before exporting an EDC draft.'
+      )
+    }
+    if (soaBundles.some((bundle) => bundle.parseStatus !== 'PARSED_CLEAN')) {
+      throw new Error(
+        'EDC_SOA_PARSE_INCOMPLETE: Resolve incomplete SoA parsing before exporting an EDC draft.'
+      )
+    }
+    const soaFacts = soaBundles
+      .flatMap((bundle) => bundle.facts)
+      .filter((fact) => fact.category === 'SOA_CELL_REQUIREMENT')
+    if (soaFacts.length === 0) {
+      throw new Error(
+        'EDC_SOA_FACTS_REQUIRED: No source-backed SoA visit and procedure cells were found.'
+      )
     }
 
-    if (visitsMap.size === 0) {
-      visitsMap.set('V_SCREENING', {
-        visitOid: 'V_SCREENING',
-        visitLabel: 'Screening',
-        nominalDay: -14,
-        windowMinusDays: 14,
-        windowPlusDays: 0,
-        sourceQuoteId: `${session.inputDigests[0].documentId}:P1`
-      })
-      formsMap.set('FRM_ELIG', {
-        formOid: 'FRM_ELIG',
-        formName: 'Eligibility Review',
-        repeating: false,
-        sourceQuoteId: `${session.inputDigests[0].documentId}:P1`
-      })
-      fields.push({
-        formOid: 'FRM_ELIG',
-        fieldOid: 'ELIG_YN',
-        questionText: 'Participant Eligible',
-        dataType: 'TEXT',
-        sourceQuoteId: `${session.inputDigests[0].documentId}:P1`
-      })
-      matrix.push({
-        visitOid: 'V_SCREENING',
-        formOid: 'FRM_ELIG',
-        isConditional: false,
-        sourceQuoteId: `${session.inputDigests[0].documentId}:P1`
-      })
+    const visitsMap = new Map<string, EdcDraftVisit>()
+    const formsMap = new Map<string, EdcDraftForm>()
+    const matrix: EdcDraftMatrixCell[] = []
+    const oid = (prefix: string, value: string): string =>
+      `${prefix}_${value
+        .replace(/[^A-Za-z0-9]/g, '_')
+        .toUpperCase()
+        .slice(0, 20)}_${createHash('sha256').update(value).digest('hex').slice(0, 10)}`
+
+    for (const fact of soaFacts) {
+      if (
+        fact.parseStatus !== 'PARSED_CLEAN' ||
+        !fact.visitLabel?.trim() ||
+        !fact.procedureKey.trim()
+      ) {
+        throw new Error(
+          'EDC_SOA_FACT_INCOMPLETE: A SoA cell has incomplete visit or procedure evidence.'
+        )
+      }
+      const visitLabel = fact.visitLabel.trim()
+      const visitOid = oid('V', visitLabel)
+      const formOid = oid('FRM', fact.procedureKey)
+      const quoteId = `${fact.evidence.documentId}:${fact.evidence.versionId}:P${fact.evidence.pageNumber}:${fact.evidence.tableId ?? ''}:${fact.evidence.cellRef ?? ''}:${fact.factId}`
+      const timepoint = fact.timepoint
+      const timepointText = timepoint?.rawText ?? visitLabel
+      // A parser's unspecified nominal zero is not evidence for Day 0. Range endpoints
+      // and "within N days" also do not define a nominal appointment day.
+      const isRange = /Days?\s*[+-]?\d+\s*(?:to|–|-)\s*[+-]?\d+/i.test(timepointText)
+      const explicitDay = timepointText.match(/\b(?:C\d+)?D(?:ay)?\s*([+-]?\d+)\b/i)
+      const nominalDay = !isRange && explicitDay ? Number(explicitDay[1]) : undefined
+      const daysPerUnit =
+        timepoint?.unit === 'DAYS'
+          ? 1
+          : timepoint?.unit === 'WEEKS'
+            ? 7
+            : timepoint?.unit === 'HOURS'
+              ? 1 / 24
+              : timepoint?.unit === 'MINUTES'
+                ? 1 / 1440
+                : undefined
+      const hasWindow =
+        timepoint?.direction === 'BIDIRECTIONAL' &&
+        daysPerUnit !== undefined &&
+        timepoint.windowLower !== undefined &&
+        timepoint.windowUpper !== undefined &&
+        timepoint.windowLower <= 0 &&
+        timepoint.windowUpper >= 0
+      const visit: EdcDraftVisit = {
+        visitOid,
+        visitLabel,
+        nominalDay,
+        windowMinusDays:
+          hasWindow && timepoint?.windowLower !== undefined
+            ? Math.abs(timepoint.windowLower * daysPerUnit!)
+            : undefined,
+        windowPlusDays:
+          hasWindow && timepoint?.windowUpper !== undefined
+            ? Math.abs(timepoint.windowUpper * daysPerUnit!)
+            : undefined,
+        timepointText,
+        anchorEvent: timepoint?.anchorEvent,
+        footnoteSummary:
+          fact.boundFootnotes.map((note) => `${note.marker}: ${note.text}`).join(' | ') ||
+          undefined,
+        sourceQuoteId: quoteId
+      }
+      const priorVisit = visitsMap.get(visitOid)
+      if (
+        priorVisit &&
+        (priorVisit.nominalDay !== visit.nominalDay ||
+          priorVisit.windowMinusDays !== visit.windowMinusDays ||
+          priorVisit.windowPlusDays !== visit.windowPlusDays ||
+          priorVisit.anchorEvent !== visit.anchorEvent)
+      ) {
+        throw new Error(
+          'EDC_CONFLICTING_VISIT: Conflicting timing evidence exists for the same SoA visit.'
+        )
+      }
+      if (!priorVisit) visitsMap.set(visitOid, visit)
+      if (!formsMap.has(formOid)) {
+        formsMap.set(formOid, {
+          formOid,
+          formName: fact.procedureLabel,
+          sourceQuoteId: quoteId
+        })
+      }
+      const priorCell = matrix.find(
+        (cell) => cell.visitOid === visitOid && cell.formOid === formOid
+      )
+      const isOptional = fact.requirementLevel === 'OPTIONAL'
+      const isConditional = fact.requirementLevel === 'CONDITIONAL' || isOptional
+      const conditionNote = isOptional
+        ? ['Optional activity per source.', timepoint?.conditionText].filter(Boolean).join(' ')
+        : timepoint?.conditionText
+      if (
+        priorCell &&
+        (priorCell.isConditional !== isConditional || priorCell.conditionNote !== conditionNote)
+      ) {
+        throw new Error(
+          'EDC_CONFLICTING_CELL: Conflicting conditionality exists for the same SoA visit and procedure.'
+        )
+      }
+      if (!priorCell) {
+        matrix.push({ visitOid, formOid, isConditional, conditionNote, sourceQuoteId: quoteId })
+      }
     }
 
     const pkg = exportGenericCsvDraftSpec({
-      studyOid: req.studyOid || 'CLINARC-STUDY-01',
+      studyOid: req.studyOid.trim(),
       visits: Array.from(visitsMap.values()),
       forms: Array.from(formsMap.values()),
-      fields,
+      // A SoA does not establish CRF questions, field types or repeating forms.
+      // Leave fields empty for deliberate CRF design rather than inventing sourced facts.
+      fields: [],
       matrix
     })
-
+    if (pkg.readiness === 'STRUCTURAL_INVALID') {
+      throw new Error(`EDC_DRAFT_INVALID: ${pkg.issues.join('; ')}`)
+    }
     const writtenPaths: string[] = []
     for (const file of pkg.files) {
       const target = session.authority.assertWriteTargetAllowed(
@@ -645,9 +686,8 @@ export function registerClinArcIpcHandlers(
   handle(CLINARC_IPC_CHANNELS.activateSeat, (_ev, req: ClinArcActivateSeatRequest) =>
     coordinator.activateSeat(req)
   )
-  handle(
-    CLINARC_IPC_CHANNELS.refreshLicenseLease,
-    (_ev, req?: { controlPlaneOrigin?: string }) => coordinator.refreshLicenseLease(req)
+  handle(CLINARC_IPC_CHANNELS.refreshLicenseLease, (_ev, req?: { controlPlaneOrigin?: string }) =>
+    coordinator.refreshLicenseLease(req)
   )
   handle(
     CLINARC_IPC_CHANNELS.syncRulePackUpdate,

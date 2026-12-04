@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { load } from 'js-yaml'
+import { buildOcrLicenseNotices } from './ocr/build.mjs'
 import {
   checkOcrCdn,
   publishOcrAssets,
@@ -36,6 +37,91 @@ const asset = (file: string, content: string): Asset => {
 const contents = new Map(files.map((file) => [file, `${file} fixture`]))
 const assets = files.map((file) => asset(file, contents.get(file)!))
 const catalog = { revision: 'ocr-0123456789abcdef', assets }
+
+type NoticeFixture = { name: string; version: string; license: string; text: string }
+const writeNoticeFixture = async (directory: string, pkg: NoticeFixture): Promise<void> => {
+  await mkdir(directory, { recursive: true })
+  await writeFile(
+    join(directory, 'package.json'),
+    JSON.stringify({ name: pkg.name, version: pkg.version, license: pkg.license })
+  )
+  await writeFile(join(directory, 'LICENSE'), pkg.text)
+}
+
+it('retains identical license bytes and package order for direct and shared installs', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ocr-notice-layout-'))
+  const direct = join(root, 'direct')
+  const shared = join(root, 'shared')
+  const linked = join(root, 'linked')
+  const fixtures: NoticeFixture[] = [
+    { name: '@tesseract.js-data/eng', version: '1.0.0', license: 'MIT', text: 'DATA license\r\n' },
+    { name: 'bmp-js', version: '0.1.0', license: 'MIT', text: 'BMP © license\n' },
+    { name: 'tesseract.js', version: '6.0.1', license: 'Apache-2.0', text: 'JS license\n' },
+    { name: 'tesseract.js-core', version: '6.1.2', license: 'Apache-2.0', text: 'CORE license\n' }
+  ]
+  try {
+    for (const fixture of fixtures) {
+      await writeNoticeFixture(join(direct, 'node_modules', fixture.name), fixture)
+      await writeNoticeFixture(join(shared, 'node_modules', fixture.name), fixture)
+    }
+    await mkdir(linked)
+    await symlink(
+      join(shared, 'node_modules'),
+      join(linked, 'node_modules'),
+      process.platform === 'win32' ? 'junction' : 'dir'
+    )
+    const expected =
+      'Open-Science optional PDF OCR component — third-party notices\n' +
+      '\n===== @tesseract.js-data/eng@1.0.0 (MIT) =====\n\nDATA license\r\n' +
+      '\n===== bmp-js@0.1.0 (MIT) =====\n\nBMP © license\n' +
+      '\n===== tesseract.js@6.0.1 (Apache-2.0) =====\n\nJS license\n' +
+      '\n===== tesseract.js-core@6.1.2 (Apache-2.0) =====\n\nCORE license\n'
+    const directNotices = await buildOcrLicenseNotices(
+      [...fixtures].reverse().map((fixture) => `node_modules/${fixture.name}`),
+      direct
+    )
+    const linkedNotices = await buildOcrLicenseNotices(
+      [
+        '../shared/node_modules/tesseract.js-core',
+        '../shared/node_modules/bmp-js',
+        '../shared/node_modules/tesseract.js',
+        'node_modules/@tesseract.js-data/eng'
+      ],
+      linked
+    )
+    expect(directNotices).toBe(expected)
+    expect(linkedNotices).toBe(expected)
+    expect(Buffer.from(linkedNotices)).toEqual(Buffer.from(directNotices))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('uses the package version as a stable identity tie-break instead of its path', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ocr-notice-versions-'))
+  try {
+    await writeNoticeFixture(join(root, 'a'), {
+      name: 'fixture',
+      version: '2.0.0',
+      license: 'MIT',
+      text: 'SECOND\n'
+    })
+    await writeNoticeFixture(join(root, 'z'), {
+      name: 'fixture',
+      version: '1.0.0',
+      license: 'MIT',
+      text: 'FIRST\n'
+    })
+    const notices = await buildOcrLicenseNotices(['a', 'z'], root)
+    expect(notices).toBe(
+      'Open-Science optional PDF OCR component — third-party notices\n' +
+        '\n===== fixture@1.0.0 (MIT) =====\n\nFIRST\n' +
+        '\n===== fixture@2.0.0 (MIT) =====\n\nSECOND\n'
+    )
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
 it.each([undefined, '7'])(
   'verifies decoded CDN bytes with compressed content-length %s',

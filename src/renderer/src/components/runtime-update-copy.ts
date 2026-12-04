@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next'
+import { APP } from '../../../shared/app-config'
 
 export const runtimeUpdateCopy = (
   id: string,
@@ -17,12 +18,13 @@ export const runtimeUpdateCopy = (
       return {
         title: t('Tasks are still running'),
         description: t(
-          'Updating restarts the app and temporarily disconnects CLI and web clients. Open-Science will save your changes and stop affected tasks after you confirm.'
+          'Updating restarts the app and temporarily disconnects CLI and web clients. {{appName}} will save your changes and stop affected tasks after you confirm.',
+          { appName: APP.name }
         )
       }
     case 'S06':
       return {
-        title: t('Another Open-Science is using the service'),
+        title: t('Another {{appName}} is using the service', { appName: APP.name }),
         description: t(
           'Finish your work in the other app and quit it from its application menu, then recheck.'
         )
@@ -36,7 +38,7 @@ export const runtimeUpdateCopy = (
       }
     case 'S36':
       return {
-        title: t('Another app is using Open-Science files'),
+        title: t('Another app is using {{appName}} files', { appName: APP.name }),
         description: blockingName
           ? t('Quit {{name}}, then recheck.', { name: blockingName })
           : t('Quit the other app, then recheck.')
@@ -45,7 +47,8 @@ export const runtimeUpdateCopy = (
       return {
         title: t('The app cannot update automatically'),
         description: t(
-          'The update cannot keep your current settings. Cancel to continue working, or check again after updating Open-Science separately.'
+          'The update cannot keep your current settings. Cancel to continue working, or check again after updating {{appName}} separately.',
+          { appName: APP.name }
         )
       }
     case 'S09':
@@ -87,7 +90,8 @@ export const runtimeUpdateCopy = (
       return {
         title: t('Application files are incomplete'),
         description: t(
-          'Reinstall Open-Science using its installer or package manager, then check the installation. This button checks files; it does not repair them. Keep your configuration and data folders.'
+          'Reinstall {{appName}} using its installer or package manager, then check the installation. This button checks files; it does not repair them. Keep your configuration and data folders.',
+          { appName: APP.name }
         )
       }
     case 'S20':
@@ -138,7 +142,8 @@ export const runtimeUpdateCopy = (
       return {
         title: t('Manual update required'),
         description: t(
-          'Update Open-Science using its installer or package manager, then check again. You can cancel to continue working with this version.'
+          'Update {{appName}} using its installer or package manager, then check again. You can cancel to continue working with this version.',
+          { appName: APP.name }
         )
       }
     case 'S33':

@@ -32,6 +32,7 @@ import {
   envPrefix,
   pythonBin,
   rBin,
+  rLibraryDir,
   rScriptBin
 } from '@aipoch/environment'
 import { terminateProcessTree } from '../process-tree'
@@ -244,8 +245,12 @@ const resolvePython3 = (): string | undefined =>
 const python3 = resolvePython3()
 const gate = python3 ? describe : describe.skip
 const posixGate = describe.skipIf(process.platform === 'win32' || !python3)
-const rExecutable = ['/usr/local/bin/R', '/opt/homebrew/bin/R'].find(existsSync)
-const rScriptExecutable = ['/usr/local/bin/Rscript', '/opt/homebrew/bin/Rscript'].find(existsSync)
+const configuredRScript = process.env.OPEN_SCIENCE_TEST_RSCRIPT
+const rExecutable = configuredRScript
+  ? join(dirname(configuredRScript), process.platform === 'win32' ? 'R.exe' : 'R')
+  : ['/usr/local/bin/R', '/opt/homebrew/bin/R'].find(existsSync)
+const rScriptExecutable =
+  configuredRScript || ['/usr/local/bin/Rscript', '/opt/homebrew/bin/Rscript'].find(existsSync)
 
 const processIsAlive = (pid: number): boolean => {
   try {
@@ -278,6 +283,22 @@ const stubEnvR = async (runtimeRootDir: string, name: string): Promise<void> => 
   await mkdir(dirname(rBin(prefix)), { recursive: true })
   await symlink(rExecutable as string, rBin(prefix))
   await symlink(rScriptExecutable as string, rScriptBin(prefix))
+  const declaredLibrary = process.env.OPEN_SCIENCE_TEST_R_LIBRARY
+  if (declaredLibrary) {
+    // 仅布置显式测试前置中的包，真实内核仍使用 managed library 和原隔离规则。
+    const sourceLibrary = realpathSync(declaredLibrary)
+    const managedLibrary = rLibraryDir(prefix)
+    await mkdir(managedLibrary, { recursive: true })
+    for (const entry of await readdir(sourceLibrary, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !existsSync(join(sourceLibrary, entry.name, 'DESCRIPTION')))
+        continue
+      await symlink(
+        join(sourceLibrary, entry.name),
+        join(managedLibrary, entry.name),
+        process.platform === 'win32' ? 'junction' : 'dir'
+      )
+    }
+  }
 }
 
 // Makes a temp cwd AND stubs its default-python env interpreter, so a default-env execute() passes the
@@ -3568,23 +3589,39 @@ describe.skipIf(!rExecutable || !rScriptExecutable)('NotebookKernelExecutor (rea
     15_000
   )
 
-  it.skipIf(process.platform === 'win32')(
-    'preserves a fully read R request when SIGINT lands before dispatch',
-    async () => {
+  it.skipIf(process.platform === 'win32').each([
+    {
+      name: 'preserves an R request when SIGINT lands after the header before the body',
+      boundary: 'n <- as.integer(parts[2])',
+      condition: 'identical(n, 13L)',
+      marker: '__OPEN_SCIENCE_R_HEADER_READ__',
+      // Sys.sleep 会主动开放中断；仅用 R 检查点等待，验证帧捕获的屏蔽范围。
+      pause:
+        'frame_pause_until <- base::proc.time()[["elapsed"]] + 0.5; ' +
+        'while (base::proc.time()[["elapsed"]] < frame_pause_until) {}'
+    },
+    {
+      name: 'preserves a fully read R request when SIGINT lands before dispatch',
+      boundary: 'code <- if (n > 0L) rawToChar(acc, multiple = FALSE) else ""',
+      condition: 'identical(code, "Sys.sleep(30)")',
+      marker: '__OPEN_SCIENCE_R_FRAME_DECODED__',
+      pause: 'Sys.sleep(0.5)'
+    }
+  ])(
+    '$name',
+    async ({ boundary, condition, marker, pause }) => {
       cwdDir = await mkdtemp(join(tmpdir(), 'os-r-loop-frame-cancel-'))
       const request = baseRequest(cwdDir)
       await stubEnvR(request.runtimeRoot, DEFAULT_R_ENV)
       const sourcePath = join(__dirname, '../../../resources/notebook/r_loop.R')
       const loopPath = join(cwdDir, 'r_loop.R')
-      const frameDecoded = 'code <- if (n > 0L) rawToChar(acc, multiple = FALSE) else ""'
-      const marker = '__OPEN_SCIENCE_R_FRAME_DECODED__'
       const loop = await readFile(sourcePath, 'utf8')
-      expect(loop).toContain(frameDecoded)
+      expect(loop).toContain(boundary)
       await writeFile(
         loopPath,
         loop.replace(
-          frameDecoded,
-          `${frameDecoded}\n      if (identical(code, "Sys.sleep(30)")) {\n        cat("${marker}\\n")\n        flush(stdout())\n        Sys.sleep(0.5)\n      }`
+          boundary,
+          `${boundary}\n      if (${condition}) {\n        cat("${marker}\\n")\n        flush(stdout())\n        ${pause}\n      }`
         )
       )
       const executor = new NotebookKernelExecutor({ rLoopPath: loopPath, platform: 'linux' })
@@ -3594,7 +3631,7 @@ describe.skipIf(!rExecutable || !rScriptExecutable)('NotebookKernelExecutor (rea
           executor.execute({ ...request, code: 'preserved_after_cancel <- 41', language: 'r' })
         ).resolves.toMatchObject({ status: 'completed' })
         const child = procFor(executor, 'r')?.child as ChildProcessWithoutNullStreams
-        const frameDecodedByR = new Promise<void>((resolve) => {
+        const frameBoundaryReached = new Promise<void>((resolve) => {
           const onData = (chunk: Buffer): void => {
             if (!chunk.toString().includes(marker)) return
             child.stdout.off('data', onData)
@@ -3610,7 +3647,7 @@ describe.skipIf(!rExecutable || !rScriptExecutable)('NotebookKernelExecutor (rea
           signal: cancellation.signal
         })
 
-        await frameDecodedByR
+        await frameBoundaryReached
         cancellation.abort()
         await expect(run).resolves.toMatchObject({ status: 'cancelled', traceback: '' })
         const next = await executor.execute({

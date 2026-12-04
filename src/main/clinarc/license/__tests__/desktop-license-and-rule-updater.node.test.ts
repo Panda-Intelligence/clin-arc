@@ -220,7 +220,19 @@ test('Desktop seat activation, 72h Ed25519 offline lease persistence, expired re
   }
 })
 
-async function createBoundLeaseFixture() {
+async function createBoundLeaseFixture(): Promise<{
+  root: string
+  clock: { nowSec: number }
+  network: { offline: boolean; refreshResponse?: () => Response }
+  refreshBodies: unknown[]
+  keys: ReturnType<typeof generatePinnedEd25519KeyPairPem>
+  service: MinimalControlPlaneService
+  subscriptionId: string
+  code: ReturnType<MinimalControlPlaneService['issueSeatActivationCode']>
+  updater: DesktopLicenseAndRuleUpdater
+  adminPost: (path: string, body: unknown) => Promise<Response>
+  activated: Awaited<ReturnType<DesktopLicenseAndRuleUpdater['activateSeat']>>
+}> {
   const root = mkdtempSync(join(tmpdir(), 'clinarc-w11-bound-lease-'))
   const clock = { nowSec: Math.floor(Date.now() / 1000) }
   const network: { offline: boolean; refreshResponse?: () => Response } = { offline: false }
@@ -253,7 +265,7 @@ async function createBoundLeaseFixture() {
       return worker.fetch(req, env)
     }
   })
-  const adminPost = (path: string, body: unknown) =>
+  const adminPost = (path: string, body: unknown): Promise<Response> =>
     worker.fetch(
       new Request(`${HTTPS_CONTROL_ORIGIN}/v1/admin/${path}`, {
         method: 'POST',

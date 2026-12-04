@@ -66,6 +66,6 @@ export const attachmentStagingGuidance = (
     (error && typeof error === 'object' && 'code' in error && error.code === 'ENOSPC') ||
     /^(?:ENOSPC\b|disk full$|no space left on device(?:$|,))/i.test(message)
   )
-    return t('Free up space on the device running Open Science, then try again.')
+    return t('Free up space on the device running ClinArc, then try again.')
   return undefined
 }

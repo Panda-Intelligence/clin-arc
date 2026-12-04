@@ -48,6 +48,7 @@ export type UpdateServiceDeps = {
   arch?: string
   currentVersion?: string
   manifestUrl?: string
+  downloadPage?: string
   broadcast?: UpdateBroadcast
   // Resolves where to save the installer, or null if the user cancels. Injected in tests; the
   // default is platform-aware (see resolveSavePath).
@@ -113,7 +114,8 @@ export class UpdateService implements UpdateStrategy {
   private readonly platform: NodeJS.Platform
   private readonly arch: string
   private readonly currentVersion: string
-  private readonly manifestUrl: string
+  private readonly manifestUrl: string | undefined
+  private readonly downloadPage: string | undefined
   private readonly broadcast: UpdateBroadcast
   private readonly promptSavePath: (defaultFileName: string) => Promise<string | null>
   private readonly defaultDownloadPath: (defaultFileName: string) => string
@@ -141,6 +143,7 @@ export class UpdateService implements UpdateStrategy {
     this.arch = deps.arch ?? process.arch
     this.currentVersion = deps.currentVersion ?? app.getVersion()
     this.manifestUrl = deps.manifestUrl ?? APP.update.manifestUrl
+    this.downloadPage = deps.downloadPage ?? APP.update.downloadPage
     this.broadcast = deps.broadcast ?? defaultBroadcast
     this.promptSavePath = deps.promptSavePath ?? ((name) => this.resolveSavePath(name))
     this.defaultDownloadPath =
@@ -154,7 +157,12 @@ export class UpdateService implements UpdateStrategy {
     this.log = deps.log ?? NOOP_LOGGER
     this.translate = deps.translate ?? englishNativeTranslator
     this.installationGuard = deps.installationGuard ?? createMacInstallationGuard()
-    this.status = { state: 'idle', current: this.currentVersion, applyKind: 'installer' }
+    this.status = {
+      state: 'idle',
+      current: this.currentVersion,
+      applyKind: 'installer',
+      updatesConfigured: Boolean(this.manifestUrl)
+    }
   }
 
   // Platform-aware save location. Windows/Linux write straight to the Downloads folder (no OS
@@ -229,13 +237,20 @@ export class UpdateService implements UpdateStrategy {
   }
 
   private setStatus(next: UpdateStatus): void {
-    this.status = { ...next, applyKind: 'installer' }
+    this.status = {
+      ...next,
+      applyKind: 'installer',
+      updatesConfigured: Boolean(this.manifestUrl)
+    }
     if (this.confirmedInstaller && !installerMatchesStatus(this.confirmedInstaller, this.status))
       this.confirmedInstaller = undefined
     this.broadcast('update:status', this.status)
   }
 
   async check(): Promise<UpdateStatus> {
+    const manifestUrl = this.manifestUrl
+    // An unpublished update source is a configuration state, not a failed network check.
+    if (!manifestUrl) return this.status
     // A transfer and a manifest check cannot own the status concurrently. Once ready, checks still run
     // but only a newer release or changed current artifact may supersede the downloaded installer.
     if (this.downloadLifecycle) return this.status
@@ -250,7 +265,7 @@ export class UpdateService implements UpdateStrategy {
       if (!readyStatus) this.setStatus({ state: 'checking', current: this.currentVersion })
       operation.phase('fetch-manifest')
       try {
-        const manifest = await fetchManifest(this.manifestUrl, this.fetchImpl)
+        const manifest = await fetchManifest(manifestUrl, this.fetchImpl)
         const download = selectDownload(manifest, this.platform, this.arch) ?? undefined
         if (readyStatus) {
           // Another operation (for example apply() discovering a missing file) already moved the
@@ -312,6 +327,7 @@ export class UpdateService implements UpdateStrategy {
   }
 
   async download(options: UpdateDownloadOptions = {}): Promise<UpdateStatus> {
+    if (!this.manifestUrl) return this.status
     // An active download is in flight; ignore repeat clicks / concurrent renderers. The abort claim
     // below is synchronous (before any await) so this guard and a cancel() during the drain both target
     // a consistent slot — a cancel while a retry is still draining must abort it, not be a no-op.
@@ -535,6 +551,7 @@ export class UpdateService implements UpdateStrategy {
     options?: UpdateApplyOptions
   ): Promise<UpdateStatus> {
     if (this.status !== admittedStatus) return this.status
+    if (!admittedStatus.download && !this.downloadPage) return this.status
     if (this.blockForInstallation(options?.relaunch !== false)) return this.status
     let ownedStatus = admittedStatus
     const operation = startDiagnosticOperation(this.log, {
@@ -593,9 +610,9 @@ export class UpdateService implements UpdateStrategy {
           progress: undefined,
           error: 'The installer is missing or has changed. Download the update again.'
         })
-      } else {
+      } else if (this.downloadPage) {
         operation.phase('open-download-page')
-        await this.openExternal(APP.update.downloadPage)
+        await this.openExternal(this.downloadPage)
         operation.complete({ result: 'download-page-opened' })
       }
       return this.status

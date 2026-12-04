@@ -116,7 +116,7 @@ const SessionCatalogRecoveryAlertContent = ({
       <SessionPersistenceAlert
         title={t('Project recovery needs attention')}
         message={t(
-          'Open-Science could not finish recovering a previous project deletion. Retry recovery before archiving or deleting projects.'
+          'ClinArc could not finish recovering a previous project deletion. Retry recovery before archiving or deleting projects.'
         )}
         inline={inline}
         onRetry={onRetry}
@@ -128,13 +128,13 @@ const SessionCatalogRecoveryAlertContent = ({
   if (recovery.kind === 'unsupported-version') {
     return (
       <SessionPersistenceAlert
-        title={t('Open-Science update required')}
+        title={t('ClinArc update required')}
         message={t(
-          '{{count}} saved conversations require a newer version of Open-Science. Update the app before creating or saving conversations so those files stay unchanged.',
+          '{{count}} saved conversations require a newer version of ClinArc. Update the app before creating or saving conversations so those files stay unchanged.',
           {
             count: recovery.affectedFileCount,
             defaultValue_one:
-              'A saved conversation requires a newer version of Open-Science. Update the app before creating or saving conversations so those files stay unchanged.'
+              'A saved conversation requires a newer version of ClinArc. Update the app before creating or saving conversations so those files stay unchanged.'
           }
         )}
         variant="warning"

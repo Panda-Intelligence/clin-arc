@@ -191,11 +191,7 @@ const HomePage = ({
   onOpenGlobalSearch
 }: HomePageProps): React.JSX.Element => {
   const { t } = useTranslation()
-  const {
-    scrollRef,
-    contentRef,
-    projectsRef
-  } = useHomeGalleryNavigation()
+  const { scrollRef, contentRef, projectsRef } = useHomeGalleryNavigation()
   const projects = useProjectStore((state) => state.projects)
   const isProjectsLoaded = useProjectStore((state) => state.isLoaded)
   const loadError = useProjectStore((state) => state.loadError)
@@ -516,7 +512,7 @@ const HomePage = ({
         )
       }
       if (effectiveCatalogRecovery.kind === 'unsupported-version') {
-        return t('Update Open-Science before archiving this project.')
+        return t('Update {{appName}} before archiving this project.', { appName: APP.name })
       }
       return t('Repair the project index before archiving.')
     }
@@ -646,14 +642,20 @@ const HomePage = ({
               <header className="sticky top-0 z-20 flex flex-col gap-3 bg-bg-10 py-5 sm:flex-row sm:items-start sm:justify-between sm:py-7">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    <a
-                      href={APP.links.website}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-serif text-[26px] font-medium leading-none tracking-[-0.02em] text-text-000 hover:text-text-100"
-                    >
-                      ClinArc
-                    </a>
+                    {APP.links.website ? (
+                      <a
+                        href={APP.links.website}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-serif text-[26px] font-medium leading-none tracking-[-0.02em] text-text-000 hover:text-text-100"
+                      >
+                        {APP.name}
+                      </a>
+                    ) : (
+                      <span className="font-serif text-[26px] font-medium leading-none tracking-[-0.02em] text-text-000">
+                        {APP.name}
+                      </span>
+                    )}
                     {hasCompleteSessionCatalog &&
                     (activeSessionCounts.waiting > 0 || activeSessionCounts.running > 0) ? (
                       <div className="flex items-center gap-1.5 text-xs font-medium">
@@ -979,7 +981,9 @@ const HomePage = ({
                     {loadError ? (
                       <ErrorNotice
                         role="alert"
-                        description={t('Open-Science could not load projects. Retry to continue.')}
+                        description={t('{{appName}} could not load projects. Retry to continue.', {
+                          appName: APP.name
+                        })}
                         primaryButton={{
                           label: isRetryingProjects ? t('Retrying...') : t('Retry'),
                           loading: isRetryingProjects,

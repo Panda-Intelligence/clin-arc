@@ -1140,7 +1140,7 @@ describe('ArtifactProvenancePanel', () => {
     )
     await flush()
 
-    expect(container.textContent).toContain('Manually edited in Open-Science')
+    expect(container.textContent).toContain('Manually edited in ClinArc')
     expect(container.textContent).toContain('Frozen edited reference')
     expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1)
     expect(getVersionProvenance).not.toHaveBeenCalled()
@@ -1213,7 +1213,7 @@ describe('ArtifactProvenancePanel', () => {
     )
     await flush()
 
-    expect(container.textContent).toContain('Manually edited in Open-Science')
+    expect(container.textContent).toContain('Manually edited in ClinArc')
     expect(container.querySelector('[data-notice-level="info"]')?.textContent).toContain(
       'v2 contains manual edits'
     )
@@ -1306,7 +1306,7 @@ describe('ArtifactProvenancePanel', () => {
     expect(onVersionChange).toHaveBeenCalledWith(
       expect.objectContaining({ selectedVersionId: 'version-1', versionNumber: 1 })
     )
-    expect(container.textContent).toContain('Manually edited in Open-Science')
+    expect(container.textContent).toContain('Manually edited in ClinArc')
     expect(container.textContent).toContain('View source provenance · v1')
   })
 
@@ -1851,7 +1851,7 @@ describe('ArtifactProvenancePanel', () => {
     await flush()
 
     expect(container.textContent).toContain(
-      'This message snapshot was created by a newer version of Open-Science. Update the app to view it.'
+      'This message snapshot was created by a newer version of ClinArc. Update the app to view it.'
     )
     expect(container.textContent).not.toContain('(message-snapshot-unsupported)')
   })

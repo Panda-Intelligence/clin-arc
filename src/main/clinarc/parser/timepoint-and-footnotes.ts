@@ -21,7 +21,7 @@ const CONDITIONAL_RE =
 export function normalizeFootnoteMarker(raw: string): string {
   let out = ''
   for (const ch of raw.trim()) out += SUPERSCRIPT_MAP[ch] ?? ch
-  return out.replace(/^[\[(\s]+|[\])\s.]+$/g, '')
+  return out.replace(/^[[(\s]+|[\])\s.]+$/g, '')
 }
 
 export function extractCellAndFootnotes(rawCell: string): {

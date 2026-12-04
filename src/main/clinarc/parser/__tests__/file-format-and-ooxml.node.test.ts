@@ -1,13 +1,14 @@
+import { PDFDocument, StandardFonts } from 'pdf-lib'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
-import { mkdtempSync, mkdirSync, writeFileSync, statSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import { mkdtempSync, mkdirSync, writeFileSync, statSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { ImmutableInputAuthority } from '../../immutable-input-authority.ts'
 import { EncryptedFactRepository } from '../../fact-repository.ts'
-import { ingestClinicalFileToFactIr } from '../file-format-ingest.ts'
+import { ingestClinicalFileToFactIr, ingestClinicalFileWithPreview } from '../file-format-ingest.ts'
 import {
   buildDocxBuffer,
   buildXlsxBuffer,
@@ -47,7 +48,9 @@ test('Real .docx, .xlsx, and scanned .pdf ingestion + EncryptedFactRepository + 
   })
   // Note: '*' without footnote '*' in footnotes.xml surfaces PARSE_DEGRADED (dangling '*') — proving zero silent pass!
   assert.equal(docxIr.parseStatus, 'PARSE_DEGRADED')
-  assert.ok(docxIr.facts.some((f) => f.category === 'ELIGIBILITY_CRITERION' && f.numericThreshold === 18))
+  assert.ok(
+    docxIr.facts.some((f) => f.category === 'ELIGIBILITY_CRITERION' && f.numericThreshold === 18)
+  )
   assert.ok(docxIr.facts.some((f) => f.category === 'SOA_CELL_REQUIREMENT'))
 
   // 2. Build a real .xlsx SoA workbook and parse it back cleanly
@@ -77,7 +80,11 @@ test('Real .docx, .xlsx, and scanned .pdf ingestion + EncryptedFactRepository + 
 
   // 3. Build an image-only scanned PDF without text operators -> must emit PARSE_FAILED
   const scannedPdfPath = join(inDir, 'Scanned_ICF.pdf')
-  writeFileSync(scannedPdfPath, '%PDF-1.4\n1 0 obj << /Type /XObject /Subtype /Image >> endobj\n%%EOF', 'latin1')
+  writeFileSync(
+    scannedPdfPath,
+    '%PDF-1.4\n1 0 obj << /Type /XObject /Subtype /Image >> endobj\n%%EOF',
+    'latin1'
+  )
   const pdfIr = ingestClinicalFileToFactIr({
     documentId: 'PDF-ICF-SCAN',
     documentRole: 'ICF',
@@ -99,7 +106,12 @@ test('Real .docx, .xlsx, and scanned .pdf ingestion + EncryptedFactRepository + 
   const exported = exportOoxmlQaReviewReports({
     outputDir: outDir,
     inputDigests: [
-      { documentId: 'PDF-ICF-SCAN', role: 'ICF', sha256: 'a'.repeat(64), parseStatus: 'PARSE_FAILED' }
+      {
+        documentId: 'PDF-ICF-SCAN',
+        role: 'ICF',
+        sha256: 'a'.repeat(64),
+        parseStatus: 'PARSE_FAILED'
+      }
     ],
     findings: [
       {
@@ -118,7 +130,7 @@ test('Real .docx, .xlsx, and scanned .pdf ingestion + EncryptedFactRepository + 
   const docxEntries = readZipArchiveEntries(
     // Verify valid OOXML structure inside exported .docx
     writeFileSync(join(outDir, '.noop'), '') === undefined
-      ? (awaitImportRead(exported.docxPath))
+      ? awaitImportRead(exported.docxPath)
       : Buffer.alloc(0)
   )
   assert.ok(docxEntries.get('word/document.xml')?.toString('utf8').includes('ClinArc QA 审阅报告'))
@@ -128,3 +140,78 @@ import { readFileSync } from 'node:fs'
 function awaitImportRead(p: string): Buffer {
   return readFileSync(p)
 }
+
+test('ingested binary and BOM-prefixed files retain the same original-byte digest in leases, IR, evidence and previews', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'clinarc-source-byte-hash-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const sourceDir = join(root, 'inputs')
+  mkdirSync(sourceDir)
+  const authority = new ImmutableInputAuthority(join(root, 'outputs'))
+  const pdf = await PDFDocument.create()
+  const font = await pdf.embedFont(StandardFonts.Helvetica)
+  pdf.addPage([612, 792]).drawText('Age >= 18 years', { x: 50, y: 720, size: 12, font })
+  const fixtures: Array<{ name: string; role: 'PROTOCOL' | 'SOA'; bytes: Buffer }> = [
+    {
+      name: 'Protocol.docx',
+      role: 'PROTOCOL',
+      bytes: buildDocxBuffer({
+        title: 'Protocol',
+        paragraphs: [{ heading: true, text: 'Inclusion criteria' }, { text: 'Age >= 18 years' }]
+      })
+    },
+    {
+      name: 'SoA.xlsx',
+      role: 'SOA',
+      bytes: buildXlsxBuffer({
+        sheetName: 'SoA',
+        rows: [
+          ['Procedure', 'Day 1'],
+          ['Vital Signs', 'X']
+        ]
+      })
+    },
+    {
+      name: 'Protocol.pdf',
+      role: 'PROTOCOL',
+      bytes: Buffer.from(await pdf.save({ useObjectStreams: false }))
+    },
+    {
+      name: 'Protocol-BOM.txt',
+      role: 'PROTOCOL',
+      bytes: Buffer.from('\uFEFFAge >= 18 years', 'utf8')
+    },
+    {
+      name: 'SoA-BOM.csv',
+      role: 'SOA',
+      bytes: Buffer.from('\uFEFFProcedure,Day 1\r\nVital Signs,X\r\n', 'utf8')
+    }
+  ]
+  for (const [index, fixture] of fixtures.entries()) {
+    const filePath = join(sourceDir, fixture.name)
+    writeFileSync(filePath, fixture.bytes)
+    const lease = authority.registerReadOnlySource(`DOC-${index}`, fixture.role, filePath)
+    const expected = createHash('sha256').update(readFileSync(filePath)).digest('hex')
+    const { ir, preview } = ingestClinicalFileWithPreview({
+      documentId: lease.documentId,
+      documentRole: fixture.role,
+      versionId: `sha256:${lease.sha256}`,
+      filePath
+    })
+    assert.equal(lease.sha256, expected, fixture.name)
+    assert.equal(ir.sha256, expected, `${fixture.name}: IR must identify original file bytes`)
+    assert.equal(
+      preview.sha256,
+      expected,
+      `${fixture.name}: preview must identify original file bytes`
+    )
+    assert.ok(ir.facts.length > 0, `${fixture.name}: fixture must exercise actual fact evidence`)
+    for (const fact of ir.facts) {
+      assert.equal(
+        fact.evidence.sha256,
+        expected,
+        `${fixture.name}: every evidence anchor must match the manifest`
+      )
+      assert.equal(fact.evidence.versionId, `sha256:${expected}`)
+    }
+  }
+})

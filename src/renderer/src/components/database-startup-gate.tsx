@@ -11,6 +11,7 @@ import {
   type LucideIcon
 } from 'lucide-react'
 
+import { startupDisplayMessage } from '@/lib/startup-issue'
 import { ErrorNotice, type ErrorNoticeTone } from '@/components/error-notice'
 import { OpenScienceLogoLoader } from '@/components/OpenScienceLogoLoader'
 import { StartupIssueDialog } from '@/components/startup-issue-dialog'
@@ -21,7 +22,7 @@ import type {
 
 type DatabaseStartupGateProps = { children: ReactNode }
 
-const UNAVAILABLE_STARTUP_MESSAGE = 'Open-Science could not finish checking its database.'
+const UNAVAILABLE_STARTUP_MESSAGE = 'ClinArc could not finish checking its database.'
 
 const unavailableStartupState: DatabaseStartupState = {
   phase: 'blocked',
@@ -52,7 +53,7 @@ const BLOCKED_GUIDANCE: Partial<Record<DatabaseStartupErrorCode, BlockedGuidance
     tone: 'teal',
     icon: CircleArrowUp,
     why: "This data folder was last written by a newer release. Older builds can't safely read its newer format.",
-    how: 'Update Open-Science to the latest version, then relaunch. Your data is intact and will open in the newer version.'
+    how: 'Update ClinArc to the latest version, then relaunch. Your data is intact and will open in the newer version.'
   },
   database_history_invalid: {
     tone: 'red',
@@ -70,13 +71,13 @@ const BLOCKED_GUIDANCE: Partial<Record<DatabaseStartupErrorCode, BlockedGuidance
     tone: 'red',
     icon: Cpu,
     why: 'The database engine bundled with this app failed to load — the installation is usually incomplete or damaged.',
-    how: "Reinstall Open-Science. Your data folder is stored separately and won't be touched."
+    how: "Reinstall ClinArc. Your data folder is stored separately and won't be touched."
   },
   database_open_failed: {
     tone: 'amber',
     icon: Lock,
     why: "The database file couldn't be opened — it's often locked by another copy of the app, a full disk, or a read-only location.",
-    how: 'Quit other copies of Open-Science, check free disk space and folder permissions, then retry.'
+    how: 'Quit other copies of ClinArc, check free disk space and folder permissions, then retry.'
   },
   database_migration_failed: {
     tone: 'amber',
@@ -88,7 +89,7 @@ const BLOCKED_GUIDANCE: Partial<Record<DatabaseStartupErrorCode, BlockedGuidance
     tone: 'amber',
     icon: Unplug,
     why: "The background service that owns the database didn't respond in time — this is usually transient.",
-    how: 'Retry. If it keeps happening, fully quit Open-Science and start it again.'
+    how: 'Retry. If it keeps happening, fully quit ClinArc and start it again.'
   }
 }
 
@@ -169,12 +170,12 @@ const DatabaseStartupGate = ({ children }: DatabaseStartupGateProps): React.JSX.
                 {state.phase === 'migrating'
                   ? t('Updating database…')
                   : state.phase === 'starting'
-                    ? t('Starting Open-Science…')
+                    ? t('Starting ClinArc…')
                     : t('Checking database…')}
               </span>
               {state.phase === 'migrating' || state.phase === 'starting' ? (
                 <p className="text-sm text-muted-foreground">
-                  {t('Keep Open-Science open while this finishes.')}
+                  {t('Keep ClinArc open while this finishes.')}
                 </p>
               ) : null}
             </div>
@@ -196,8 +197,8 @@ const DatabaseStartupGate = ({ children }: DatabaseStartupGateProps): React.JSX.
         fullPage
         icon={guidance?.icon}
         tone={guidance?.tone}
-        title={t("Open-Science couldn't start")}
-        description={t(error.message)}
+        title={t("ClinArc couldn't start")}
+        description={t(startupDisplayMessage(error))}
         errorCode={error.migrationId ? `${error.code} · ${error.migrationId}` : error.code}
         help={
           guidance
@@ -211,7 +212,7 @@ const DatabaseStartupGate = ({ children }: DatabaseStartupGateProps): React.JSX.
         }
         issueLink={{
           label: t('Still stuck? Create an issue for help'),
-          tooltip: t('Review and edit the redacted report in Open-Science before opening GitHub.'),
+          tooltip: t('Review and edit the redacted report in ClinArc before opening GitHub.'),
           onClick: openIssueDraft
         }}
         secondaryButton={{

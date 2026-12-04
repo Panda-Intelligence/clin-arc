@@ -41,6 +41,9 @@ export type UpdateApplyOptions = {
 export type UpdateStatus = {
   state: UpdateState
   current: string
+  // Explicitly false when this build has no configured remote update source. Missing on older hosts.
+  // Local installer inspection, application and recovery remain available independently.
+  updatesConfigured?: boolean
   // Present on desktops that support conditional background downloads.
   automaticDownloads?: boolean
   backgroundDownload?: boolean

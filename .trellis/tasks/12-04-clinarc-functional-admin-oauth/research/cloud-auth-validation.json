@@ -1,0 +1,86 @@
+{
+  "node": {
+    "command": [
+      "node",
+      "--test",
+      "--test-concurrency=2",
+      "cloud-control-plane/test/admin-oidc.node.test.ts",
+      "cloud-control-plane/test/admin-operations.node.test.ts",
+      "cloud-control-plane/test/control-plane.node.test.ts",
+      "cloud-control-plane/test/d1-r2-and-activation.node.test.ts",
+      "cloud-control-plane/test/kumo-dashboard.node.test.ts",
+      "cloud-control-plane/test/stripe-webhooks.node.test.ts",
+      "src/main/clinarc/__tests__/batch-b-worker-client-registry-slm.node.test.ts"
+    ],
+    "exit": 0,
+    "seconds": 3.75,
+    "stdout": "(node:66084) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\u2714 google: authorization code, PKCE, signed identity, admin authorization, CSRF and logout (20.778042ms)\n\u2714 microsoft: authorization code, PKCE, signed identity, admin authorization, CSRF and logout (8.438125ms)\n\u2714 OAuth fails closed without configuration and rejects widened Microsoft tenants (3.736792ms)\n\u2714 wrong browser state, wrong provider callback and expired state never exchange a code (2.103041ms)\n\u2714 OAuth rejects wrong audience (2.35225ms)\n\u2714 OAuth rejects wrong issuer (2.483583ms)\n\u2714 OAuth rejects wrong nonce (4.1805ms)\n\u2714 OAuth rejects expired token (2.075ms)\n\u2714 OAuth rejects unapproved Google identity (3.963875ms)\n\u2714 OAuth rejects unapproved Microsoft identity (2.406958ms)\n\u2714 OAuth rejects wrong Microsoft tenant (1.699833ms)\n\u2714 OAuth rejects mutable email is not authorization (2.533833ms)\n\u2714 OAuth rejects multiple audiences without authorized party (3.14575ms)\n\u2714 invalid JWT signature cannot create an admin session (3.011166ms)\n\u2714 concurrent callbacks consume a state once and allowlist revocation invalidates existing sessions (2.922667ms)\n\u2714 changing the configured Microsoft tenant invalidates a previous-tenant session (2.203708ms)\n(node:66085) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\u2714 memory: authenticated admin operations restore the original code and released seats cannot refresh (20.832166ms)\n\u2714 memory: admin payloads fail closed and cannot echo secrets into audit (4.556375ms)\n\u2714 memory: publication delivers complete signed rules and rejects corrupt, mutable or canary defaults (2.982209ms)\n\u2714 d1: authenticated admin operations restore the original code and released seats cannot refresh (5.93175ms)\n\u2714 d1: admin payloads fail closed and cannot echo secrets into audit (4.185291ms)\n\u2714 d1: publication delivers complete signed rules and rejects corrupt, mutable or canary defaults (5.636583ms)\n\u2714 Rule validator rejects duplicate IDs, mismatched versions/comparators, and invalid synonym shapes (0.628041ms)\n\u2714 Rule text keeps tabs/newlines and rejects the same remaining C0 control characters (2.057833ms)\n\u2714 D1 concurrent claims and duplicate release preserve exact capacity; ambiguous prefixes cannot revoke (6.74075ms)\n\u2714 D1/R2 publish failure never advertises missing content; concurrent version writes retain the winning bytes (4.349459ms)\n\u2714 Migration and audit persist across SQLite reopen; legacy release does not guess an issuing code (28.894958ms)\n\u2714 D1 audit failures roll back mint, revoke, release, lease and ledger; unpublished objects are cleaned safely (5.23025ms)\n\u2714 Same-byte concurrent publication and cold manifest bootstrap preserve the winner object (5.484125ms)\n\u2714 Canonical server pack uses the exact bundled desktop definitions and synonyms (0.238042ms)\n\u2714 memory: a canary owning the bootstrap version is never overwritten or auto-promoted (0.797ms)\n\u2714 d1: a canary owning the bootstrap version is never overwritten or auto-promoted (2.223875ms)\n\u2714 Concurrent identical publication with one failed audit cannot delete the successful object (3.174ms)\n\u2714 Release between existing-device lookup and refresh cannot return a successful untracked activation (3.950125ms)\n\u2714 Stripe webhook verifies HMAC + anti-replay window, guarantees idempotency, and issues 72h offline grace leases (3.40725ms)\n\u2714 Minimal telemetry intake returns 400 on any non-whitelisted field or path leak, and License Ledger gates fine-tune queue (0.352375ms)\n(node:66088) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\u2714 Cloudflare D1 + R2 persistence, pinned Ed25519 key across Worker cold restarts, and /v1/licenses/activate seat redemption (25.973166ms)\n\u2714 Admin API enforces constant-time bearer auth, normalizes rejected field reasons, and signs leases/manifests (15.181625ms)\n\u2714 Kumo ControlPlaneDashboard SSR renders real @cloudflare/kumo components and passes kumo-design static compliance audit (113.47525ms)\n\u2714 Dashboard selection follows real subscriptions and never invents a fallback tenant (0.394833ms)\n\u2714 Activation selection skips ineligible subscriptions while lease selection remains independent (0.394959ms)\n\u2714 Dashboard numeric inputs reject truncation, suffixes, exponent notation and out-of-range values (0.211ms)\n\u2714 Dashboard API client reports network and JSON failures without leaking response content (0.855791ms)\n\u2714 Dashboard API client preserves operation identity, authorization and actionable rejection reasons (17.585084ms)\n\u2714 Dashboard empty subscription state disables tenant operations without fixture defaults (23.175583ms)\n\u2714 Dashboard permits leases but disables activation when all subscriptions are ineligible (15.7275ms)\n\u2714 Seat and audit views render actual rows, masked fingerprints and empty states (19.53525ms)\n\u2714 a non-JSON 401 clears cookie-auth UI exactly once before response parsing fails (0.286708ms)\n(node:66090) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\u2714 missing Stripe secret rejects the request before any entitlement is created (13.718916ms)\n\u2714 signature rotation accepts a valid v1 among signatures and rejects malformed timestamps (0.2245ms)\n\u2714 standard Stripe subscription events, duplicates and order (memory) (7.438958ms)\n\u2714 standard Stripe subscription events, duplicates and order (D1) (6.367167ms)\n\u2714 D1 rolls back event deduplication when a subscription write fails, then retry succeeds (3.518333ms)\n\u2714 malformed or flat legacy events cannot grant access; checkout/invoice are explicitly ignored (1.817375ms)\n\u2714 new Stripe item periods use earliest verified boundary and all non-entitled states revoke access (0.89575ms)\n\u2714 equal-second past_due then canceled cannot retain grace (memory) (1.052375ms)\n\u2714 equal-second canceled then past_due cannot retain grace (memory) (0.694791ms)\n\u2714 equal-second same-state periods select the shorter horizon in both arrival orders (memory) (0.940625ms)\n\u2714 equal-second past_due then canceled cannot retain grace (D1) (2.629959ms)\n\u2714 equal-second canceled then past_due cannot retain grace (D1) (2.635625ms)\n\u2714 equal-second same-state periods select the shorter horizon in both arrival orders (D1) (3.55325ms)\n\u2714 paused/resumed lifecycle events revoke and restore license state (memory) (0.320625ms)\n\u2714 paused/resumed lifecycle events revoke and restore license state (D1) (2.3455ms)\n\u2714 item-level period calculation refuses a truncated or unproven complete list (0.325333ms)\n(node:66091) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/isaac/workspace/AI/clin-arc/src/main/clinarc/__tests__/batch-b-worker-client-registry-slm.node.test.ts is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to /Users/isaac/workspace/AI/clin-arc/package.json.\n(Use `node --trace-warnings ...` to show where the warning was created)\n\u2714 Cloud Worker HTTP router & Desktop ClinArcControlPlaneClient handle Stripe, leases, telemetry guard, and offline fallback (14.043792ms)\n\u2714 EdcAdapterRegistry enforces license-ledger.json sandbox gate and LlamaCppOrVllmDisambiguator enforces fail-closed SLM rules (1.298708ms)\n\u2139 tests 66\n\u2139 suites 0\n\u2139 pass 66\n\u2139 fail 0\n\u2139 cancelled 0\n\u2139 skipped 0\n\u2139 todo 0\n\u2139 duration_ms 3700.68925\n",
+    "stderr": ""
+  },
+  "types": {
+    "command": [
+      "node",
+      "cloud-control-plane/node_modules/typescript/bin/tsc",
+      "--noEmit",
+      "-p",
+      "cloud-control-plane/tsconfig.json"
+    ],
+    "exit": 0,
+    "seconds": 3.43,
+    "stdout": "",
+    "stderr": ""
+  },
+  "ui": {
+    "command": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "--maxWorkers=2",
+      "cloud-control-plane/dashboard/AdminApp.test.tsx",
+      "cloud-control-plane/dashboard/ControlPlaneDashboard.test.tsx"
+    ],
+    "exit": 0,
+    "seconds": 4.3,
+    "stdout": "\n\u001b[1m\u001b[30m\u001b[46m RUN \u001b[49m\u001b[39m\u001b[22m \u001b[36mv4.1.12 \u001b[39m\u001b[90m/Users/isaac/workspace/AI/clin-arc\u001b[39m\n\n \u001b[32m\u2713\u001b[39m \u001b[30m\u001b[42m default \u001b[49m\u001b[39m cloud-control-plane/dashboard/ControlPlaneDashboard.test.tsx \u001b[2m(\u001b[22m\u001b[2m5 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[33m 491\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m \u001b[30m\u001b[42m default \u001b[49m\u001b[39m cloud-control-plane/dashboard/AdminApp.test.tsx \u001b[2m(\u001b[22m\u001b[2m7 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[33m 517\u001b[2mms\u001b[22m\u001b[39m\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m2 passed\u001b[39m\u001b[22m\u001b[90m (2)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m12 passed\u001b[39m\u001b[22m\u001b[90m (12)\u001b[39m\n\u001b[2m   Start at \u001b[22m 10:24:46\n\u001b[2m   Duration \u001b[22m 3.67s\u001b[2m (transform 3.02s, setup 1.01s, import 3.72s, tests 1.01s, environment 1.38s)\u001b[22m\n\n",
+    "stderr": ""
+  },
+  "lint": {
+    "command": [
+      "node",
+      "node_modules/eslint/bin/eslint.js",
+      "cloud-control-plane/src/admin-oidc.ts",
+      "cloud-control-plane/src/stripe-events.ts",
+      "cloud-control-plane/src/worker.ts",
+      "cloud-control-plane/src/control-plane-core.ts",
+      "cloud-control-plane/src/d1-r2-storage.ts",
+      "cloud-control-plane/src/local-sqlite-d1-adapter.ts",
+      "cloud-control-plane/test/admin-oidc.node.test.ts",
+      "cloud-control-plane/test/stripe-webhooks.node.test.ts",
+      "cloud-control-plane/test/control-plane.node.test.ts",
+      "cloud-control-plane/test/d1-r2-and-activation.node.test.ts",
+      "cloud-control-plane/dashboard/admin-client.ts",
+      "cloud-control-plane/dashboard/ControlPlaneDashboard.tsx",
+      "cloud-control-plane/dashboard/main.tsx",
+      "cloud-control-plane/dashboard/AdminApp.tsx",
+      "cloud-control-plane/dashboard/AdminApp.test.tsx",
+      "cloud-control-plane/scripts/dev-preview.mjs",
+      "src/main/clinarc/__tests__/batch-b-worker-client-registry-slm.node.test.ts",
+      "cloud-control-plane/test/kumo-dashboard.node.test.ts"
+    ],
+    "exit": 0,
+    "seconds": 4.12,
+    "stdout": "",
+    "stderr": ""
+  },
+  "build": {
+    "command": [
+      "npm",
+      "run",
+      "build"
+    ],
+    "exit": 0,
+    "seconds": 3.76,
+    "stdout": "\n> @clinarc/cloud-control-plane@1.0.0 build\n> vite build\n\nvite v7.3.8 building client environment for production...\ntransforming...\n\u2713 4783 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/client/index.html                   0.51 kB \u2502 gzip:   0.34 kB\ndist/client/assets/index-vfkiidCr.css  149.72 kB \u2502 gzip:  23.72 kB\ndist/client/assets/index-D9HGgOeD.js   692.18 kB \u2502 gzip: 217.24 kB\n\u2713 built in 3.15s\n",
+    "stderr": ""
+  }
+}

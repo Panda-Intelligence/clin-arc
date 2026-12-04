@@ -789,7 +789,7 @@ describe('createElectronCloseConfirm — nativeFallback', () => {
     expect(options.buttons).toEqual(['Cancel', 'Quit'])
     expect(options.defaultId).toBe(0)
     expect(options.cancelId).toBe(0)
-    expect(options.message).toBe('Quit Open-Science?')
+    expect(options.message).toBe('Quit ClinArc?')
   })
 
   it('translates a Cancel click in the quit fallback to choice=cancel', async () => {
@@ -835,7 +835,7 @@ describe('createElectronCloseConfirm — nativeFallback', () => {
 
     const [options] = electronMocks.showMessageBox.mock.calls[0] as [Record<string, unknown>]
     expect(options.buttons).toEqual(['Cancel', 'Quit'])
-    expect(options.message).toBe('Quit Open-Science?')
+    expect(options.message).toBe('Quit ClinArc?')
     expect(options.detail).toMatch(/Quitting will interrupt unfinished tasks/)
   })
 

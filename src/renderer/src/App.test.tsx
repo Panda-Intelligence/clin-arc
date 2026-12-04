@@ -16,7 +16,10 @@ const mocks = vi.hoisted(() => {
   const sideChatRelayBox: { current: ((event: unknown) => void) | undefined } = {
     current: undefined
   }
-  type NavigationState = { view: 'home' | 'library' | 'workspace'; userNavigationRevision: number }
+  type NavigationState = {
+    view: 'home' | 'library' | 'workspace' | 'clinarc-review'
+    userNavigationRevision: number
+  }
   const navigationListeners = new Set<
     (state: NavigationState, previousState: NavigationState) => void
   >()
@@ -62,7 +65,7 @@ const mocks = vi.hoisted(() => {
     })),
     runtimeCancelRun: vi.fn(async () => undefined),
     navigation: {
-      view: 'home' as 'home' | 'library' | 'workspace',
+      view: 'home' as 'home' | 'library' | 'workspace' | 'clinarc-review',
       userNavigationRevision: 0
     },
     sessions: [] as Array<{ id: string } & Record<string, unknown>>,
@@ -161,7 +164,7 @@ const mocks = vi.hoisted(() => {
         | { open: boolean; isSessionPersistenceReady: boolean; onOpenRecovery?: () => void }
         | undefined
     },
-    literaturePage: { renderCount: 0 },
+    clinarcReviewPage: { renderCount: 0 },
     homePage: { props: undefined as { onOpenGlobalSearch: () => void } | undefined },
     closeActiveModal: {
       handler: undefined as (() => 'handled' | 'close-preview' | 'close-base') | undefined
@@ -373,10 +376,14 @@ vi.mock('@/pages/home/HomePage', () => ({
     )
   }
 }))
-vi.mock('@/pages/literature/public/page', () => ({
-  LiteratureLibraryPage: (): React.JSX.Element => {
-    mocks.literaturePage.renderCount += 1
-    return <div data-testid="literature-library-page" />
+vi.mock('@/pages/clinarc/ClinArcReviewWorkbench', () => ({
+  ClinArcReviewWorkbench: (): React.JSX.Element => {
+    mocks.clinarcReviewPage.renderCount += 1
+    return (
+      <div data-testid="clinarc-review-page">
+        <input data-testid="clinarc-review-draft" defaultValue="" />
+      </div>
+    )
   }
 }))
 vi.mock('@/pages/onboarding/OnboardingWizard', () => ({
@@ -658,7 +665,7 @@ describe('App startup routing', () => {
     mocks.sideChatRelayBox.current = undefined
     mocks.appendRoutedUserMessage.mockClear()
     mocks.globalSearch.props = undefined
-    mocks.literaturePage.renderCount = 0
+    mocks.clinarcReviewPage.renderCount = 0
     mocks.homePage.props = undefined
     mocks.closeActiveModal.handler = undefined
     mocks.sideChatParentSessionIds.clear()
@@ -961,12 +968,18 @@ describe('App startup routing', () => {
     }
   )
 
-  it('opens global search without rerendering the active Literature library page', async () => {
+  it('opens global search without rerendering or remounting the active ClinArc workbench', async () => {
     mocks.settings.isLoaded = true
-    mocks.navigation.view = 'library'
+    mocks.navigation.view = 'clinarc-review'
     await render()
 
-    expect(mocks.literaturePage.renderCount).toBe(1)
+    const workbench = container.querySelector('[data-testid="clinarc-review-page"]')
+    const draft = container.querySelector<HTMLInputElement>('[data-testid="clinarc-review-draft"]')!
+    expect(workbench).not.toBeNull()
+    expect(draft).not.toBeNull()
+    draft.value = 'Retained review draft'
+    expect(mocks.clinarcReviewPage.renderCount).toBe(1)
+    expect(workbench?.closest('[inert]')).toBeNull()
     await act(async () => {
       window.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'k', metaKey: true, cancelable: true })
@@ -974,7 +987,23 @@ describe('App startup routing', () => {
     })
 
     expect(mocks.globalSearch.props?.open).toBe(true)
-    expect(mocks.literaturePage.renderCount).toBe(1)
+    expect(mocks.clinarcReviewPage.renderCount).toBe(1)
+    expect(container.querySelector('[data-testid="clinarc-review-page"]')).toBe(workbench)
+    expect(draft.value).toBe('Retained review draft')
+    expect(workbench?.closest('[inert]')?.getAttribute('aria-hidden')).toBe('true')
+
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'k', metaKey: true, cancelable: true })
+      )
+    })
+
+    expect(document.querySelector('[data-testid="global-search"]')).toBeNull()
+    expect(mocks.clinarcReviewPage.renderCount).toBe(1)
+    expect(container.querySelector('[data-testid="clinarc-review-page"]')).toBe(workbench)
+    expect(draft.value).toBe('Retained review draft')
+    expect(workbench?.closest('[inert]')).toBeNull()
+    expect(mocks.navigation.view).toBe('clinarc-review')
   })
 
   it('opens the same global search from the Home header action', async () => {
@@ -1492,14 +1521,14 @@ describe('App startup routing', () => {
   })
 
   it('translates the settings startup failure description in Chinese', async () => {
-    mocks.settings.loadError = 'Open-Science could not load settings. Retry to continue.'
+    mocks.settings.loadError = 'ClinArc could not load settings. Retry to continue.'
     mocks.settings.load.mockResolvedValue(false)
     await i18next.changeLanguage('zh-Hans')
     try {
       await render()
       const notice = container.querySelector('[role="alert"]')
       expect(notice?.textContent).toContain('无法加载设置')
-      expect(notice?.textContent).toContain('Open-Science 无法加载设置。请重试以继续。')
+      expect(notice?.textContent).toContain('ClinArc 无法加载设置。请重试以继续。')
       expect(notice?.textContent).not.toContain('could not load settings')
     } finally {
       await act(async () => {
@@ -1537,7 +1566,7 @@ describe('App startup routing', () => {
     await render()
 
     const shell = container.querySelector('[role="alert"]')
-    expect(shell?.textContent).toContain('Open-Science could not load settings. Retry to continue.')
+    expect(shell?.textContent).toContain('ClinArc could not load settings. Retry to continue.')
     expect(shell?.textContent).not.toContain('settings IPC unavailable')
     expect(shell?.querySelector('section > svg[aria-hidden="true"]')).not.toBeNull()
     expect(shell?.classList.contains('min-h-svh')).toBe(true)
@@ -2017,14 +2046,14 @@ describe('App startup routing', () => {
   it('warns that in-memory conversation changes are not durable and retries them', async () => {
     mocks.settings.isLoaded = true
     mocks.sessionPersistence.writeError =
-      'Open-Science could not save the latest conversation changes. Retry before closing the app.'
+      'ClinArc could not save the latest conversation changes. Retry before closing the app.'
 
     await render()
 
     const alert = container.querySelector('[data-testid="session-persistence-alert"]')
     expect(alert?.textContent).toContain('Conversation storage needs attention')
     expect(alert?.textContent).toContain(
-      'Open-Science could not save the latest conversation changes. Retry before closing the app.'
+      'ClinArc could not save the latest conversation changes. Retry before closing the app.'
     )
     expect(alert?.textContent).not.toContain('could not confirm')
     expect(alert?.querySelector('[data-testid="session-persistence-dismiss"]')).not.toBeNull()
@@ -2227,7 +2256,7 @@ describe('App startup routing', () => {
     mocks.sessionPersistence.hasCompleteSessionCatalog = false
     mocks.sessionPersistence.catalogRecovery = { kind: 'repairable', reason: 'session-scan' }
     mocks.sessionPersistence.writeError =
-      'Open-Science could not save the latest conversation changes. Retry before closing the app.'
+      'ClinArc could not save the latest conversation changes. Retry before closing the app.'
 
     await render()
 

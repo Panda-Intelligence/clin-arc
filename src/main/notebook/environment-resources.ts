@@ -26,7 +26,7 @@ export const resolveBundleDir = (deps: BundleDirDeps = {}): string | undefined =
   return candidates.find((candidate) => existsSync(candidate))
 }
 
-export const DEFAULT_RUNTIME_CDN_BASE = APP.cdnBaseUrl
+export const DEFAULT_RUNTIME_CDN_BASE = APP.runtimeArtifactCdnBaseUrl
 export const resolveRuntimeCdnBase = (override?: string): string =>
   (override ?? process.env.OPEN_SCIENCE_ENV_CDN_BASE ?? DEFAULT_RUNTIME_CDN_BASE).replace(
     /\/+$/,

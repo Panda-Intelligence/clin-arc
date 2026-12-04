@@ -4,7 +4,14 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { APP } from '../../../../shared/app-config'
 import { useUpdateStore } from '@/stores/update-store'
+
+const originalCommunityLinks = {
+  website: APP.links.website,
+  discord: APP.links.discord,
+  x: APP.links.x
+}
 import { useSettingsStore } from '@/stores/settings-store'
 import { useThemeStore } from '@/stores/theme-store'
 import { i18next } from '@/i18n'
@@ -170,10 +177,44 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  Object.assign(APP.links, originalCommunityLinks)
   act(() => root.unmount())
   container.remove()
   switchTo('en')
   vi.restoreAllMocks()
+})
+
+describe('GeneralPanel community availability', () => {
+  it('explains unconfigured links while retaining the repository action', async () => {
+    Object.assign(APP.links, { website: undefined, discord: undefined, x: undefined })
+    await act(async () => root.render(<GeneralPanel />))
+    await flush()
+    const community = container.querySelector('[aria-label="Community"]')!
+    expect(community.textContent).toContain('Website and community links are not configured.')
+    expect(community.querySelector('a[href*="clinarc.local"]')).toBeNull()
+    expect(community.querySelector('a[aria-label*="Discord"]')).toBeNull()
+    expect(community.querySelector('a[aria-label*="website"]')).toBeNull()
+    expect(community.querySelector(`a[href="${APP.links.githubRepo}"]`)).not.toBeNull()
+  })
+
+  it('renders only configured external community destinations', async () => {
+    Object.assign(APP.links, {
+      website: 'https://www.clinarc.example/',
+      discord: undefined,
+      x: 'https://x.com/clinarc_fixture'
+    })
+    await act(async () => root.render(<GeneralPanel />))
+    await flush()
+    const community = container.querySelector('[aria-label="Community"]')!
+    const website = community.querySelector('a[aria-label="Open the ClinArc website"]')
+    expect(website?.getAttribute('href')).toBe('https://www.clinarc.example/')
+    expect(website?.getAttribute('target')).toBe('_blank')
+    expect(website?.getAttribute('rel')).toContain('noreferrer')
+    expect(community.querySelector('a[aria-label*="Discord"]')).toBeNull()
+    expect(
+      community.querySelector('a[aria-label="Follow ClinArc on X"]')?.getAttribute('href')
+    ).toBe('https://x.com/clinarc_fixture')
+  })
 })
 
 describe('GeneralPanel command line tool', () => {

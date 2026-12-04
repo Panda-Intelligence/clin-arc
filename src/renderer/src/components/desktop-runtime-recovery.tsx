@@ -132,7 +132,7 @@ export function DesktopRuntimeRecovery({
   const busy = state.phase === 'reconnecting' || state.phase === 'reconciling'
   const connected = state.phase === 'connected'
   const title = state.shutdownProgress
-    ? t('Closing Open-Science…')
+    ? t('Closing ClinArc…')
     : connected
       ? interrupted.length
         ? t('Local service restarted')

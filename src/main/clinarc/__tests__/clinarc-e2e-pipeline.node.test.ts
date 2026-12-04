@@ -90,6 +90,8 @@ test('End-to-end ClinArc Check-Track MVP pipeline: ReadOnly Ingest -> Fact IR ->
   )
   const soaVisitFact = soaIr.facts[0]
   assert.ok(soaVisitFact?.timepoint)
+  assert.equal(protoIr.facts[0].evidence.documentRole, 'PROTOCOL')
+  assert.equal(soaVisitFact.evidence.documentRole, 'SOA')
 
   const findings = evaluateConsistencyBundle(packInfo, [
     {
@@ -106,7 +108,7 @@ test('End-to-end ClinArc Check-Track MVP pipeline: ReadOnly Ingest -> Fact IR ->
           windowUpper: 2,
           unit: 'DAYS',
           parseStatus: 'PARSED_CLEAN',
-          evidence: protoIr.facts[0].evidence
+          evidence: { ...protoIr.facts[0].evidence, documentRole: 'PROTOCOL' }
         }
       ]
     },
@@ -126,7 +128,7 @@ test('End-to-end ClinArc Check-Track MVP pipeline: ReadOnly Ingest -> Fact IR ->
           isInvasive: true,
           isConditional: true,
           parseStatus: soaVisitFact.parseStatus,
-          evidence: soaVisitFact.evidence
+          evidence: { ...soaVisitFact.evidence, documentRole: 'SOA' }
         }
       ]
     },

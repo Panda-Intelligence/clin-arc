@@ -889,7 +889,7 @@ The upper-right pin toggles the current Session through the shared Session contr
 - Header: `flex items-center justify-between`.
 - Language and theme preferences live in Settings > General > Appearance; omit their shortcuts
   from the Home header. The Settings gear opens Settings directly.
-- Brand title: display `Open-Science`, `text-[26px] leading-none font-medium`.
+- Brand title: display `ClinArc`, `text-[26px] leading-none font-medium`.
 - Global search: expose a `Search` ghost icon action in the header; it opens the same shared dialog as
   `Cmd/Ctrl+K` and does not maintain a second search state.
 - Global search opens directly on the result groups without a recent-query chip row. Search queries are not recorded in browser storage; existing recent-query data is left unused.
@@ -1394,7 +1394,7 @@ Settings, previews, and conversation recovery.
 
 ## Windows application menu row
 
-Windows desktop main windows place File, Edit, View and Help next to the Open-Science brand in a
+Windows desktop main windows place File, Edit, View and Help next to the ClinArc brand in a
 36px title-bar row. Electron `titleBarOverlay` retains native caption controls, window resizing and
 system window behavior. Reserve those controls with the `titlebar-area-*` CSS environment variables;
 only the menu buttons use `app-region: no-drag`, leaving the rest of the row draggable. Native popups

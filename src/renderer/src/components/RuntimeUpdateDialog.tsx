@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlertTriangle, Check, Download, ExternalLink, LoaderCircle } from 'lucide-react'
 import { ErrorNotice } from '@/components/error-notice'
+import { Notice } from '@/components/notice'
 import { Button } from '@/components/ui/button'
 import {
   dialogBodyClassName,
@@ -21,6 +22,7 @@ import { UpdateReleaseNotes } from './UpdateReleaseNotes'
 import { ManualUpdateFailure, ManualUpdateGuide, ManualUpdateLinks } from './ManualUpdate'
 import { cn } from '@/lib/utils'
 import { formatBytes } from '../../../shared/update'
+import { APP } from '../../../shared/app-config'
 import { RuntimeDiagnostics } from './runtime-diagnostics'
 import { runtimeUpdateCopy } from './runtime-update-copy'
 import { progressStates, recoveryStates, runtimeUpdateState } from './runtime-update-view'
@@ -69,6 +71,7 @@ export const RuntimeUpdateDialog = ({
   const recovery = recoveryStates.has(id)
   const progress = progressStates.has(id)
   const downloading = status.state === 'downloading'
+  const updatesConfigured = status.updatesConfigured !== false
   const checking =
     status.state === 'checking' &&
     !status.reason &&
@@ -139,7 +142,8 @@ export const RuntimeUpdateDialog = ({
           ? t('Please wait for the app to close and reopen.')
           : id === 'S01'
             ? t(
-                'Updating restarts the app and temporarily disconnects CLI and web clients. Open-Science will save your changes and stop affected tasks after you confirm.'
+                'Updating restarts the app and temporarily disconnects CLI and web clients. {{appName}} will save your changes and stop affected tasks after you confirm.',
+                { appName: APP.name }
               )
             : copy.description
   const request = async (action: () => Promise<void>): Promise<void> => {
@@ -267,7 +271,7 @@ export const RuntimeUpdateDialog = ({
           <div hidden={manual.guideOpen} className={manual.guideOpen ? 'hidden' : 'contents'}>
             <div className={`${dialogHeaderClassName} flex-wrap gap-y-1`}>
               <Dialog.Title className={dialogTitleClassName}>
-                {confirming ? t('Update Open-Science now?') : t('Update')}
+                {confirming ? t('Update {{appName}} now?', { appName: APP.name }) : t('Update')}
               </Dialog.Title>
               <Dialog.Description className="text-xs text-muted-foreground tabular-nums">
                 {status.latest
@@ -319,6 +323,13 @@ export const RuntimeUpdateDialog = ({
               data-testid="update-scroll-body"
               className={`${dialogBodyClassName} min-h-0 overflow-y-auto overscroll-contain ${standardFlow ? 'max-h-80' : ''}`}
             >
+              {!updatesConfigured ? (
+                <Notice
+                  level="info"
+                  className="mb-3"
+                  description={t('Updates are not configured for this build.')}
+                />
+              ) : null}
               {confirming ? (
                 <section
                   data-runtime-update-state={
@@ -330,10 +341,12 @@ export const RuntimeUpdateDialog = ({
                   <p>
                     {legacyOpen
                       ? t(
-                          'Open-Science cannot verify whether commands from an earlier session are still running. If they are, their results may be lost during the update. Back up the old launch records and retry?'
+                          '{{appName}} cannot verify whether commands from an earlier session are still running. If they are, their results may be lost during the update. Back up the old launch records and retry?',
+                          { appName: APP.name }
                         )
                       : t(
-                          'Updating restarts the app and interrupts affected tasks, including work using this service through other connections. Open-Science will save your changes and stop those tasks. Interrupted tasks will not restart automatically.'
+                          'Updating restarts the app and interrupts affected tasks, including work using this service through other connections. {{appName}} will save your changes and stop those tasks. Interrupted tasks will not restart automatically.',
+                          { appName: APP.name }
                         )}
                   </p>
                   {cliOpen ? (
@@ -385,7 +398,8 @@ export const RuntimeUpdateDialog = ({
                       description={
                         legacyRecords
                           ? t(
-                              'Open-Science cannot verify whether commands from an earlier session are still running. If they are, their results may be lost during the update. Back up the old launch records and retry?'
+                              '{{appName}} cannot verify whether commands from an earlier session are still running. If they are, their results may be lost during the update. Back up the old launch records and retry?',
+                              { appName: APP.name }
                             )
                           : knownInstallationBlocker
                             ? t('Close the process listed below, then check again.')
@@ -395,7 +409,7 @@ export const RuntimeUpdateDialog = ({
                       {blockingProcesses.length > 0 ? (
                         <ul
                           data-testid="runtime-blocking-processes"
-                          aria-label={t('Processes using Open-Science files')}
+                          aria-label={t('Processes using {{appName}} files', { appName: APP.name })}
                           className="mt-3 space-y-2"
                         >
                           {blockingProcesses.map((process, index) => (
@@ -595,8 +609,13 @@ export const RuntimeUpdateDialog = ({
                       ) : null}
                       {!progress && !recovery && !checking && id !== 'S29' ? (
                         <Button
-                          disabled={busy || downloading}
+                          disabled={
+                            busy ||
+                            downloading ||
+                            (!updatesConfigured && (checkFailed || needsDownload))
+                          }
                           onClick={() => {
+                            if (!updatesConfigured && (checkFailed || needsDownload)) return
                             if (checkFailed) void request(check)
                             else if (needsDownload) void request(download)
                             else if (status.legacyShellRecovery)

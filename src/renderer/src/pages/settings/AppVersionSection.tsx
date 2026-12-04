@@ -34,6 +34,7 @@ import {
 } from '../../../../shared/app-config'
 import { SettingsRow, SettingsToggle } from './SettingsLayout'
 import { SETTINGS_MANUAL_UPDATE_GUIDE_CLOSE } from './settings-manual-update-guide'
+import { UPDATE_INSTALLATION_REQUIRED } from '../../../../shared/update'
 
 export type AppVersionSectionPreviewState =
   'default' | 'hover' | 'focus' | 'active' | 'disabled' | 'loading' | 'error' | 'success'
@@ -51,6 +52,39 @@ const resourceIconClassName =
 const resourceTitleClassName = 'block min-w-0 whitespace-normal break-words text-sm font-medium'
 
 const resourceDescriptionClassName = 'mt-0.5 block text-xs text-muted-foreground'
+
+// Missing release resources stay discoverable without pretending to be browser destinations.
+const OptionalResourceCard = ({
+  href,
+  children,
+  className,
+  ...props
+}: {
+  href: string | undefined
+  children: React.ReactNode
+  className?: string
+  'aria-label': string
+  'data-settings-anchor': string
+}): React.JSX.Element =>
+  href ? (
+    <ExternalTextLink
+      {...props}
+      href={href}
+      data-slot="about-resource-card"
+      className={className ?? resourceLinkClassName}
+    >
+      {children}
+    </ExternalTextLink>
+  ) : (
+    <div
+      {...props}
+      data-slot="about-resource-card"
+      aria-disabled="true"
+      className="flex min-h-20 w-full min-w-0 items-start gap-3 overflow-hidden rounded-lg border border-border bg-muted/40 p-3 text-foreground"
+    >
+      {children}
+    </div>
+  )
 
 // App identity + update control in Settings→General. Reads the shared update store so it stays in
 // sync with the external capsule; the update button opens the shared dialog (version + notes +
@@ -78,6 +112,9 @@ const AppVersionSection = ({
   }, [closeGuide, guideOpenRef])
 
   const version = appInfo?.version ?? status.current
+  const updatesConfigured = status.updatesConfigured !== false
+  const documentationUrl = getDocumentationUrl(locale)
+  const installationDocumentationUrl = getInstallationDocumentationUrl(locale)
   const isChecking = status.state === 'checking'
   const isAvailable = status.state === 'available'
   const isDownloading = status.state === 'downloading'
@@ -92,6 +129,12 @@ const AppVersionSection = ({
           : ''
 
   const statusLine = ((): string => {
+    if (status.error === UPDATE_INSTALLATION_REQUIRED) {
+      return t(
+        '{{appName}} is running on a read-only disk. Drag it to Applications, quit this copy, and reopen it from Applications before updating.',
+        { appName: APP.name }
+      )
+    }
     if (status.error) return status.error
     switch (status.state) {
       case 'checking':
@@ -145,9 +188,13 @@ const AppVersionSection = ({
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => void check()}
+              onClick={() => {
+                if (updatesConfigured) void check()
+              }}
               className="ml-auto shrink-0"
-              disabled={isChecking || isDownloading || status.state === 'applying'}
+              disabled={
+                !updatesConfigured || isChecking || isDownloading || status.state === 'applying'
+              }
             >
               <RefreshCw
                 className={isChecking ? 'size-4 animate-spin motion-reduce:animate-none' : 'size-4'}
@@ -157,11 +204,16 @@ const AppVersionSection = ({
             </Button>
           </div>
 
+          {!updatesConfigured ? (
+            <InlineNotice level="info" role="status" className="mb-3">
+              {t('Updates are not configured for this build.')}
+            </InlineNotice>
+          ) : null}
+
           <div data-testid="about-resource-grid" className="grid gap-3 pt-2 sm:grid-cols-2">
-            <ExternalTextLink
+            <OptionalResourceCard
               href={APP.update.downloadPage}
               data-settings-anchor="general.download"
-              data-slot="about-resource-card"
               aria-label={t('Download from website')}
               className={resourceLinkClassName}
             >
@@ -178,16 +230,21 @@ const AppVersionSection = ({
                   data-slot="about-resource-description"
                   className={resourceDescriptionClassName}
                 >
-                  {t('Download the installer')}
+                  {APP.update.downloadPage
+                    ? t('Download the installer')
+                    : t('Download website is not configured for this build.')}
                 </span>
               </span>
-            </ExternalTextLink>
+            </OptionalResourceCard>
 
-            <ExternalTextLink
-              href={getInstallationDocumentationUrl(locale)}
+            <OptionalResourceCard
+              href={installationDocumentationUrl}
               data-settings-anchor="general.manual-install"
-              data-slot="about-resource-card"
-              aria-label={t('Open manual installation and update guidance in your browser')}
+              aria-label={
+                installationDocumentationUrl
+                  ? t('Open manual installation and update guidance in your browser')
+                  : t('Manual install or update')
+              }
               className={resourceLinkClassName}
             >
               <Download
@@ -203,18 +260,21 @@ const AppVersionSection = ({
                   data-slot="about-resource-description"
                   className={resourceDescriptionClassName}
                 >
-                  {t(
-                    'If an update runs into a problem, try replacing the current installation manually.'
-                  )}
+                  {installationDocumentationUrl
+                    ? t(
+                        'If an update runs into a problem, try replacing the current installation manually.'
+                      )
+                    : t('Installation guidance is not configured for this build.')}
                 </span>
               </span>
-            </ExternalTextLink>
+            </OptionalResourceCard>
 
-            <ExternalTextLink
-              href={getDocumentationUrl(locale)}
+            <OptionalResourceCard
+              href={documentationUrl}
               data-settings-anchor="general.help-center"
-              data-slot="about-resource-card"
-              aria-label={t('Open Help Center in your browser')}
+              aria-label={
+                documentationUrl ? t('Open Help Center in your browser') : t('Help Center')
+              }
               className={`${resourceLinkClassName} ${helpPreviewClassName}`}
             >
               <CircleHelp
@@ -230,10 +290,12 @@ const AppVersionSection = ({
                   data-slot="about-resource-description"
                   className={resourceDescriptionClassName}
                 >
-                  {t('Read setup guides and troubleshooting.')}
+                  {documentationUrl
+                    ? t('Read setup guides and troubleshooting.')
+                    : t('Help Center is not configured for this build.')}
                 </span>
               </span>
-            </ExternalTextLink>
+            </OptionalResourceCard>
 
             <ExternalTextLink
               href={APP.links.githubReleases}
@@ -386,7 +448,10 @@ const AppVersionSection = ({
                 <SettingsToggle
                   aria-label={t('Automatically download updates')}
                   enabled={status.automaticDownloads}
-                  onToggle={() => void setAutomaticDownloads(!status.automaticDownloads)}
+                  disabled={!updatesConfigured}
+                  onToggle={() => {
+                    if (updatesConfigured) void setAutomaticDownloads(!status.automaticDownloads)
+                  }}
                 />
               </SettingsRow>
             )}

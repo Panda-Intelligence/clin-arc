@@ -250,7 +250,7 @@ export class PackageImportRecoveryRequiredError extends Error {
 
 const PACKAGE_README =
   '# Open-Science Session package\n\n' +
-  'Open-Science can inspect and import this archive as read-only research history. Import does not execute code or restore account credentials. Checksums verify bytes, not scientific claims or the identity of the sender.\n\n' +
+  'ClinArc can inspect and import this archive as read-only research history. Import does not execute code or restore account credentials. Checksums verify bytes, not scientific claims or the identity of the sender.\n\n' +
   'For viewing, importing, or continuing this research with an agent, see [the official Open-Science guide](https://github.com/aipoch/open-science#open-a-science-package-with-an-agent).\n'
 
 type PackageOptions = {

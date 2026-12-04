@@ -19,7 +19,7 @@ export const sessionReadErrorMessage = (error: unknown): string => {
     case 'session-file-corrupt':
       return 'Conversation data is damaged.'
     case 'session-file-unsupported-version':
-      return 'This version of Open-Science cannot read this conversation format.'
+      return 'This version of ClinArc cannot read this conversation format.'
     case 'session-file-too-large':
       return 'The conversation file exceeds the storage read limit.'
     case 'session-file-unreadable':

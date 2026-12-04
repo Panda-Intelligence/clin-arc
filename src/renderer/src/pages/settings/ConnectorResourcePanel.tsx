@@ -67,7 +67,7 @@ export function ConnectorResourcePanel({
         <SettingsLoadNotice
           state={failed ? 'error' : 'loading'}
           loadingLabel={t('Loading Connectors…')}
-          errorMessage={t('Open-Science could not load Connectors.')}
+          errorMessage={t('ClinArc could not load Connectors.')}
           onRetry={() => {
             setFailed(false)
             setRetry((value) => value + 1)

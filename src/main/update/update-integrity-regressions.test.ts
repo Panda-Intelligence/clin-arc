@@ -50,6 +50,7 @@ afterEach(async () => {
 })
 const createInplace = (updater: FakeUpdater, extra = {}): ElectronUpdaterStrategy =>
   new ElectronUpdaterStrategy({
+    manifestUrl: 'https://cdn/version.json',
     updater,
     currentVersion: '1.0.0',
     platform: 'linux',

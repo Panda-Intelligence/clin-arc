@@ -85,7 +85,7 @@ describe('attachmentStagingGuidance', () => {
     ],
     [
       'ENOSPC: no space left on device, write',
-      'Free up space on the device running Open Science, then try again.'
+      'Free up space on the device running ClinArc, then try again.'
     ],
     [
       'DesktopRuntimeWriteNotSubmittedError: disconnected',

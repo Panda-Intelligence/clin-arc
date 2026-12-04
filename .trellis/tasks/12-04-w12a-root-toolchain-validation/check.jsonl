@@ -1,0 +1,12 @@
+{"file":".trellis/tasks/12-04-w12-release-readiness/research/release-baseline.md","reason":"复核已知缺口和最终证据，避免沿用旧检查"}
+{"file":".trellis/spec/backend/control-plane-contracts.md","reason":"控制平面、许可消费者与持久化契约"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"本地化守卫与产品术语"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"runner、构建、登记与消费者的影响链"}
+{"file":".trellis/tasks/12-04-w12a-root-toolchain-validation/research/runner-and-registration.md","reason":"复核真实 Node 套件桥接、20 个目标和保守模块登记的证据边界"}
+{"file": ".trellis/spec/backend/local-validation-contracts.md", "reason": "复核 W12A 真实 Node/Vitest 桥接、保守模块数据与完整验证契约"}
+{"file": ".trellis/tasks/12-04-w12a-root-toolchain-validation/research/current-profile-test-migration.md", "reason": "保留当前 ClinArc UI 性能/保存保护与品牌断言，不恢复旧公共功能"}
+{"file": ".trellis/spec/backend/runtime-artifact-sources.md", "reason": "复核用户确认的固定资源来源与应用更新分离、覆写边界及真实目录校验"}
+{"file": ".trellis/spec/backend/desktop-startup-admission.md", "reason": "复核业务初始化位于后台准入与清理责任之后且一次性执行、失败保留原错误"}
+{"file": ".trellis/spec/backend/build-path-identity.md", "reason": "复核真实根规范化、声明保留及verified archive越界边界未削弱"}
+{"file": ".trellis/tasks/12-04-w12a-root-toolchain-validation/research/runtime-identity-retrospective.md", "reason": "复核R基线与真实caller生命周期的可区分证据，避免环境错配或弱授权夹具误判"}
+{"file": ".trellis/spec/backend/r-frame-cancellation.md", "reason": "复核R完整帧原子捕获、权威缓存、用户eval可中断与确定性新回归，不弱化Node严格ID或清理回退"}

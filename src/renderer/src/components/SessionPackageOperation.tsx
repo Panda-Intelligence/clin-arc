@@ -1322,7 +1322,7 @@ export const SessionPackageOperation = ({
                               </div>
                             ) : (
                               <p className="text-sm text-foreground">
-                                {t('Open Open-Science Desktop to review this export.')}
+                                {t('Open ClinArc Desktop to review this export.')}
                               </p>
                             )}
                           </div>

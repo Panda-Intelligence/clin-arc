@@ -1,4 +1,6 @@
-// ClinArc desktop surface gating, OTLP fail-closed verification, and OS network posture descriptor.
+// ClinArc desktop surface gating, bundled resources, and OS network posture descriptor.
+
+import { join } from 'node:path'
 
 export const CLINARC_PRODUCT_PROFILE = {
   productName: 'ClinArc',
@@ -39,4 +41,16 @@ export function describeHostNetworkPosture(
     userNoticeZh:
       '当前运行在应用级本地离线拦截模式（Chromium + Node 双层出站守卫）；如需内核级阻断可启用企业防火墙或 WFP 策略。'
   }
+}
+
+/** Locate immutable bundled rules independently of the shell's working directory. */
+export function resolveClinArcBundledRulePackPath(options: {
+  readonly isPackaged: boolean
+  readonly resourcesPath: string
+  readonly appPath: string
+}): string {
+  const resourceRoot = options.isPackaged
+    ? options.resourcesPath
+    : join(options.appPath, 'resources')
+  return join(resourceRoot, 'clinarc-rules', 'core-consistency-v1.json')
 }

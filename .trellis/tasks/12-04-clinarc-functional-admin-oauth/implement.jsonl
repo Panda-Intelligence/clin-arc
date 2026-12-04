@@ -1,0 +1,11 @@
+{"file": "AGENTS.md", "reason": "Repository contracts"}
+{"file": ".trellis/spec/backend/control-plane-contracts.md", "reason": "Admin auth and atomic storage"}
+{"file": ".trellis/spec/backend/local-validation-contracts.md", "reason": "ClinArc Node and Vitest verification"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "Renderer conventions"}
+{"file": "docs/testing.md", "reason": "Test impact and quality gates"}
+{"file": "docs/clinarc/product-resource-configuration.md", "reason": "Optional product resources and update capability boundary"}
+{"file": ".trellis/tasks/12-04-clinarc-functional-admin-oauth/research/development-continuation-plan.md", "reason": "Continuation scope and ownership"}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "Optional URLs and backwards-compatible update status"}
+{"file": ".trellis/tasks/12-04-clinarc-functional-admin-oauth/research/session-boundaries-plan.md", "reason": "Confirmed clinical session isolation and Admin HTTP preview origin behavior"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "Clinical snapshot and saved-session request ownership"}
+{"file": ".trellis/spec/backend/clinical-review-and-admin-identity.md", "reason": "Admin preview transport normalization retains raw authorization configuration"}

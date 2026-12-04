@@ -27,13 +27,16 @@ describe('app display branding', () => {
     expect(rendererHtmlSource).toContain(
       '<link rel="icon" type="image/png" href="./src/assets/logo.png" />'
     )
-    for (const htmlFile of [
-      'src/renderer/web/index.html',
-      'src/renderer/installation-assistant.html',
-      'src/renderer/office-preview.html',
-      'src/renderer/reviewer-paged-preview.html'
+    const remoteHtml = readFileSync(resolve(projectRoot, 'src/renderer/web/index.html'), 'utf8')
+    expect(remoteHtml).toContain('rel="icon"')
+    for (const [htmlFile, title] of [
+      ['src/renderer/installation-assistant.html', displayName],
+      ['src/renderer/office-preview.html', displayName + ' | Office Preview'],
+      ['src/renderer/reviewer-paged-preview.html', displayName + ' | Reviewer paged preview']
     ]) {
-      expect(readFileSync(resolve(projectRoot, htmlFile), 'utf8')).toContain('rel="icon"')
+      const html = readFileSync(resolve(projectRoot, htmlFile), 'utf8')
+      expect(html).toContain('rel="icon"')
+      expect(html).toContain('<title>' + title + '</title>')
     }
     expect(builderSource).toContain(`productName: ${displayName}`)
     expect(builderSource).toContain(`CFBundleName: ${displayName}`)

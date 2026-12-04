@@ -9,10 +9,12 @@ export class DashboardRequestError extends Error {
 }
 
 const API_ERRORS: Readonly<Record<string, string>> = {
-  UNAUTHORIZED_ADMIN: 'The admin token was not accepted. Enter a valid token and refresh.',
+  UNAUTHORIZED_ADMIN: 'Your administrator session has expired or access was denied. Sign in again.',
+  INVALID_CSRF: 'The administrator session could not authorize this action. Sign in again.',
   INVALID_SUBSCRIPTION_ID: 'Select a subscription from the current list.',
   SUBSCRIPTION_NOT_FOUND: 'This subscription is no longer available. Refresh and select another.',
-  SUBSCRIPTION_NOT_ENTITLED: 'Activation codes require an active or trialing subscription. Refresh and select an eligible subscription.',
+  SUBSCRIPTION_NOT_ENTITLED:
+    'Activation codes require an active or trialing subscription. Refresh and select an eligible subscription.',
   INVALID_OFFLINE_GRACE_HOURS: 'Offline grace must be a whole number from 1 to 168 hours.',
   INVALID_MAX_SEATS: 'The seat limit must be a whole number from 1 to 500.',
   INVALID_TTL_DAYS: 'Code validity must be a whole number from 1 to 365 days.',
@@ -31,13 +33,29 @@ const API_ERRORS: Readonly<Record<string, string>> = {
   INVALID_RELEASE_CHANNEL: 'Select the stable or canary release channel.'
 }
 
+export function isAdminSessionMismatch(status: number, payload: unknown): boolean {
+  return (
+    status === 403 &&
+    typeof payload === 'object' &&
+    payload !== null &&
+    !Array.isArray(payload) &&
+    'error' in payload &&
+    payload.error === 'INVALID_CSRF'
+  )
+}
+
 export function dashboardErrorMessage(error: unknown): string {
   return error instanceof DashboardRequestError
     ? error.message
     : 'The operation could not be confirmed. Refresh the state before retrying.'
 }
 
-export function parseBoundedInteger(value: string, min: number, max: number, label: string): number {
+export function parseBoundedInteger(
+  value: string,
+  min: number,
+  max: number,
+  label: string
+): number {
   const normalized = value.trim()
   const parsed = Number(normalized)
   if (!/^\d+$/.test(normalized) || !Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
@@ -58,7 +76,9 @@ export function selectAvailableSubscription(
 export function eligibleActivationSubscriptions<T extends { readonly status: string }>(
   subscriptions: readonly T[]
 ): T[] {
-  return subscriptions.filter((subscription) => subscription.status === 'active' || subscription.status === 'trialing')
+  return subscriptions.filter(
+    (subscription) => subscription.status === 'active' || subscription.status === 'trialing'
+  )
 }
 
 export function requireAvailableSubscription(
@@ -73,7 +93,13 @@ export function requireAvailableSubscription(
 
 export async function requestAdminJson<T extends object>(
   path: string,
-  token: string,
+  token:
+    | string
+    | {
+        readonly csrfToken: string
+        readonly onUnauthorized?: () => void
+        readonly onSessionMismatch?: () => void
+      },
   body?: object,
   fetcher: typeof fetch = fetch
 ): Promise<T> {
@@ -85,9 +111,15 @@ export async function requestAdminJson<T extends object>(
       response = await fetcher(path, {
         method: body === undefined ? 'GET' : 'POST',
         cache: 'no-store',
+        credentials: 'same-origin',
         headers: {
           'content-type': 'application/json',
-          ...(token.trim() ? { authorization: `Bearer ${token.trim()}` } : {})
+          ...(typeof token === 'string' && token.trim()
+            ? { authorization: `Bearer ${token.trim()}` }
+            : {}),
+          ...(body !== undefined && typeof token !== 'string'
+            ? { 'x-clinarc-csrf': token.csrfToken }
+            : {})
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: controller.signal
@@ -97,6 +129,8 @@ export async function requestAdminJson<T extends object>(
         'The control plane could not be reached. The operation was not confirmed; refresh before retrying.'
       )
     }
+    // Expire private UI before parsing: proxies may return HTML/plain-text 401s.
+    if (response.status === 401 && typeof token !== 'string') token.onUnauthorized?.()
     let payload: unknown
     try {
       payload = await response.json()
@@ -106,6 +140,8 @@ export async function requestAdminJson<T extends object>(
       )
     }
     if (!response.ok) {
+      if (typeof token !== 'string' && isAdminSessionMismatch(response.status, payload))
+        token.onSessionMismatch?.()
       const code =
         typeof payload === 'object' && payload !== null && 'error' in payload
           ? String(payload.error)
@@ -119,7 +155,9 @@ export async function requestAdminJson<T extends object>(
       )
     }
     if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
-      throw new DashboardRequestError('The control plane returned an invalid response. Refresh before retrying.')
+      throw new DashboardRequestError(
+        'The control plane returned an invalid response. Refresh before retrying.'
+      )
     }
     return payload as T
   } finally {

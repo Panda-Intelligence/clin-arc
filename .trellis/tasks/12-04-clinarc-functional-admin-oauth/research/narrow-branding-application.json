@@ -1,0 +1,29 @@
+{
+  "applied_at": "2026-12-04T11:32:11.484607+08:00",
+  "scope": "Four reviewed branding/configuration contract files only; no tests run",
+  "authorization": "Root explicitly authorized exact four-file application after full-run source fingerprint mismatch; each target matched approved baseline hash",
+  "source_hashes": {
+    "electron-builder.yml": {
+      "before": "fbc0d07a57ba34dd9a58c072b0ec5ed83ffcea8e0f08ffa8c7c0e2ffb38338f2",
+      "after": "be9d8342e119f10c7705ed524741973eca3440a21ce383e633937dd206250aac"
+    },
+    "scripts/deb-cli-launcher.test.ts": {
+      "before": "ac1c246eaa022e5618c2ff1557479c38936393c32e27558057f149002e46eb6f",
+      "after": "8c035403f7d4734ee1317b59ed9d8ac9ff1af6201646025d6f643b18e8cbfddc"
+    },
+    "src/main/update/electron-updater-strategy.test.ts": {
+      "before": "24324f87b8bef58c233547021a17d51765b5bd2fe757da6d47e386a3e624b6d9",
+      "after": "c7cac30a754cf68a2a5fb66e9f8b71c91386eb9b8f498493c26eb232b3006126"
+    },
+    "scripts/electron-builder-config.test.ts": {
+      "before": "4b726c6668d0154dac014b2e57a0d586084b429db0b150cc45a09045dc82b5a1",
+      "after": "6d2944cbd05d968bd5b248f775a93923e0a384b5e2f6a2113e5ce4ed7e8bfc05"
+    }
+  },
+  "diff_check": {
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "diff_stat": " electron-builder.yml                              | 25 ++++++++++++-----------\n scripts/deb-cli-launcher.test.ts                  |  5 ++++-\n scripts/electron-builder-config.test.ts           |  6 +++---\n src/main/update/electron-updater-strategy.test.ts |  3 ++-\n 4 files changed, 22 insertions(+), 17 deletions(-)\n"
+}

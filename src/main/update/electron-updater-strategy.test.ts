@@ -118,11 +118,58 @@ const diagnosticRecords = (log: Logger): Record<string, unknown>[] =>
 
 // Generic fixtures use a macOS ZIP feed; keep their platform deterministic on Linux/Windows CI.
 const createStrategy = (deps: ElectronUpdaterDeps): ElectronUpdaterStrategy =>
-  new ElectronUpdaterStrategy({ platform: 'darwin', arch: 'arm64', ...deps })
+  new ElectronUpdaterStrategy({
+    manifestUrl: 'https://cdn/version.json',
+    platform: 'darwin',
+    arch: 'arm64',
+    ...deps
+  })
 
 describe('ElectronUpdaterStrategy', () => {
+  it('does not query or download from an unpublished source, including late provider offers', async () => {
+    const updater = new FakeUpdater()
+    const fetchImpl = offlineFetch()
+    const broadcast = vi.fn()
+    const strategy = createStrategy({
+      manifestUrl: '',
+      updater,
+      fetchImpl,
+      broadcast,
+      currentVersion: '1.0.0',
+      downloadPreference: Promise.resolve({ enabled: true, setEnabled: vi.fn() })
+    })
+    await Promise.resolve()
+    const status = strategy.getStatus()
+    expect(status).toMatchObject({ state: 'idle', updatesConfigured: false })
+    expect(await strategy.check()).toBe(status)
+    expect(await strategy.download()).toBe(status)
+    expect(await strategy.apply()).toBe(status)
+    expect(strategy.getBackgroundDownloadOffer()).toBeUndefined()
+
+    updater.emit('update-available', {
+      version: '1.1.0',
+      files: [{ url: 'https://cdn/clinarc.zip', size: 100 }]
+    })
+    await Promise.resolve()
+    const offered = strategy.getStatus()
+    expect(offered).toMatchObject({ state: 'available', updatesConfigured: false })
+    expect(await strategy.download()).toBe(offered)
+    expect(await strategy.downloadInBackground('1.1.0')).toBe(offered)
+    expect(strategy.getBackgroundDownloadOffer()).toBeUndefined()
+    strategy.publishLifecycleStatus({ updatesConfigured: true })
+    expect(strategy.getStatus().updatesConfigured).toBe(false)
+    for (const [, emitted] of broadcast.mock.calls) {
+      expect(emitted.updatesConfigured).toBe(false)
+    }
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(updater.checkForUpdates).not.toHaveBeenCalled()
+    expect(updater.downloadUpdate).not.toHaveBeenCalled()
+    expect(updater.quitAndInstall).not.toHaveBeenCalled()
+    expect(strategy.getStatus().error).toBeUndefined()
+  })
+
   it.each([true, false])(
-    'rechecks and retries a recovered installer offline (relaunch=%s)',
+    'rechecks and retries a recovered installer with no configured source (relaunch=%s)',
     async (relaunch) => {
       const root = await mkdtemp(join(tmpdir(), 'windows-retry-'))
       onTestFinished(() => rm(root, { recursive: true, force: true }))
@@ -137,6 +184,7 @@ describe('ElectronUpdaterStrategy', () => {
         cancel: vi.fn()
       }))
       const strategy = createStrategy({
+        manifestUrl: '',
         prepareInstallHandoff,
         recheckInstall: async () => ({ reason: undefined }),
         platform: 'win32',
@@ -152,6 +200,10 @@ describe('ElectronUpdaterStrategy', () => {
           retryInstallation: true
         }
       })
+      const ready = strategy.getStatus()
+      expect(ready).toMatchObject({ state: 'ready', updatesConfigured: false })
+      expect(await strategy.check()).toBe(ready)
+      expect(await strategy.download()).toBe(ready)
       expect(strategy.getBackgroundDownloadOffer()).toBeUndefined()
       expect(await strategy.revealInstaller()).toBe('revealed')
       expect(showItemInFolder).toHaveBeenCalledWith(localPath)
@@ -159,7 +211,8 @@ describe('ElectronUpdaterStrategy', () => {
       expect(await strategy.recheck()).toMatchObject({
         state: 'ready',
         localPath,
-        retryInstallation: true
+        retryInstallation: true,
+        updatesConfigured: false
       })
       await strategy.apply({ relaunch })
       expect(prepareInstallHandoff).toHaveBeenCalledTimes(relaunch ? 1 : 0)
@@ -173,7 +226,7 @@ describe('ElectronUpdaterStrategy', () => {
     }
   )
 
-  it.each(['success', 'invalid-pair', 'handoff-failure'] as const)(
+  it.each(['success', 'invalid-pair', 'handoff-failure', 'unconfigured-source'] as const)(
     'uses an admitted signed macOS patch and preserves ZIP fallback (%s)',
     async (scenario) => {
       const updater = new FakeUpdater()
@@ -228,16 +281,20 @@ describe('ElectronUpdaterStrategy', () => {
         .spyOn(protection, 'inspectInstallationAvailability')
         .mockImplementation(async ({ replaceIfIdle }) => replaceIfIdle?.())
       onTestFinished(() => admission.mockRestore())
-      const sparkle = new MacSparkleUpdate(
-        Buffer.from(publicKey.export({ format: 'jwk' }).x!, 'base64url').toString('base64'),
-        directory,
-        'arm64',
-        source,
-        { exchange, allowedProcessIds: () => [] },
-        request,
-        applyDelta,
-        verifyBundle
-      )
+      const manifestUrl = 'https://cdn.example.test/app/stable/version.json'
+      const createSparkle = (sourceUrl: string): MacSparkleUpdate =>
+        new MacSparkleUpdate(
+          Buffer.from(publicKey.export({ format: 'jwk' }).x!, 'base64url').toString('base64'),
+          directory,
+          'arm64',
+          source,
+          { exchange, allowedProcessIds: () => [] },
+          request,
+          applyDelta,
+          verifyBundle,
+          sourceUrl
+        )
+      const sparkle = createSparkle(scenario === 'unconfigured-source' ? '' : manifestUrl)
       const recoverInstall = vi.fn(async () => ({}))
       const beforeInstallHandoff = vi.fn(async () => {})
       const strategy = createStrategy({
@@ -263,7 +320,7 @@ describe('ElectronUpdaterStrategy', () => {
       expect(strategy.getBackgroundDownloadOffer()).toBe(strategy.getStatus())
       const ready = await strategy.downloadInBackground('0.3.0')
       expect(ready.state).toBe('ready')
-      if (scenario === 'invalid-pair') {
+      if (scenario === 'invalid-pair' || scenario === 'unconfigured-source') {
         expect(request).not.toHaveBeenCalled()
         expect(updater.downloadUpdate).toHaveBeenCalledOnce()
         return
@@ -276,6 +333,9 @@ describe('ElectronUpdaterStrategy', () => {
       expect(verifyBundle).toHaveLastResolvedWith(undefined)
       expect(admission).not.toHaveBeenCalled()
       expect(await sparkle.prepare('0.3.0', new AbortController().signal)).toBe(ready.localPath)
+      const localOnly = createSparkle('')
+      localOnly.select('0.2.0', '0.3.0', [file])
+      expect(await localOnly.prepare('0.3.0', new AbortController().signal)).toBe(ready.localPath)
       // A metadata-only change on first macOS launch must not invalidate the installed directory.
       if (process.platform !== 'win32') await chmod(source, 0o700)
       await strategy.apply({ relaunch: false })
@@ -285,7 +345,7 @@ describe('ElectronUpdaterStrategy', () => {
       )
       expect(request).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
-          href: `https://statics.aipoch.com/open-science/app/stable/${file.url}.from-0.2.0.delta`
+          href: new URL(`${file.url}.from-0.2.0.delta`, manifestUrl).href
         }),
         expect.anything()
       )
@@ -639,6 +699,7 @@ describe('ElectronUpdaterStrategy', () => {
     async (platform) => {
       const updater = new FakeUpdater()
       const strategy = new ElectronUpdaterStrategy({
+        manifestUrl: 'https://cdn/version.json',
         updater,
         platform,
         currentVersion: '0.2.0',
@@ -792,6 +853,7 @@ describe('ElectronUpdaterStrategy', () => {
       }
       const log = createLogSpy()
       const strategy = new ElectronUpdaterStrategy({
+        manifestUrl: 'https://cdn/version.json',
         updater,
         platform,
         currentVersion: '0.2.0',
@@ -1774,6 +1836,7 @@ describe('ElectronUpdaterStrategy', () => {
         updater.emit('update-downloaded', { version: '0.3.0' })
       }
       const strategy = new ElectronUpdaterStrategy({
+        manifestUrl: 'https://cdn/version.json',
         updater,
         platform,
         currentVersion: '0.2.0',
@@ -1855,6 +1918,7 @@ describe('Windows native installer handoff', () => {
         })
     )
     const strategy = new ElectronUpdaterStrategy({
+      manifestUrl: 'https://cdn/version.json',
       updater,
       platform,
       broadcast: vi.fn(),
@@ -1878,6 +1942,7 @@ describe('Windows native installer handoff', () => {
     const installGate = vi.fn(async () => ({ completed: true, reaped: true }))
     const releaseInstallHandoff = vi.fn()
     const strategy = new ElectronUpdaterStrategy({
+      manifestUrl: 'https://cdn/version.json',
       updater,
       platform,
       broadcast: vi.fn(),
@@ -1903,6 +1968,7 @@ describe('Windows native installer handoff', () => {
     const updater = new FakeUpdater()
     const cancel = vi.fn()
     const strategy = new ElectronUpdaterStrategy({
+      manifestUrl: 'https://cdn/version.json',
       updater,
       platform,
       broadcast: vi.fn(),
@@ -1931,6 +1997,7 @@ describe('Windows native installer handoff', () => {
         return outcome === 'legacy' ? ('legacy' as const) : undefined
       })
       const strategy = new ElectronUpdaterStrategy({
+        manifestUrl: 'https://cdn/version.json',
         updater,
         platform,
         broadcast: vi.fn(),
@@ -1976,6 +2043,7 @@ describe('Windows native installer handoff', () => {
           )
         : new Error('Preparation failed')
       const strategy = new ElectronUpdaterStrategy({
+        manifestUrl: 'https://cdn/version.json',
         updater,
         platform,
         broadcast: vi.fn(),
@@ -2014,6 +2082,7 @@ describe('Windows native installer handoff', () => {
     const updater = new FakeUpdater()
     const prepareInstallHandoff = vi.fn()
     const strategy = new ElectronUpdaterStrategy({
+      manifestUrl: 'https://cdn/version.json',
       updater,
       platform,
       broadcast: vi.fn(),

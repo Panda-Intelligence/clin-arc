@@ -1,13 +1,40 @@
-# ClinArc Paid-Pilot Go / No-Go & Boundary Decision Memo (Master Plan v004 §8)
+# ClinArc Paid-Pilot Evidence Status
 
-## 1. Six §8 Evidence Checkpoints
-1. **Fatal Consistency Recall & Precision (`docs/clinarc/w4-blind-eval-report.md`)**: Evaluated across 36 blind cases on strictly disjoint study families (`BLIND-ONC-101`, `BLIND-NEU-102`, `BLIND-MET-103`) with 100.0% Precision and 100.0% explicit parse-degradation surfacing (`PARSE_DEGRADED` / `PARSE_FAILED` never reported as pass).
-2. **Error Attribution & Conditional SLM Gate**: `PARSER_LAYOUT_ERROR=3`, `RULE_COVERAGE_GAP=3`, `GENUINE_SEMANTIC_AMBIGUITY=1` (`14.3% < 40%` threshold). Per Master Plan v004 §4.1② & §9.2, **SLM remains disabled (`slmEnabled = false`) for Paid Pilot v1**, focusing engineering ROI on deterministic table/rule expansion while keeping `LlamaCppOrVllmDisambiguator` ready on local `llama.cpp` / self-hosted `vLLM` (never Cloudflare Workers AI LoRA for Qwen).
-3. **Immutable Local Authority & Offline Isolation**: `ImmutableInputAuthority` and `ClinArcNetworkEgressGuard` verified via automated E2E tests; OTLP content capture defaults to `'0'`.
-4. **9-Field License Ledger Clearance**: Verified in `docs/clinarc/license-ledger.json` with zero AGPL dependencies and strict separation between evaluation rights and training rights.
-5. **EDC Boundary Honesty**: Ships Generic CSV / Excel Draft Specification (`DRAFT_SPECIFICATION_READY`) by default; Rave ALS and Veeva `19R3+` Extended ODM remain gated at `EXPERIMENTAL_UNVERIFIED_TARGET` until a customer/partner sandbox receipt is supplied.
-6. **UK Entity Compliance & Non-SaMD Positioning**: Verified via `validateClinArcCopyCompliance` ("本地方案一致性预审" / "QA 审阅报告" / "可验证的审阅事件记录").
+Updated: 2026-12-04.
 
-## 2. Decision: **GO FOR SCOPED PAID PILOT V1 (Check-Track Desktop)**
-- **Committed Scope**: Local `Protocol + SoA + ICF` consistency pre-review, human disposition workbench, `.docx/.xlsx/.md/.csv` QA Review Report + AES-256-GCM evidence bundle, Generic CSV/Excel EDC Draft Specification, and Stripe-backed offline-capable license leases.
-- **Explicit Exclusions**: Autonomous CSR authoring, patient-level EDC/Lab/PV data reconciliation, unverified vendor-direct EDC production imports, and FDA 21 CFR Part 11 / WORM claims.
+## Decision: HOLD pending independent clinical and delivery validation
+
+The previous **GO FOR SCOPED PAID PILOT V1** decision is withdrawn. It relied on a report generated from preconstructed expected/actual states rather than an independent evaluation of clinical documents. That report is now explicitly an evaluator demonstration.
+
+This correction does not discard the implemented local review workflow. It changes what the available evidence can support. Engineering tests and synthetic demonstrations remain useful for development; they do not establish clinical accuracy or customer readiness.
+
+## Evidence checkpoints
+
+| Area | Current evidence and remaining requirement |
+| --- | --- |
+| Clinical accuracy | The 36-case W4 report demonstrates evaluator arithmetic only. The external corpus runner invokes the document pipeline, but its built-in five-case demo is also synthetic. A licensed, independently annotated corpus and its frozen run results are required. |
+| Error attribution and SLM | The W4 error proportions are fixture values, not observed clinical error rates. Keep SLM disabled until actual evaluation supports a separate decision about model use and source rights. |
+| Local input authority and network behavior | Focused coordinator tests exercise local input and export boundaries. Whole-installation Electron, inherited backend and process-level network behavior require W12B evidence. A product-profile value or isolated guard test is not whole-runtime verification. |
+| Data and software rights | The license ledger records source and dependency decisions. Evaluation, training and redistribution permissions must be assessed for the actual corpus and intended use; a passing ledger check is not a legal clearance. |
+| EDC exports | Generic output is a draft specification. Vendor integrations require target-specific, verifiable acceptance; receipt-shaped strings and status labels alone do not establish production compatibility. |
+| Delivery and administration | Installed resource paths, complete review reports, identity authorization, billing event recovery and Cloudflare staging must be validated on the implementation intended for the pilot. |
+| Product and legal claims | Copy checks can detect disallowed wording. They do not establish regulatory status, compliance certification or readiness of the UK entity's contracts and controls. |
+
+## Intended first-pilot scope
+
+- Local Protocol / SoA / ICF consistency pre-review with explicit parse limitations.
+- Human disposition and independently reviewable QA reports with source quotes, locators and version identities.
+- Generic EDC draft specifications containing supported source facts.
+- Defined license and administration behavior.
+
+## Evidence needed for a new decision
+
+1. Freeze authorized input files, independent study-family partitions, SME annotations, parser/rule versions and exact run results before scoring.
+2. Report definite conflicts, requests for human verification, false positives and missed findings separately; include parse failures and uncovered regions.
+3. Measure reviewer effort and complete report-delivery time as well as automated finding metrics.
+4. Verify the actual installed desktop workflow and the real staging control plane, with failures and untested boundaries recorded.
+5. Review the resulting scope and evidence with the responsible clinical reviewer before making a new paid-pilot decision.
+
+Autonomous CSR authoring, patient-level EDC/Lab/PV reconciliation, unverified vendor production imports, and FDA 21 CFR Part 11 / WORM certification claims are outside this scope.
+
+Related records: [W4 evaluator demonstration](w4-blind-eval-report.md), [evaluation protocol](eval-protocol.md), [W11 bounded engineering validation](w11-validation-report.md).

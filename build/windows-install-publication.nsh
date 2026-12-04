@@ -164,7 +164,7 @@ FunctionEnd
   StrCpy $publicationPhase "extract-new-program-files"
   StrCpy $publicationSource "7za"
   SetDetailsPrint textonly
-  DetailPrint "$(^Extract)Open-Science"
+  DetailPrint "$(^Extract)${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT}"
   SetDetailsPrint none
   # Nsis7z discards extraction errors. The CLI reports CRC, incomplete archive, write and
   # cancellation errors. Only exit 0 permits publication; a warning is not success.

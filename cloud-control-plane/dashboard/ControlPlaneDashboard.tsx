@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactElement
+} from 'react'
 import {
   Badge,
   Banner,
@@ -34,7 +43,6 @@ import {
   LockKeyIcon,
   MagnifyingGlassIcon,
   MoonIcon,
-  PackageIcon,
   PlusIcon,
   ScalesIcon,
   ShieldCheckIcon,
@@ -65,6 +73,13 @@ type Confirmation = { readonly kind: 'revoke' | 'release'; readonly targetId: st
 export interface ControlPlaneDashboardProps {
   readonly initialOverview?: ControlPlaneAdminOverview | null
   readonly defaultAdminToken?: string
+  readonly sessionCsrfToken?: string
+  readonly sessionDisplayName?: string
+  readonly onSignOut?: () => void
+  readonly onSessionExpired?: () => void
+  readonly onSessionMismatch?: () => void
+  readonly isSessionCurrent?: () => boolean
+  readonly signOutPending?: boolean
 }
 
 function formatUtcTimestamp(epochSec: number): string {
@@ -133,8 +148,15 @@ function licenseRightBadgeVariant(
 
 export function ControlPlaneDashboard({
   initialOverview = null,
-  defaultAdminToken = ''
-}: ControlPlaneDashboardProps) {
+  defaultAdminToken = '',
+  sessionCsrfToken,
+  sessionDisplayName,
+  onSignOut,
+  onSessionExpired,
+  onSessionMismatch,
+  isSessionCurrent,
+  signOutPending = false
+}: ControlPlaneDashboardProps): ReactElement {
   const toastManager = useKumoToastManager()
   const [overview, setOverview] = useState<ControlPlaneAdminOverview | null>(initialOverview)
   const [loading, setLoading] = useState<boolean>(initialOverview === null)
@@ -143,8 +165,28 @@ export function ControlPlaneDashboard({
   const [darkMode, setDarkMode] = useState<boolean>(false)
   const [adminToken, setAdminToken] = useState<string>(defaultAdminToken)
   const [appliedAdminToken, setAppliedAdminToken] = useState(defaultAdminToken.trim())
+  // 初始快照与默认凭据仅用于挂载；后续连接由显式操作发起。
+  const [initialFetchToken] = useState<string | null>(() =>
+    initialOverview === null ? defaultAdminToken.trim() : null
+  )
   const overviewRequestId = useRef(0)
   const mutationInFlight = useRef(false)
+  const requestLifetime = useRef({ active: false, epoch: 0 })
+
+  useEffect(() => {
+    const lifetime = requestLifetime.current
+    lifetime.active = true
+    return () => {
+      lifetime.active = false
+      lifetime.epoch += 1
+    }
+  }, [])
+
+  const captureRequest = useCallback((): (() => boolean) => {
+    const lifetime = requestLifetime.current
+    const epoch = lifetime.epoch
+    return () => lifetime.active && lifetime.epoch === epoch && (isSessionCurrent?.() ?? true)
+  }, [isSessionCurrent])
 
   const [leaseQuery, setLeaseQuery] = useState<string>('')
   const [leaseStatusFilter, setLeaseStatusFilter] = useState<string>('all')
@@ -162,7 +204,10 @@ export function ControlPlaneDashboard({
 
   const [activationDialogOpen, setActivationDialogOpen] = useState<boolean>(false)
   const [selectedSubForActivation, setSelectedSubForActivation] = useState<string>(() =>
-    selectAvailableSubscription('', eligibleActivationSubscriptions(initialOverview?.subscriptions ?? []))
+    selectAvailableSubscription(
+      '',
+      eligibleActivationSubscriptions(initialOverview?.subscriptions ?? [])
+    )
   )
   const [maxSeatsInput, setMaxSeatsInput] = useState<string>('5')
   const [ttlDaysInput, setTtlDaysInput] = useState<string>('30')
@@ -179,10 +224,30 @@ export function ControlPlaneDashboard({
   const [confirmingAction, setConfirmingAction] = useState(false)
   const [confirmationError, setConfirmationError] = useState<string | null>(null)
   const mutationPending = issuingLease || mintingCode || signingRulePack || confirmingAction
-  const credentialsChanged = adminToken.trim() !== appliedAdminToken
-  const operationsDisabled = mutationPending || loading || credentialsChanged || !overview || !!errorMsg
+  const sessionMode = onSignOut !== undefined
+  const credentialsChanged = !sessionMode && adminToken.trim() !== appliedAdminToken
+  const requestCredentials = useCallback(
+    (isCurrent: () => boolean, token: string): Parameters<typeof requestAdminJson>[1] =>
+      sessionCsrfToken
+        ? {
+            csrfToken: sessionCsrfToken,
+            onUnauthorized: () => {
+              if (isCurrent()) onSessionExpired?.()
+            },
+            onSessionMismatch: () => {
+              if (isCurrent()) onSessionMismatch?.()
+            }
+          }
+        : token,
+    [sessionCsrfToken, onSessionExpired, onSessionMismatch]
+  )
+  const operationsDisabled =
+    mutationPending || signOutPending || loading || credentialsChanged || !overview || !!errorMsg
   const hasSubscriptions = !!overview?.subscriptions.length
-  const activationSubscriptions = useMemo(() => eligibleActivationSubscriptions(overview?.subscriptions ?? []), [overview])
+  const activationSubscriptions = useMemo(
+    () => eligibleActivationSubscriptions(overview?.subscriptions ?? []),
+    [overview]
+  )
   const hasEligibleSubscriptions = activationSubscriptions.length > 0
 
   useEffect(() => {
@@ -191,40 +256,74 @@ export function ControlPlaneDashboard({
     }
   }, [darkMode])
 
-  const refreshOverview = useCallback(async () => {
-    const requestId = ++overviewRequestId.current
-    setLoading(true)
-    setErrorMsg(null)
-    try {
-      const data = await requestAdminJson<ControlPlaneAdminOverview>('/v1/admin/overview', appliedAdminToken)
-      if (!Array.isArray(data.subscriptions) || !Array.isArray(data.activatedSeats) || !Array.isArray(data.adminAuditEvents)) {
-        throw new DashboardRequestError('The operational snapshot is incomplete. Refresh after the control plane is updated.')
-      }
-      if (requestId !== overviewRequestId.current) return
-      setOverview(data)
-      setSelectedSubForLease((current) => selectAvailableSubscription(current, data.subscriptions))
-      setSelectedSubForActivation((current) => selectAvailableSubscription(current, eligibleActivationSubscriptions(data.subscriptions)))
-    } catch (error) {
-      if (requestId !== overviewRequestId.current) return
-      setErrorMsg(dashboardErrorMessage(error))
-      if (error instanceof DashboardRequestError && error.status === 401) {
-        setOverview(null)
-        setLatestActivationCode(null)
-        setLatestIssuedLeaseToken(null)
-      }
-    } finally {
-      if (requestId === overviewRequestId.current) setLoading(false)
-    }
-  }, [appliedAdminToken])
+  const loadOverview = useCallback(
+    (token: string): Promise<void> => {
+      const currentLifetime = captureRequest()
+      if (!currentLifetime()) return Promise.resolve()
+      const requestId = ++overviewRequestId.current
+      const isCurrent = (): boolean => currentLifetime() && requestId === overviewRequestId.current
+      // 状态只在真实请求的完成回调中提交，effect 仅建立和清理请求。
+      return requestAdminJson<ControlPlaneAdminOverview>(
+        '/v1/admin/overview',
+        requestCredentials(isCurrent, token)
+      )
+        .then((data) => {
+          if (!isCurrent()) return
+          if (
+            !Array.isArray(data.subscriptions) ||
+            !Array.isArray(data.activatedSeats) ||
+            !Array.isArray(data.adminAuditEvents)
+          ) {
+            throw new DashboardRequestError(
+              'The operational snapshot is incomplete. Refresh after the control plane is updated.'
+            )
+          }
+          setOverview(data)
+          setSelectedSubForLease((current) =>
+            selectAvailableSubscription(current, data.subscriptions)
+          )
+          setSelectedSubForActivation((current) =>
+            selectAvailableSubscription(
+              current,
+              eligibleActivationSubscriptions(data.subscriptions)
+            )
+          )
+        })
+        .catch((error: unknown) => {
+          if (!isCurrent()) return
+          setErrorMsg(dashboardErrorMessage(error))
+          if (error instanceof DashboardRequestError && error.status === 401) {
+            setOverview(null)
+            setLatestActivationCode(null)
+            setLatestIssuedLeaseToken(null)
+          }
+        })
+        .finally(() => {
+          if (isCurrent()) setLoading(false)
+        })
+    },
+    [captureRequest, requestCredentials]
+  )
+
+  const refreshOverview = useCallback(
+    async (token = appliedAdminToken): Promise<void> => {
+      setLoading(true)
+      setErrorMsg(null)
+      await loadOverview(token)
+    },
+    [appliedAdminToken, loadOverview]
+  )
 
   useEffect(() => {
-    if (initialOverview === null || appliedAdminToken !== defaultAdminToken.trim()) {
-      void refreshOverview()
+    if (initialFetchToken !== null) {
+      void loadOverview(initialFetchToken)
     }
-    return () => { overviewRequestId.current += 1 }
-  }, [initialOverview, refreshOverview, appliedAdminToken, defaultAdminToken])
+    return () => {
+      overviewRequestId.current += 1
+    }
+  }, [initialFetchToken, loadOverview])
 
-  const handleRefresh = () => {
+  const handleRefresh = (): void => {
     if (mutationInFlight.current) return
     if (credentialsChanged) {
       overviewRequestId.current += 1
@@ -232,9 +331,8 @@ export function ControlPlaneDashboard({
       setLatestActivationCode(null)
       setLatestIssuedLeaseToken(null)
       setAppliedAdminToken(adminToken.trim())
-    } else {
-      void refreshOverview()
     }
+    void refreshOverview(adminToken.trim())
   }
 
   const filteredSubscriptions = useMemo(() => {
@@ -264,22 +362,34 @@ export function ControlPlaneDashboard({
     return Math.round((overview.telemetry.acceptedTotal / total) * 100)
   }, [overview])
 
-  const handleIssueLeaseSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleIssueLeaseSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
     if (mutationInFlight.current || operationsDisabled) return
+    const isCurrent = captureRequest()
+    if (!isCurrent()) return
     mutationInFlight.current = true
     setIssuingLease(true)
     setLeaseError(null)
     try {
-      const subscriptionId = requireAvailableSubscription(selectedSubForLease, overview?.subscriptions ?? [])
+      const subscriptionId = requireAvailableSubscription(
+        selectedSubForLease,
+        overview?.subscriptions ?? []
+      )
       const payload = await requestAdminJson<{
         lease: { subscriptionId: string; signatureBase64: string; offlineGraceUntilSec: number }
-      }>('/v1/admin/leases/issue', appliedAdminToken, {
+      }>('/v1/admin/leases/issue', requestCredentials(isCurrent, appliedAdminToken), {
         subscriptionId,
         offlineGraceHours: parseBoundedInteger(graceHoursInput, 1, 168, 'Offline grace hours')
       })
-      if (!payload.lease || payload.lease.subscriptionId !== subscriptionId || typeof payload.lease.signatureBase64 !== 'string') {
-        throw new DashboardRequestError('The signed lease response is incomplete. Refresh before retrying.')
+      if (!isCurrent()) return
+      if (
+        !payload.lease ||
+        payload.lease.subscriptionId !== subscriptionId ||
+        typeof payload.lease.signatureBase64 !== 'string'
+      ) {
+        throw new DashboardRequestError(
+          'The signed lease response is incomplete. Refresh before retrying.'
+        )
       }
       setLatestIssuedLeaseToken(JSON.stringify(payload.lease))
       setLeaseDialogOpen(false)
@@ -289,31 +399,43 @@ export function ControlPlaneDashboard({
       })
       await refreshOverview()
     } catch (error) {
-      setLeaseError(dashboardErrorMessage(error))
+      if (isCurrent()) setLeaseError(dashboardErrorMessage(error))
     } finally {
-      mutationInFlight.current = false
-      setIssuingLease(false)
+      if (isCurrent()) {
+        mutationInFlight.current = false
+        setIssuingLease(false)
+      }
     }
   }
 
-  const handleCreateActivationCodeSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleCreateActivationCodeSubmit = async (
+    event: FormEvent<HTMLFormElement>
+  ): Promise<void> => {
     event.preventDefault()
     if (mutationInFlight.current || operationsDisabled) return
+    const isCurrent = captureRequest()
+    if (!isCurrent()) return
     mutationInFlight.current = true
     setMintingCode(true)
     setActivationError(null)
     try {
-      const subscriptionId = requireAvailableSubscription(selectedSubForActivation, activationSubscriptions)
+      const subscriptionId = requireAvailableSubscription(
+        selectedSubForActivation,
+        activationSubscriptions
+      )
       const payload = await requestAdminJson<{
         activationCode: string
         subscriptionId: string
-      }>('/v1/admin/activations/create', appliedAdminToken, {
+      }>('/v1/admin/activations/create', requestCredentials(isCurrent, appliedAdminToken), {
         subscriptionId,
         maxSeats: parseBoundedInteger(maxSeatsInput, 1, 500, 'Maximum workstation seats'),
         ttlDays: parseBoundedInteger(ttlDaysInput, 1, 365, 'Code validity days')
       })
+      if (!isCurrent()) return
       if (typeof payload.activationCode !== 'string' || payload.subscriptionId !== subscriptionId) {
-        throw new DashboardRequestError('The activation code response is incomplete. Refresh before retrying.')
+        throw new DashboardRequestError(
+          'The activation code response is incomplete. Refresh before retrying.'
+        )
       }
       setLatestActivationCode(payload.activationCode)
       setActivationDialogOpen(false)
@@ -323,16 +445,20 @@ export function ControlPlaneDashboard({
       })
       await refreshOverview()
     } catch (error) {
-      setActivationError(dashboardErrorMessage(error))
+      if (isCurrent()) setActivationError(dashboardErrorMessage(error))
     } finally {
-      mutationInFlight.current = false
-      setMintingCode(false)
+      if (isCurrent()) {
+        mutationInFlight.current = false
+        setMintingCode(false)
+      }
     }
   }
 
-  const handleSignRulePackSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSignRulePackSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
     if (mutationInFlight.current || operationsDisabled) return
+    const isCurrent = captureRequest()
+    if (!isCurrent()) return
     mutationInFlight.current = true
     setSigningRulePack(true)
     setSignError(null)
@@ -341,12 +467,23 @@ export function ControlPlaneDashboard({
       if (!/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(version)) {
         throw new DashboardRequestError('Enter a semantic version such as 1.2.0 or 1.2.0-rc.1.')
       }
-      const result = await requestAdminJson<{ manifest: { version: string }; ruleCount: number }>('/v1/admin/rules/sign', appliedAdminToken, {
-        version,
-        channel: newRuleChannel
-      })
-      if (result.manifest?.version !== version || !Number.isInteger(result.ruleCount) || result.ruleCount < 1) {
-        throw new DashboardRequestError('The publication response is incomplete. Refresh before retrying.')
+      const result = await requestAdminJson<{ manifest: { version: string }; ruleCount: number }>(
+        '/v1/admin/rules/sign',
+        requestCredentials(isCurrent, appliedAdminToken),
+        {
+          version,
+          channel: newRuleChannel
+        }
+      )
+      if (!isCurrent()) return
+      if (
+        result.manifest?.version !== version ||
+        !Number.isInteger(result.ruleCount) ||
+        result.ruleCount < 1
+      ) {
+        throw new DashboardRequestError(
+          'The publication response is incomplete. Refresh before retrying.'
+        )
       }
       setSignDialogOpen(false)
       toastManager.add({
@@ -355,21 +492,25 @@ export function ControlPlaneDashboard({
       })
       await refreshOverview()
     } catch (error) {
-      setSignError(dashboardErrorMessage(error))
+      if (isCurrent()) setSignError(dashboardErrorMessage(error))
     } finally {
-      mutationInFlight.current = false
-      setSigningRulePack(false)
+      if (isCurrent()) {
+        mutationInFlight.current = false
+        setSigningRulePack(false)
+      }
     }
   }
 
-  const openConfirmation = (action: Confirmation) => {
+  const openConfirmation = (action: Confirmation): void => {
     setConfirmationError(null)
     setConfirmation(action)
   }
 
-  const handleConfirmationSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleConfirmationSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
     if (!confirmation || mutationInFlight.current || operationsDisabled) return
+    const isCurrent = captureRequest()
+    if (!isCurrent()) return
     mutationInFlight.current = true
     setConfirmingAction(true)
     setConfirmationError(null)
@@ -377,23 +518,28 @@ export function ControlPlaneDashboard({
       const revoking = confirmation.kind === 'revoke'
       const result = await requestAdminJson<{ ok: boolean; capacityRestored?: boolean }>(
         revoking ? '/v1/admin/activations/revoke' : '/v1/admin/seats/release',
-        appliedAdminToken,
+        requestCredentials(isCurrent, appliedAdminToken),
         revoking ? { codePrefix: confirmation.targetId } : { seatId: confirmation.targetId }
       )
-      if (result.ok !== true) throw new DashboardRequestError('The operation was not confirmed. Refresh before retrying.')
+      if (!isCurrent()) return
+      if (result.ok !== true)
+        throw new DashboardRequestError('The operation was not confirmed. Refresh before retrying.')
       setConfirmation(null)
       toastManager.add({
         title: revoking ? 'Activation code revoked' : 'Workstation seat released',
-        description: !revoking && result.capacityRestored === false
-          ? 'The seat binding was removed. Its original activation code was not recorded, so code capacity was unchanged.'
-          : confirmation.targetId
+        description:
+          !revoking && result.capacityRestored === false
+            ? 'The seat binding was removed. Its original activation code was not recorded, so code capacity was unchanged.'
+            : confirmation.targetId
       })
       await refreshOverview()
     } catch (error) {
-      setConfirmationError(dashboardErrorMessage(error))
+      if (isCurrent()) setConfirmationError(dashboardErrorMessage(error))
     } finally {
-      mutationInFlight.current = false
-      setConfirmingAction(false)
+      if (isCurrent()) {
+        mutationInFlight.current = false
+        setConfirmingAction(false)
+      }
     }
   }
 
@@ -404,7 +550,16 @@ export function ControlPlaneDashboard({
     }
     return map
   }, [overview])
-  const activationSelectItems = useMemo(() => Object.fromEntries(activationSubscriptions.map((subscription) => [subscription.subscriptionId, `${subscription.subscriptionId} (${subscription.status})`])), [activationSubscriptions])
+  const activationSelectItems = useMemo(
+    () =>
+      Object.fromEntries(
+        activationSubscriptions.map((subscription) => [
+          subscription.subscriptionId,
+          `${subscription.subscriptionId} (${subscription.status})`
+        ])
+      ),
+    [activationSubscriptions]
+  )
 
   return (
     <div className="min-h-screen bg-kumo-canvas text-kumo-default">
@@ -449,16 +604,31 @@ export function ControlPlaneDashboard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="w-56">
-              <SensitiveInput
-                aria-label="Admin bearer token"
-                placeholder="Admin bearer token (optional locally)"
-                size="sm"
-                disabled={mutationPending}
-                value={adminToken}
-                onChange={(e: ChangeEvent<HTMLInputElement>) => setAdminToken(e.target.value)}
-              />
-            </div>
+            {sessionMode ? (
+              <div className="flex items-center gap-2">
+                <Text variant="secondary">{sessionDisplayName ?? 'Administrator'}</Text>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={mutationPending || signOutPending}
+                  loading={signOutPending}
+                  onClick={onSignOut}
+                >
+                  Sign out
+                </Button>
+              </div>
+            ) : (
+              <div className="w-56">
+                <SensitiveInput
+                  aria-label="Admin bearer token"
+                  placeholder="Admin bearer token (optional locally)"
+                  size="sm"
+                  disabled={mutationPending}
+                  value={adminToken}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => setAdminToken(e.target.value)}
+                />
+              </div>
+            )}
             <Switch
               size="sm"
               label={darkMode ? 'Dark theme' : 'Light theme'}
@@ -488,7 +658,10 @@ export function ControlPlaneDashboard({
               size="sm"
               icon={TicketIcon}
               disabled={operationsDisabled || !hasEligibleSubscriptions}
-              onClick={() => { setActivationError(null); setActivationDialogOpen(true) }}
+              onClick={() => {
+                setActivationError(null)
+                setActivationDialogOpen(true)
+              }}
             >
               Mint seat code
             </Button>
@@ -497,7 +670,10 @@ export function ControlPlaneDashboard({
               size="sm"
               icon={KeyIcon}
               disabled={operationsDisabled || !hasSubscriptions}
-              onClick={() => { setLeaseError(null); setLeaseDialogOpen(true) }}
+              onClick={() => {
+                setLeaseError(null)
+                setLeaseDialogOpen(true)
+              }}
             >
               Issue offline lease
             </Button>
@@ -540,21 +716,36 @@ export function ControlPlaneDashboard({
         {overview && !hasEligibleSubscriptions ? (
           <Banner
             variant="secondary"
-            title={hasSubscriptions ? 'No subscription eligible for activation' : 'No subscriptions available'}
-            description={hasSubscriptions
-              ? 'Only active or trialing subscriptions can receive new activation codes.'
-              : 'License and activation actions will be available when a subscription is present.'}
+            title={
+              hasSubscriptions
+                ? 'No subscription eligible for activation'
+                : 'No subscriptions available'
+            }
+            description={
+              hasSubscriptions
+                ? 'Only active or trialing subscriptions can receive new activation codes.'
+                : 'License and activation actions will be available when a subscription is present.'
+            }
           />
         ) : null}
 
         {latestActivationCode ? (
-          <LayerCard className="flex flex-wrap items-center justify-between gap-4 px-5 py-4" role="status">
+          <LayerCard
+            className="flex flex-wrap items-center justify-between gap-4 px-5 py-4"
+            role="status"
+          >
             <div className="grid gap-2">
-              <Text as="strong" bold>Copy the new activation code now</Text>
+              <Text as="strong" bold>
+                Copy the new activation code now
+              </Text>
               <InlineCopyText value={latestActivationCode}>{latestActivationCode}</InlineCopyText>
-              <Text variant="secondary">The full code will not be shown again after this page is closed.</Text>
+              <Text variant="secondary">
+                The full code will not be shown again after this page is closed.
+              </Text>
             </div>
-            <Button variant="secondary" size="sm" onClick={() => setLatestActivationCode(null)}>Dismiss code</Button>
+            <Button variant="secondary" size="sm" onClick={() => setLatestActivationCode(null)}>
+              Dismiss code
+            </Button>
           </LayerCard>
         ) : null}
 
@@ -602,7 +793,9 @@ export function ControlPlaneDashboard({
                 <LayerCard.Primary>
                   <div className="grid gap-1.5">
                     <Text as="p" variant="heading2">
-                      {overview.signedRulePacks[0] ? `v${overview.signedRulePacks[0].version}` : 'No published rule packs'}
+                      {overview.signedRulePacks[0]
+                        ? `v${overview.signedRulePacks[0].version}`
+                        : 'No published rule packs'}
                     </Text>
                     <Text variant="secondary">
                       Storage{' '}
@@ -747,7 +940,10 @@ export function ControlPlaneDashboard({
                         size="sm"
                         icon={PlusIcon}
                         disabled={operationsDisabled}
-                        onClick={() => { setSignError(null); setSignDialogOpen(true) }}
+                        onClick={() => {
+                          setSignError(null)
+                          setSignDialogOpen(true)
+                        }}
                       >
                         Sign rule pack
                       </Button>
@@ -804,7 +1000,10 @@ export function ControlPlaneDashboard({
                     size="sm"
                     icon={TicketIcon}
                     disabled={operationsDisabled || !hasEligibleSubscriptions}
-                    onClick={() => { setActivationError(null); setActivationDialogOpen(true) }}
+                    onClick={() => {
+                      setActivationError(null)
+                      setActivationDialogOpen(true)
+                    }}
                   >
                     Mint seat code
                   </Button>
@@ -916,12 +1115,32 @@ export function ControlPlaneDashboard({
                         </Table.Cell>
                         <Table.Cell>{formatUtcTimestamp(act.expiresAtSec)}</Table.Cell>
                         <Table.Cell>
-                          <Badge variant={act.revoked ? 'error' : act.expiresAtSec <= overview.generatedAtSec ? 'secondary' : 'success'}>
-                            {act.revoked ? 'revoked' : act.expiresAtSec <= overview.generatedAtSec ? 'expired' : 'active'}
+                          <Badge
+                            variant={
+                              act.revoked
+                                ? 'error'
+                                : act.expiresAtSec <= overview.generatedAtSec
+                                  ? 'secondary'
+                                  : 'success'
+                            }
+                          >
+                            {act.revoked
+                              ? 'revoked'
+                              : act.expiresAtSec <= overview.generatedAtSec
+                                ? 'expired'
+                                : 'active'}
                           </Badge>
                         </Table.Cell>
                         <Table.Cell>
-                          <Button variant="secondary" size="sm" disabled={operationsDisabled || act.revoked} aria-label={`Revoke activation code ${act.codePrefix}`} onClick={() => openConfirmation({ kind: 'revoke', targetId: act.codePrefix })}>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={operationsDisabled || act.revoked}
+                            aria-label={`Revoke activation code ${act.codePrefix}`}
+                            onClick={() =>
+                              openConfirmation({ kind: 'revoke', targetId: act.codePrefix })
+                            }
+                          >
                             Revoke code
                           </Button>
                         </Table.Cell>
@@ -931,10 +1150,17 @@ export function ControlPlaneDashboard({
                 </Table>
               </LayerCard>
               {overview.seatActivations.length === 0 ? (
-                <Empty title="No activation codes" description="Mint a code after a subscription is available." />
+                <Empty
+                  title="No activation codes"
+                  description="Mint a code after a subscription is available."
+                />
               ) : null}
             </div>
-            <ActivatedDeviceSeats seats={overview.activatedSeats} disabled={operationsDisabled} onRelease={(seat) => openConfirmation({ kind: 'release', targetId: seat.seatId })} />
+            <ActivatedDeviceSeats
+              seats={overview.activatedSeats}
+              disabled={operationsDisabled}
+              onRelease={(seat) => openConfirmation({ kind: 'release', targetId: seat.seatId })}
+            />
           </div>
         ) : null}
 
@@ -947,10 +1173,8 @@ export function ControlPlaneDashboard({
                 </Text>
                 <Text variant="secondary">
                   Versioned deterministic Rule DSL packs persisted in EU R2 storage (
-                  <span className="font-mono text-[0.9em]">
-                    /v1/updates/rule-pack/:version
-                  </span>
-                  ) with SHA-256 and Ed25519 signatures.
+                  <span className="font-mono text-[0.9em]">/v1/updates/rule-pack/:version</span>)
+                  with SHA-256 and Ed25519 signatures.
                 </Text>
               </div>
               <Button
@@ -958,7 +1182,10 @@ export function ControlPlaneDashboard({
                 size="sm"
                 icon={PlusIcon}
                 disabled={operationsDisabled}
-                onClick={() => { setSignError(null); setSignDialogOpen(true) }}
+                onClick={() => {
+                  setSignError(null)
+                  setSignDialogOpen(true)
+                }}
               >
                 Sign rule pack
               </Button>
@@ -1005,7 +1232,10 @@ export function ControlPlaneDashboard({
               </Table>
             </LayerCard>
             {overview.signedRulePacks.length === 0 ? (
-              <Empty title="No published rule packs" description="Publish a validated rule pack to make a release available." />
+              <Empty
+                title="No published rule packs"
+                description="Publish a validated rule pack to make a release available."
+              />
             ) : null}
           </div>
         ) : null}
@@ -1191,11 +1421,18 @@ export function ControlPlaneDashboard({
             </LayerCard>
           </div>
         ) : null}
-        {overview && activeTab === 'audit' ? <AdminAuditEvents events={overview.adminAuditEvents} /> : null}
+        {overview && activeTab === 'audit' ? (
+          <AdminAuditEvents events={overview.adminAuditEvents} />
+        ) : null}
       </main>
 
       {/* Unconditionally rendered Dialog.Root instances per kumo-design dialog-rendering rule */}
-      <Dialog.Root open={leaseDialogOpen} onOpenChange={(open) => { if (!issuingLease) setLeaseDialogOpen(open) }}>
+      <Dialog.Root
+        open={leaseDialogOpen}
+        onOpenChange={(open) => {
+          if (!issuingLease) setLeaseDialogOpen(open)
+        }}
+      >
         <Dialog size="base" className="px-6 py-5">
           <form className="grid gap-5" onSubmit={(e) => void handleIssueLeaseSubmit(e)}>
             <div className="grid gap-1.5">
@@ -1208,15 +1445,25 @@ export function ControlPlaneDashboard({
               </Dialog.Description>
             </div>
 
-            {leaseError ? <Banner variant="error" title="Lease issuance not confirmed" description={leaseError} /> : null}
-            {!hasSubscriptions ? <Banner variant="alert" title="No subscription available" description="Refresh after a subscription is created." /> : null}
+            {leaseError ? (
+              <Banner
+                variant="error"
+                title="Lease issuance not confirmed"
+                description={leaseError}
+              />
+            ) : null}
+            {!hasSubscriptions ? (
+              <Banner
+                variant="alert"
+                title="No subscription available"
+                description="Refresh after a subscription is created."
+              />
+            ) : null}
             <div className="grid gap-4">
               <Select
                 label="Subscription"
                 value={selectedSubForLease}
-                onValueChange={(val) =>
-                  setSelectedSubForLease(String(val ?? ''))
-                }
+                onValueChange={(val) => setSelectedSubForLease(String(val ?? ''))}
                 items={subscriptionSelectItems}
                 disabled={issuingLease || !hasSubscriptions}
               />
@@ -1241,7 +1488,12 @@ export function ControlPlaneDashboard({
                   </Button>
                 )}
               />
-              <Button type="submit" variant="primary" loading={issuingLease} disabled={operationsDisabled || !hasSubscriptions}>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={issuingLease}
+                disabled={operationsDisabled || !hasSubscriptions}
+              >
                 Sign lease
               </Button>
             </div>
@@ -1249,7 +1501,12 @@ export function ControlPlaneDashboard({
         </Dialog>
       </Dialog.Root>
 
-      <Dialog.Root open={activationDialogOpen} onOpenChange={(open) => { if (!mintingCode) setActivationDialogOpen(open) }}>
+      <Dialog.Root
+        open={activationDialogOpen}
+        onOpenChange={(open) => {
+          if (!mintingCode) setActivationDialogOpen(open)
+        }}
+      >
         <Dialog size="base" className="px-6 py-5">
           <form className="grid gap-5" onSubmit={(e) => void handleCreateActivationCodeSubmit(e)}>
             <div className="grid gap-1.5">
@@ -1262,15 +1519,25 @@ export function ControlPlaneDashboard({
               </Dialog.Description>
             </div>
 
-            {activationError ? <Banner variant="error" title="Activation code creation not confirmed" description={activationError} /> : null}
-            {!hasEligibleSubscriptions ? <Banner variant="alert" title="No eligible subscription" description="Activation codes require an active or trialing subscription." /> : null}
+            {activationError ? (
+              <Banner
+                variant="error"
+                title="Activation code creation not confirmed"
+                description={activationError}
+              />
+            ) : null}
+            {!hasEligibleSubscriptions ? (
+              <Banner
+                variant="alert"
+                title="No eligible subscription"
+                description="Activation codes require an active or trialing subscription."
+              />
+            ) : null}
             <div className="grid gap-4">
               <Select
                 label="Subscription"
                 value={selectedSubForActivation}
-                onValueChange={(val) =>
-                  setSelectedSubForActivation(String(val ?? ''))
-                }
+                onValueChange={(val) => setSelectedSubForActivation(String(val ?? ''))}
                 items={activationSelectItems}
                 disabled={mintingCode || !hasEligibleSubscriptions}
               />
@@ -1305,7 +1572,12 @@ export function ControlPlaneDashboard({
                   </Button>
                 )}
               />
-              <Button type="submit" variant="primary" loading={mintingCode} disabled={operationsDisabled || !hasEligibleSubscriptions}>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={mintingCode}
+                disabled={operationsDisabled || !hasEligibleSubscriptions}
+              >
                 Mint code
               </Button>
             </div>
@@ -1313,7 +1585,12 @@ export function ControlPlaneDashboard({
         </Dialog>
       </Dialog.Root>
 
-      <Dialog.Root open={signDialogOpen} onOpenChange={(open) => { if (!signingRulePack) setSignDialogOpen(open) }}>
+      <Dialog.Root
+        open={signDialogOpen}
+        onOpenChange={(open) => {
+          if (!signingRulePack) setSignDialogOpen(open)
+        }}
+      >
         <Dialog size="base" className="px-6 py-5">
           <form className="grid gap-5" onSubmit={(e) => void handleSignRulePackSubmit(e)}>
             <div className="grid gap-1.5">
@@ -1326,7 +1603,13 @@ export function ControlPlaneDashboard({
               </Dialog.Description>
             </div>
 
-            {signError ? <Banner variant="error" title="Rule publication not confirmed" description={signError} /> : null}
+            {signError ? (
+              <Banner
+                variant="error"
+                title="Rule publication not confirmed"
+                description={signError}
+              />
+            ) : null}
             <div className="grid gap-4">
               <Input
                 label="Semantic version"
@@ -1341,9 +1624,7 @@ export function ControlPlaneDashboard({
                 label="Release channel"
                 value={newRuleChannel}
                 disabled={signingRulePack}
-                onValueChange={(val) =>
-                  setNewRuleChannel(val === 'canary' ? 'canary' : 'stable')
-                }
+                onValueChange={(val) => setNewRuleChannel(val === 'canary' ? 'canary' : 'stable')}
                 items={{
                   stable: 'Stable channel',
                   canary: 'Canary channel'
@@ -1359,32 +1640,63 @@ export function ControlPlaneDashboard({
                   </Button>
                 )}
               />
-              <Button type="submit" variant="primary" loading={signingRulePack} disabled={operationsDisabled || !newRuleVersion.trim()}>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={signingRulePack}
+                disabled={operationsDisabled || !newRuleVersion.trim()}
+              >
                 Publish rule pack
               </Button>
             </div>
           </form>
         </Dialog>
       </Dialog.Root>
-      <Dialog.Root open={confirmation !== null} onOpenChange={(open) => { if (!open && !confirmingAction) setConfirmation(null) }}>
+      <Dialog.Root
+        open={confirmation !== null}
+        onOpenChange={(open) => {
+          if (!open && !confirmingAction) setConfirmation(null)
+        }}
+      >
         <Dialog size="base" className="px-6 py-5">
           <form className="grid gap-5" onSubmit={(event) => void handleConfirmationSubmit(event)}>
             <div className="grid gap-1.5">
               <Dialog.Title className="text-lg font-semibold text-kumo-default">
-                {confirmation?.kind === 'revoke' ? 'Revoke activation code?' : 'Release workstation seat?'}
+                {confirmation?.kind === 'revoke'
+                  ? 'Revoke activation code?'
+                  : 'Release workstation seat?'}
               </Dialog.Title>
               <Dialog.Description className="text-kumo-subtle">
                 {confirmation?.kind === 'revoke'
                   ? 'Prevent new activations with this code. Already activated workstations are unchanged.'
-                  : 'Remove this device binding and prevent future license renewals for this seat.'}
-                {' '}Existing signed offline leases remain valid until expiry.
+                  : 'Remove this device binding and prevent future license renewals for this seat.'}{' '}
+                Existing signed offline leases remain valid until expiry.
               </Dialog.Description>
             </div>
-            <Text as="p"><span className="font-mono">{confirmation?.targetId}</span></Text>
-            {confirmationError ? <Banner variant="error" title="Operation not completed" description={confirmationError} /> : null}
+            <Text as="p">
+              <span className="font-mono">{confirmation?.targetId}</span>
+            </Text>
+            {confirmationError ? (
+              <Banner
+                variant="error"
+                title="Operation not completed"
+                description={confirmationError}
+              />
+            ) : null}
             <div className="flex items-center justify-end gap-2 pt-1">
-              <Dialog.Close render={(props) => <Button {...props} type="button" variant="secondary" disabled={confirmingAction}>Cancel</Button>} />
-              <Button type="submit" variant="primary" loading={confirmingAction} disabled={operationsDisabled}>
+              <Dialog.Close
+                render={(props) => (
+                  <Button {...props} type="button" variant="secondary" disabled={confirmingAction}>
+                    Cancel
+                  </Button>
+                )}
+              />
+              <Button
+                type="submit"
+                variant="primary"
+                loading={confirmingAction}
+                disabled={operationsDisabled}
+              >
                 {confirmation?.kind === 'revoke' ? 'Revoke code' : 'Release seat'}
               </Button>
             </div>

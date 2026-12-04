@@ -6,6 +6,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { APP } from '../../../shared/app-config'
 import { i18next } from '@/i18n'
 import { JobStatusBadge } from './JobStatusBadge'
 import { JobTerminalOutput } from './JobTerminalOutput'
@@ -80,7 +81,7 @@ describe('DataRootWarning', () => {
     render(<DataRootWarning />)
 
     // The app name is a product noun and stays Latin in every locale.
-    expect(container.textContent).toContain('Open-Science')
+    expect(container.textContent).toContain(APP.name)
     expect(container.textContent).toContain('不要移动、重命名或删除其中的文件')
   })
 })

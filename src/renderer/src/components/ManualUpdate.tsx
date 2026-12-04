@@ -2,12 +2,17 @@ import { useLayoutEffect, useRef } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Trans, useTranslation } from 'react-i18next'
 import { APP } from '../../../shared/app-config'
-import type { UpdateInstaller, UpdateStatus } from '../../../shared/update'
+import {
+  UPDATE_INSTALLATION_REQUIRED,
+  type UpdateInstaller,
+  type UpdateStatus
+} from '../../../shared/update'
 import type { ManualUpdateController } from './use-manual-update'
 import { cn } from '@/lib/utils'
 import { Button } from './ui/button'
 import { ExternalTextLink } from './ExternalTextLink'
 import { ErrorNotice } from './error-notice'
+import { Notice } from './notice'
 import { dialogHeaderClassName, dialogTitleClassName } from './ui/dialog-chrome'
 
 const textLink =
@@ -55,13 +60,15 @@ export const ManualUpdateLinks = ({
             {revealLabel}
           </button>
         ) : null}
-        {showDownload ? (
+        {showDownload && APP.update.downloadPage ? (
           <ExternalTextLink
             href={APP.update.downloadPage}
             className="min-h-8 text-xs font-normal text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {t('Download from website')}
           </ExternalTextLink>
+        ) : showDownload ? (
+          <span>{t('Download website is not configured for this build.')}</span>
         ) : null}
         {showGuide ? (
           <button
@@ -120,7 +127,7 @@ export const ManualUpdateFailure = ({
             )
           }}
         />
-      ) : (
+      ) : APP.update.downloadPage ? (
         <Trans
           i18nKey="You can <websiteAction>download from the website</websiteAction> and follow the <instructionsAction>installation instructions</instructionsAction>."
           components={{
@@ -135,6 +142,8 @@ export const ManualUpdateFailure = ({
             )
           }}
         />
+      ) : (
+        <span>{t('Download website is not configured for this build.')}</span>
       )}
     </p>
   )
@@ -158,7 +167,7 @@ export const ManualUpdateGuide = ({
   }, [])
   const installer = manual.installer
   const platform = installer?.platform ?? window.api?.platform
-  // Without a confirmed package, describe the formats published on the official download page.
+  // Without a confirmed package, platform guidance is offered only alongside a configured download.
   const format =
     installer?.format ??
     (platform === 'darwin'
@@ -173,32 +182,42 @@ export const ManualUpdateGuide = ({
     switch (packageFormat) {
       case 'dmg':
         return t(
-          'Open the DMG. Drag Open-Science to Applications and choose Replace. Open it from Applications.'
+          'Open the DMG. Drag {{appName}} to Applications and choose Replace. Open it from Applications.',
+          { appName: APP.name }
         )
       case 'app':
         return t(
-          'Drag the saved Open-Science.app to Applications and choose Replace. Open it from Applications.'
+          'Drag the saved {{appName}}.app to Applications and choose Replace. Open it from Applications.',
+          { appName: APP.name }
         )
       case 'zip':
         return t(
-          'Unzip the file. Drag Open-Science to Applications and choose Replace. Open it from Applications.'
+          'Unzip the file. Drag {{appName}} to Applications and choose Replace. Open it from Applications.',
+          { appName: APP.name }
         )
       case 'exe':
         return t(
-          'Run the installer and keep the existing installation folder. Open Open-Science when installation is complete.'
+          'Run the installer and keep the existing installation folder. Open {{appName}} when installation is complete.',
+          { appName: APP.name }
         )
       case 'deb':
         return t(
-          'Open the DEB with your system’s software installer. Install the update, then open Open-Science.'
+          'Open the DEB with your system’s software installer. Install the update, then open {{appName}}.',
+          { appName: APP.name }
         )
       case 'appimage':
         return t(
           'Replace the existing AppImage with the new file. Allow it to run as a program if required, then open it.'
         )
       default:
-        return t(
-          'Follow the instructions for your package on the official download page, then reopen Open-Science.'
-        )
+        return APP.update.downloadPage
+          ? t(
+              'Follow the instructions for your package on the official download page, then reopen {{appName}}.',
+              { appName: APP.name }
+            )
+          : t('Use the instructions provided with your installer, then reopen {{appName}}.', {
+              appName: APP.name
+            })
     }
   }
   const unknown =
@@ -238,55 +257,78 @@ export const ManualUpdateGuide = ({
         {manual.feedback ? (
           <ErrorNotice role="alert" inline description={manual.feedback} className="mb-4" />
         ) : null}
-        <ol className="list-decimal space-y-6 pl-5 marker:text-muted-foreground [&>li]:pl-1 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-foreground [&_p]:mt-1.5">
-          <li>
-            <h3>{installer ? t('Locate the downloaded package') : t('Download the installer')}</h3>
-            {installer ? (
-              <>
-                <p className="break-all text-xs">{installer.fileName}</p>
-                <p>{t('Keep the installer folder open when you quit.')}</p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="mt-3"
-                  onClick={() => void manual.reveal()}
-                >
-                  {revealLabel}
-                </Button>
-              </>
-            ) : (
-              <>
-                <p>{t('Choose the installer for your computer.')}</p>
-                <ExternalTextLink href={APP.update.downloadPage} className="mt-3">
-                  {t('Download from website')}
-                </ExternalTextLink>
-              </>
-            )}
-          </li>
-          <li>
-            <h3>{t('Quit Open-Science')}</h3>
-            <p>
-              {platform === 'darwin'
+        {!installer && !APP.update.downloadPage ? (
+          <Notice
+            level="info"
+            description={
+              status.error === UPDATE_INSTALLATION_REQUIRED
                 ? t(
-                    'Save your work and finish or stop running tasks. Choose Open-Science → Quit Open-Science (⌘Q). Closing the window does not quit the app.'
+                    '{{appName}} is running on a read-only disk. Drag it to Applications, quit this copy, and reopen it from Applications before updating.',
+                    { appName: APP.name }
                   )
-                : platform === 'win32'
+                : t(
+                    'No installer is available, and no download website is configured for this build.'
+                  )
+            }
+          />
+        ) : (
+          <ol className="list-decimal space-y-6 pl-5 marker:text-muted-foreground [&>li]:pl-1 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-foreground [&_p]:mt-1.5">
+            <li>
+              <h3>
+                {installer ? t('Locate the downloaded package') : t('Download the installer')}
+              </h3>
+              {installer ? (
+                <>
+                  <p className="break-all text-xs">{installer.fileName}</p>
+                  <p>{t('Keep the installer folder open when you quit.')}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-3"
+                    onClick={() => void manual.reveal()}
+                  >
+                    {revealLabel}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <p>{t('Choose the installer for your computer.')}</p>
+                  {APP.update.downloadPage ? (
+                    <ExternalTextLink href={APP.update.downloadPage} className="mt-3">
+                      {t('Download from website')}
+                    </ExternalTextLink>
+                  ) : null}
+                </>
+              )}
+            </li>
+            <li>
+              <h3>{t('Quit {{appName}}', { appName: APP.name })}</h3>
+              <p>
+                {platform === 'darwin'
                   ? t(
-                      'Save your work and finish or stop running tasks. Choose Quit from the Open-Science tray menu. Closing the window does not quit the app.'
+                      'Save your work and finish or stop running tasks. Choose {{appName}} → Quit {{appName}} (⌘Q). Closing the window does not quit the app.',
+                      { appName: APP.name }
                     )
-                  : t(
-                      'Save your work and finish or stop running tasks, then quit Open-Science completely. Make sure the app has exited before replacing its files.'
-                    )}
-            </p>
-          </li>
-          <li>
-            <h3>{t('Install and reopen')}</h3>
-            <p>{installStep(format)}</p>
-            <p>{t('Check the version in Settings → General → About after reopening.')}</p>
-          </li>
-        </ol>
-        {installer ? (
+                  : platform === 'win32'
+                    ? t(
+                        'Save your work and finish or stop running tasks. Choose Quit from the {{appName}} tray menu. Closing the window does not quit the app.',
+                        { appName: APP.name }
+                      )
+                    : t(
+                        'Save your work and finish or stop running tasks, then quit {{appName}} completely. Make sure the app has exited before replacing its files.',
+                        { appName: APP.name }
+                      )}
+              </p>
+            </li>
+            <li>
+              <h3>{t('Install and reopen')}</h3>
+              <p>{installStep(format)}</p>
+              <p>{t('Check the version in Settings → General → About after reopening.')}</p>
+            </li>
+          </ol>
+        )}
+        {installer && APP.update.downloadPage ? (
           <details className="mt-6 border-t border-border pt-4 text-xs">
             <summary className={cn(textLink, 'w-fit')}>
               {platform === 'darwin' && format === 'zip'
@@ -305,7 +347,7 @@ export const ManualUpdateGuide = ({
               </p>
             ) : null}
           </details>
-        ) : platform === 'linux' ? (
+        ) : platform === 'linux' && APP.update.downloadPage ? (
           <p className="mt-4 text-xs">
             {t('For an AppImage, use the GitHub Releases linked on the download page.')}
           </p>

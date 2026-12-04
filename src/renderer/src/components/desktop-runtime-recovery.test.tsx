@@ -241,7 +241,7 @@ describe('desktop recovery notice', () => {
     await act(async () =>
       publish({ phase: 'connected', epoch: 1, closing: true, shutdownProgress: true })
     )
-    expect(screen.getByText('Closing Open-Science…')).toBeTruthy()
+    expect(screen.getByText('Closing ClinArc…')).toBeTruthy()
     expect(document.activeElement).toBe(draft)
     expect(screen.queryByRole('button', { name: 'Quit' })).toBeNull()
     await act(async () =>

@@ -45,13 +45,17 @@ const View = (): React.JSX.Element => {
 }
 const button = (text: string): HTMLButtonElement | undefined =>
   [...container.querySelectorAll('button')].find((node) => node.textContent === text)
+const originalDownloadPage = APP.update.downloadPage
+
 beforeEach(() => {
+  Object.assign(APP.update, { downloadPage: 'https://downloads.example/' })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
   useUpdateStore.setState({ status: ready })
 })
 afterEach(() => {
+  Object.assign(APP.update, { downloadPage: originalDownloadPage })
   act(() => root.unmount())
   container.remove()
   window.api = originalApi
@@ -187,4 +191,61 @@ it('distinguishes preparation feedback and unknown installation while explaining
     'An installer may still be running. Wait before installing manually.'
   )
   expect(container.querySelectorAll('button')).toHaveLength(1)
+})
+
+it('shows an unavailable state without inventing a download or package instructions', async () => {
+  Object.assign(APP.update, { downloadPage: undefined })
+  const api = fixture(null)
+  await act(async () => root.render(<View />))
+  expect(container.querySelector('a')).toBeNull()
+  expect(container.textContent).toContain('Download website is not configured for this build.')
+  await act(async () => button('Installation instructions')!.click())
+  expect(container.textContent).toContain(
+    'No installer is available, and no download website is configured for this build.'
+  )
+  expect(container.querySelector('ol, a')).toBeNull()
+  expect(container.textContent).not.toContain('Open the DMG')
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Back to update"]')!.click()
+  )
+  expect(document.activeElement).toBe(button('Installation instructions'))
+  expect(api.revealInstaller).not.toHaveBeenCalled()
+  expect(useUpdateStore.getState().status).toBe(ready)
+})
+
+it.each(['zip', 'unknown'] as const)(
+  'preserves read-only %s package guidance without a download website',
+  async (format) => {
+    Object.assign(APP.update, { downloadPage: undefined })
+    const api = fixture({ fileName: `confirmed.${format}`, platform: 'darwin', format })
+    useUpdateStore.setState({ status: { ...ready, updatesConfigured: false } })
+    await act(async () => root.render(<View />))
+    await act(async () => button('Show in Finder')!.click())
+    expect(api.revealInstaller).toHaveBeenCalledOnce()
+    await act(async () => button('Installation instructions')!.click())
+    expect(container.textContent).toContain(`confirmed.${format}`)
+    expect(container.textContent).toContain('Quit ClinArc')
+    expect(container.textContent).not.toContain('Open-Science')
+    expect(container.textContent).toContain(
+      format === 'zip'
+        ? 'Unzip the file. Drag ClinArc to Applications'
+        : 'Use the instructions provided with your installer, then reopen ClinArc.'
+    )
+    expect(container.querySelector('a, details')).toBeNull()
+    expect(useUpdateStore.getState().status.state).toBe('ready')
+  }
+)
+
+it('reports an unavailable package without directing users to an unconfigured website', async () => {
+  Object.assign(APP.update, { downloadPage: undefined })
+  fixture({ fileName: 'package.zip', platform: 'darwin', format: 'zip' })
+  window.api.update.revealInstaller = vi.fn(async () => 'unavailable' as const)
+  await act(async () => root.render(<View />))
+  await act(async () => button('Show in Finder')!.click())
+  expect(button('Show in Finder')).toBeUndefined()
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    'The installer is unavailable, and no download website is configured for this build.'
+  )
+  expect(container.querySelector('a')).toBeNull()
+  expect(useUpdateStore.getState().status).toBe(ready)
 })

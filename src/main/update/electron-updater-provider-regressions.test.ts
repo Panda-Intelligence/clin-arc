@@ -156,6 +156,7 @@ const realCacheFixture = async (
     updater.logger = log
     updater.quitAndInstall = vi.fn()
     const strategy = new ElectronUpdaterStrategy({
+      manifestUrl: 'https://cdn/version.json',
       updater,
       currentVersion: '0.26.0',
       downloadPreference,
@@ -451,6 +452,7 @@ it.each([true, false])(
       })
     }
     const s = new ElectronUpdaterStrategy({
+      manifestUrl: 'https://cdn/version.json',
       updater,
       currentVersion: '0.26.0',
       platform: 'win32',
@@ -487,6 +489,7 @@ it('does not claim an AppImage size for an unknown Linux provider that may downl
   updater.downloadUpdate = vi.fn()
   updater.quitAndInstall = vi.fn()
   const strategy = new ElectronUpdaterStrategy({
+    manifestUrl: 'https://cdn/version.json',
     updater,
     currentVersion: '0.26.0',
     platform: 'linux',
@@ -533,6 +536,7 @@ it.each(['download-progress', 'update-downloaded', 'error'])(
     })
     const broadcasts = vi.fn()
     const strategy = new ElectronUpdaterStrategy({
+      manifestUrl: 'https://cdn/version.json',
       updater,
       currentVersion: '0.26.0',
       platform: 'win32',
@@ -586,6 +590,7 @@ it.each(['deb', 'AppImage'])(
     updater.checkForUpdates = async () =>
       updater.emit('update-available', { version: '0.27.0', files })
     const strategy = new ElectronUpdaterStrategy({
+      manifestUrl: 'https://cdn/version.json',
       updater,
       platform: 'linux',
       arch: 'x64',

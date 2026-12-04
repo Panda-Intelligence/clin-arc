@@ -1,0 +1,110 @@
+{
+  "verifiedAt": "2026-12-04T18:25:55.562303+08:00",
+  "branch": "clinarc/w12a-root-toolchain-validation",
+  "head": "3b526d05c3ee3cb563a7b872b54a7c655c8bcc4e",
+  "finalRealElectron": {
+    "sourceCount": 23,
+    "tests": 4,
+    "retries": 0,
+    "file": "desktop-electron-acceptance/desktop-acceptance-summary.json"
+  },
+  "browser": {
+    "tests": [
+      {
+        "flow": "Google",
+        "passed": true
+      },
+      {
+        "flow": "Microsoft",
+        "passed": true
+      },
+      {
+        "flow": "Google then Microsoft in separate tabs",
+        "passed": true
+      },
+      {
+        "flow": "Microsoft then Google in separate tabs",
+        "passed": true
+      },
+      {
+        "flow": "in-flight Google success then Microsoft",
+        "passed": true
+      },
+      {
+        "flow": "in-flight Google error then Microsoft",
+        "passed": true
+      },
+      {
+        "flow": "in-flight Microsoft success then Google",
+        "passed": true
+      },
+      {
+        "flow": "in-flight Microsoft error then Google",
+        "passed": true
+      }
+    ],
+    "version": "158.0.8127.108",
+    "file": "browser-callback/browser-final.json"
+  },
+  "workerd": {
+    "wrangler": "4.171.0",
+    "testedSource": "cloud-control-plane/wrangler.toml",
+    "start": "2026-12-04T17:57:28.536837+08:00",
+    "checks": [
+      "healthz=200",
+      "dashboard asset=200",
+      "anonymous session with both providers enabled",
+      "unauthenticated private overview=401",
+      "google login redirect=302; exact callback, S256, transaction cookie",
+      "microsoft login redirect=302; exact callback, S256, transaction cookie"
+    ],
+    "passed": true,
+    "migrations": [
+      "0001_init_control_plane.sql",
+      "0002_admin_dashboard_ledger.sql",
+      "0003_seat_activations_and_leases.sql",
+      "0004_admin_audit_events.sql",
+      "0005_seat_accounting_and_rule_objects.sql",
+      "0006_admin_oauth.sql",
+      "0007_billing_event_order.sql"
+    ],
+    "end": "2026-12-04T17:57:35.171656+08:00",
+    "tested_source_sha256": {
+      "wrangler.toml": "36cb1c0a31fc2453956f07cc1afde79fde1b69b94709a836dbadbc6e89f1a202",
+      "src/worker.ts": "131bf97838a885cbab215b36ae36bc284e7b73fcff01662e1533496ac3c178dc",
+      "src/admin-oidc.ts": "d216bde0393be2b29cecdce11ff229c40f97f5dc1a9435b277eda687c2b6ffe2",
+      "src/control-plane-core.ts": "14ad82bef7d63f6e12b0842aed37f65d6c7e244474c9b3a5e4938bbd7bee296d",
+      "src/d1-r2-storage.ts": "6916da86b0b20a9b2b674e31b21bb340616381382a0666b4a87f58a495833515"
+    },
+    "matches_working_tree": true,
+    "bundle_sha256": "df1f423b06914641d800ca96368fcb430ab75004b220595e13ad4a96101c8496",
+    "dry_run_only": true
+  },
+  "typescript": {
+    "desktop": 0,
+    "cloud": 0,
+    "finalWeb": {
+      "exit": 0,
+      "time": "2026-12-04T18:24:43.834056+08:00",
+      "log": ".codex/clinarc-functional-admin-oauth/renderer-public-brand/final-web-typecheck.log"
+    }
+  },
+  "otherGates": {
+    "node": 131,
+    "registration": 1802,
+    "desktopLocaleJointBeforeFinalWelcome": 1468,
+    "finalWelcomeAndLocales": 808,
+    "globalLint": {
+      "errors": 0,
+      "warnings": 293
+    }
+  },
+  "detailedRecords": {
+    "scopeChecks": "renderer-public-brand/complete-checks.json",
+    "initialIntegration": "renderer-public-brand/integrated-result.json",
+    "finalFollowup": "renderer-public-brand/final-followup.json",
+    "finalWeb": "renderer-public-brand/final-web-typecheck.json"
+  },
+  "independentFullStatus": "R repair and component checks passed; no new passing full evidence identified; combined release validation pending",
+  "deployed": false
+}

@@ -255,6 +255,7 @@
         "src/main/artifacts/durability.ts",
         "src/main/artifacts/publication-owner.ts",
         "src/main/cli-install/launcher.ts",
+        "src/main/clinarc/product-profile.ts",
         "src/main/composition/notebook-bridge.ts",
         "src/main/composition/settings-effects.ts",
         "src/main/composition/settings-bootstrap.ts",

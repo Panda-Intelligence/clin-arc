@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { basename, extname } from 'node:path'
 import type { ClinicalDocumentRole, DocumentFactIrBundle } from '../../../shared/clinarc/fact-ir.ts'
@@ -8,10 +9,7 @@ import {
   type RawTablePageSlice
 } from './document-parser.ts'
 import { readZipArchiveEntries, unescapeXml } from './ooxml-zip.ts'
-import {
-  parsePdfBufferWithLayout,
-  type OfflineOcrPageProvider
-} from './pdf-flate-layout-parser.ts'
+import { parsePdfBufferWithLayout, type OfflineOcrPageProvider } from './pdf-flate-layout-parser.ts'
 
 // Real multi-format clinical file adapter (.docx, .xlsx, .csv/.tsv, .md/.txt, .pdf)
 // Produces both structured Fact IR (with PDF [xMin,yMin,xMax,yMax] bboxes & cross-page tables)
@@ -21,7 +19,8 @@ function extractWordParagraphText(pXml: string): string {
   // Strip deleted Track Changes (<w:del>) so superseded protocol text never pollutes active checks
   const withoutDeletions = pXml.replace(/<w:del\b[\s\S]*?<\/w:del>/g, '')
   const parts: string[] = []
-  const tokenRe = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:footnoteReference[^>]*w:id="([^"]+)"[^>]*\/>/g
+  const tokenRe =
+    /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:footnoteReference[^>]*w:id="([^"]+)"[^>]*\/>/g
   let m: RegExpExecArray | null
   while ((m = tokenRe.exec(withoutDeletions)) !== null) {
     if (m[1] !== undefined) parts.push(unescapeXml(m[1]))
@@ -70,8 +69,7 @@ function parseDocxBuffer(buf: Buffer): {
         const tcXml = tcm[0]
         const spanMatch = tcXml.match(/<w:gridSpan[^>]*w:val="(\d+)"/)
         const span = spanMatch ? Math.max(1, Number.parseInt(spanMatch[1], 10)) : 1
-        const isVMergeContinue =
-          /<w:vMerge\b(?![^>]*w:val="restart")[^>]*\/?>/.test(tcXml)
+        const isVMergeContinue = /<w:vMerge\b(?![^>]*w:val="restart")[^>]*\/?>/.test(tcXml)
         let cellText = Array.from(tcXml.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g))
           .map((pm) => extractWordParagraphText(pm[0]))
           .filter(Boolean)
@@ -107,7 +105,11 @@ function parseDocxBuffer(buf: Buffer): {
     const pXml = pm[0]
     if (/<w:lastRenderedPageBreak\s*\/>|<w:br[^>]*w:type="page"/.test(pXml)) {
       if (currentParas.length > 0) {
-        sections.push({ pageNumber: currentPage, heading: currentHeading, paragraphs: currentParas })
+        sections.push({
+          pageNumber: currentPage,
+          heading: currentHeading,
+          paragraphs: currentParas
+        })
         currentParas = []
       }
       currentPage += 1
@@ -117,7 +119,11 @@ function parseDocxBuffer(buf: Buffer): {
     const isHeading = /<w:pStyle[^>]*w:val="Heading\d+"/i.test(pXml)
     if (isHeading) {
       if (currentParas.length > 0) {
-        sections.push({ pageNumber: currentPage, heading: currentHeading, paragraphs: currentParas })
+        sections.push({
+          pageNumber: currentPage,
+          heading: currentHeading,
+          paragraphs: currentParas
+        })
         currentParas = []
       }
       currentHeading = text
@@ -298,7 +304,7 @@ export function ingestClinicalFileWithPreview(options: {
     }
   }
 
-  const ir = parseClinicalDocumentToFactIr({
+  const parsedIr = parseClinicalDocumentToFactIr({
     documentId: options.documentId,
     documentRole: options.documentRole,
     versionId: options.versionId,
@@ -307,6 +313,18 @@ export function ingestClinicalFileWithPreview(options: {
     tables,
     extraSynonyms: options.extraSynonyms
   })
+
+  // File provenance is the digest of the original bytes, never the decoded/base64
+  // parser input. This must match the read-only source lease and exported manifest.
+  const sourceSha256 = createHash('sha256').update(rawBuf).digest('hex')
+  const ir: DocumentFactIrBundle = {
+    ...parsedIr,
+    sha256: sourceSha256,
+    facts: parsedIr.facts.map((fact) => ({
+      ...fact,
+      evidence: { ...fact.evidence, sha256: sourceSha256 }
+    }))
+  }
 
   return {
     ir,

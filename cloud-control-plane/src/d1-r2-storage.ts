@@ -71,7 +71,11 @@ export interface R2BucketLike {
   head?(key: string): Promise<{ readonly key: string; readonly size: number } | null>
 }
 
-export function rulePackR2ObjectKey(version: string, sha256?: string, publicationId?: string): string {
+export function rulePackR2ObjectKey(
+  version: string,
+  sha256?: string,
+  publicationId?: string
+): string {
   return sha256
     ? `rule-packs/${version}/${sha256}${publicationId ? '/' + publicationId : ''}.json`
     : `rule-packs/clinarc-core-consistency-${version}.json`
@@ -97,13 +101,18 @@ export class CloudflareD1AndR2Store {
   }
 
   #auditStatement(input: AdminAuditInput, onlyAfterChange = false): D1PreparedStatementLike {
-    return this.#db.prepare(
-      `INSERT INTO admin_audit_events (action_type, target_id, summary, recorded_at_sec)
+    return this.#db
+      .prepare(
+        `INSERT INTO admin_audit_events (action_type, target_id, summary, recorded_at_sec)
        SELECT ?1, ?2, ?3, ?4${onlyAfterChange ? ' WHERE changes() > 0' : ''}`
-    ).bind(input.actionType, input.targetId, input.summary, input.nowSec)
+      )
+      .bind(input.actionType, input.targetId, input.summary, input.nowSec)
   }
 
-  async #runMutation(statement: D1PreparedStatementLike, audit?: AdminAuditInput): Promise<D1RunResult> {
+  async #runMutation(
+    statement: D1PreparedStatementLike,
+    audit?: AdminAuditInput
+  ): Promise<D1RunResult> {
     if (!audit) return statement.run()
     const [result] = await this.#db.batch([statement, this.#auditStatement(audit, true)])
     return result
@@ -122,36 +131,51 @@ export class CloudflareD1AndR2Store {
   async recordStripeWebhookIdempotent(input: {
     readonly stripeEventId: string
     readonly eventType: string
+    readonly eventCreatedSec: number
     readonly subscriptionId: string
     readonly customerId: string
     readonly status: SubscriptionStatus
     readonly currentPeriodEndSec: number
     readonly nowSec: number
   }): Promise<{ readonly duplicate: boolean }> {
-    const existing = await this.#db
-      .prepare('SELECT stripe_event_id FROM billing_events WHERE stripe_event_id = ?1')
-      .bind(input.stripeEventId)
-      .first<{ stripe_event_id: string }>()
-    if (existing) {
-      return { duplicate: true }
-    }
-
     const nowIso = new Date(input.nowSec * 1000).toISOString()
-    await this.#db
-      .prepare(
-        'INSERT INTO billing_events (stripe_event_id, event_type, customer_id, processed_at_iso) VALUES (?1, ?2, ?3, ?4)'
-      )
-      .bind(input.stripeEventId, input.eventType, input.customerId, nowIso)
-      .run()
-
-    await this.upsertSubscription({
-      subscriptionId: input.subscriptionId,
-      customerId: input.customerId,
-      status: input.status,
-      currentPeriodEndSec: input.currentPeriodEndSec,
-      nowSec: input.nowSec
-    })
-    return { duplicate: false }
+    const [recorded] = await this.#db.batch([
+      this.#db
+        .prepare(
+          `INSERT INTO billing_events (stripe_event_id, event_type, customer_id, processed_at_iso)
+         VALUES (?1, ?2, ?3, ?4) ON CONFLICT(stripe_event_id) DO NOTHING`
+        )
+        .bind(input.stripeEventId, input.eventType, input.customerId, nowIso),
+      this.#db
+        .prepare(
+          `INSERT INTO subscriptions (subscription_id, customer_id, status, current_period_end_sec,
+          updated_at_iso, stripe_event_created_sec, stripe_event_id)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE changes() > 0
+         ON CONFLICT(subscription_id) DO UPDATE SET
+           customer_id = excluded.customer_id, status = excluded.status,
+           current_period_end_sec = excluded.current_period_end_sec,
+           updated_at_iso = excluded.updated_at_iso,
+           stripe_event_created_sec = excluded.stripe_event_created_sec,
+           stripe_event_id = excluded.stripe_event_id
+         WHERE excluded.stripe_event_created_sec > subscriptions.stripe_event_created_sec
+           OR (excluded.stripe_event_created_sec = subscriptions.stripe_event_created_sec AND (
+             (excluded.status = 'canceled' AND subscriptions.status != 'canceled')
+             OR (excluded.status = 'past_due' AND subscriptions.status IN ('active', 'trialing'))
+             OR ((CASE excluded.status WHEN 'canceled' THEN 3 WHEN 'past_due' THEN 2 ELSE 1 END)
+                 = (CASE subscriptions.status WHEN 'canceled' THEN 3 WHEN 'past_due' THEN 2 ELSE 1 END)
+               AND excluded.current_period_end_sec < subscriptions.current_period_end_sec)))`
+        )
+        .bind(
+          input.subscriptionId,
+          input.customerId,
+          input.status,
+          input.currentPeriodEndSec,
+          nowIso,
+          input.eventCreatedSec,
+          input.stripeEventId
+        )
+    ])
+    return { duplicate: recorded.meta?.changes === 0 }
   }
 
   async upsertSubscription(input: {
@@ -172,13 +196,7 @@ export class CloudflareD1AndR2Store {
            current_period_end_sec = excluded.current_period_end_sec,
            updated_at_iso = excluded.updated_at_iso`
       )
-      .bind(
-        input.subscriptionId,
-        input.customerId,
-        input.status,
-        input.currentPeriodEndSec,
-        nowIso
-      )
+      .bind(input.subscriptionId, input.customerId, input.status, input.currentPeriodEndSec, nowIso)
       .run()
   }
 
@@ -214,16 +232,22 @@ export class CloudflareD1AndR2Store {
     readonly deviceFingerprintSha256: string
     readonly nowSec: number
   }): ReturnType<CloudflareD1AndR2Store['getSubscription']> {
-    const matched = await this.#db.prepare(
-      `UPDATE activated_device_seats SET last_lease_refresh_sec = ?1
+    const matched = await this.#db
+      .prepare(
+        `UPDATE activated_device_seats SET last_lease_refresh_sec = ?1
        WHERE seat_id = ?2 AND subscription_id = ?3 AND device_fingerprint_sha256 = ?4
        RETURNING subscription_id`
-    ).bind(input.nowSec, input.seatId, input.subscriptionId, input.deviceFingerprintSha256)
+      )
+      .bind(input.nowSec, input.seatId, input.subscriptionId, input.deviceFingerprintSha256)
       .first<{ subscription_id: string }>()
     return matched ? this.getSubscription(matched.subscription_id) : null
   }
 
-  async saveIssuedLease(lease: SignedLicenseLease, nowSec: number, audit?: AdminAuditInput): Promise<void> {
+  async saveIssuedLease(
+    lease: SignedLicenseLease,
+    nowSec: number,
+    audit?: AdminAuditInput
+  ): Promise<void> {
     const statement = this.#db
       .prepare(
         `INSERT INTO issued_license_leases (subscription_id, status, valid_until_sec, offline_grace_until_sec, signature_base64, issued_at_sec)
@@ -247,14 +271,17 @@ export class CloudflareD1AndR2Store {
     await this.#runMutation(statement, audit)
   }
 
-  async createSeatActivationCode(input: {
-    readonly codeHashSha256: string
-    readonly codePrefix: string
-    readonly subscriptionId: string
-    readonly maxSeats: number
-    readonly expiresAtSec: number
-    readonly createdAtSec: number
-  }, audit?: AdminAuditInput): Promise<void> {
+  async createSeatActivationCode(
+    input: {
+      readonly codeHashSha256: string
+      readonly codePrefix: string
+      readonly subscriptionId: string
+      readonly maxSeats: number
+      readonly expiresAtSec: number
+      readonly createdAtSec: number
+    },
+    audit?: AdminAuditInput
+  ): Promise<void> {
     const statement = this.#db
       .prepare(
         `INSERT INTO seat_activation_codes
@@ -273,7 +300,10 @@ export class CloudflareD1AndR2Store {
     await this.#runMutation(statement, audit)
   }
 
-  async revokeSeatActivationCode(codePrefix: string, audit?: AdminAuditInput): Promise<'REVOKED' | 'NOT_FOUND' | 'AMBIGUOUS'> {
+  async revokeSeatActivationCode(
+    codePrefix: string,
+    audit?: AdminAuditInput
+  ): Promise<'REVOKED' | 'NOT_FOUND' | 'AMBIGUOUS'> {
     const normalized = codePrefix.trim().toUpperCase()
     const matches = await this.#db
       .prepare('SELECT code_hash_sha256 FROM seat_activation_codes WHERE code_prefix = ?1')
@@ -282,34 +312,47 @@ export class CloudflareD1AndR2Store {
     if (matches.results.length === 0) return 'NOT_FOUND'
     if (matches.results.length !== 1) return 'AMBIGUOUS'
     // Recheck cardinality in the write; a concurrent matching code must not expand revocation.
-    const statement = this.#db.prepare(
-      `UPDATE seat_activation_codes SET revoked = 1
+    const statement = this.#db
+      .prepare(
+        `UPDATE seat_activation_codes SET revoked = 1
        WHERE code_hash_sha256 = ?1 AND
          (SELECT COUNT(*) FROM seat_activation_codes WHERE code_prefix = ?2) = 1`
-    ).bind(matches.results[0].code_hash_sha256, normalized)
+      )
+      .bind(matches.results[0].code_hash_sha256, normalized)
     const result = await this.#runMutation(statement, audit)
     return (result.meta?.changes ?? 0) === 1 ? 'REVOKED' : 'AMBIGUOUS'
   }
 
-  async releaseActivatedDeviceSeat(seatId: string, audit?: AdminAuditInput): Promise<{
+  async releaseActivatedDeviceSeat(
+    seatId: string,
+    audit?: AdminAuditInput
+  ): Promise<{
     readonly released: boolean
     readonly subscriptionId?: string
     readonly capacityRestored?: boolean
   }> {
     // Deletion, exact-code capacity trigger and optional admin audit share one transaction.
     const statement = this.#db
-      .prepare('DELETE FROM activated_device_seats WHERE seat_id = ?1 RETURNING subscription_id, code_hash_sha256')
+      .prepare(
+        'DELETE FROM activated_device_seats WHERE seat_id = ?1 RETURNING subscription_id, code_hash_sha256'
+      )
       .bind(seatId)
     let deleted: { subscription_id: string; code_hash_sha256: string | null } | null
     if (audit) {
       const [result] = await this.#db.batch([statement, this.#auditStatement(audit, true)])
       deleted = (result.results[0] as typeof deleted) ?? null
     } else {
-      deleted = await statement.first<{ subscription_id: string; code_hash_sha256: string | null }>()
+      deleted = await statement.first<{
+        subscription_id: string
+        code_hash_sha256: string | null
+      }>()
     }
     if (!deleted) return { released: false }
-    return { released: true, subscriptionId: deleted.subscription_id,
-      capacityRestored: deleted.code_hash_sha256 !== null }
+    return {
+      released: true,
+      subscriptionId: deleted.subscription_id,
+      capacityRestored: deleted.code_hash_sha256 !== null
+    }
   }
 
   async redeemSeatActivationCode(input: {
@@ -385,15 +428,16 @@ export class CloudflareD1AndR2Store {
         .bind(input.appVersion, input.nowSec, existingSeat.seat_id)
         .first<{ seat_id: string }>()
 
-      if (retainedSeat) return {
-        ok: true,
-        seatId: existingSeat.seat_id,
-        subscriptionId: sub.subscriptionId,
-        subscriptionStatus: sub.status,
-        currentPeriodEndSec: sub.currentPeriodEndSec,
-        seatsUsed: codeRow.redeemed_seats,
-        maxSeats: codeRow.max_seats
-      }
+      if (retainedSeat)
+        return {
+          ok: true,
+          seatId: existingSeat.seat_id,
+          subscriptionId: sub.subscriptionId,
+          subscriptionStatus: sub.status,
+          currentPeriodEndSec: sub.currentPeriodEndSec,
+          seatsUsed: codeRow.redeemed_seats,
+          maxSeats: codeRow.max_seats
+        }
     }
 
     // The insertion trigger checks current capacity atomically; the earlier code row may be stale.
@@ -407,15 +451,24 @@ export class CloudflareD1AndR2Store {
            VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
            ON CONFLICT(subscription_id, device_fingerprint_sha256) DO NOTHING`
         )
-        .bind(input.seatIdCandidate, sub.subscriptionId, input.deviceFingerprintSha256,
-          input.appVersion, input.nowSec, input.codeHashSha256)
+        .bind(
+          input.seatIdCandidate,
+          sub.subscriptionId,
+          input.deviceFingerprintSha256,
+          input.appVersion,
+          input.nowSec,
+          input.codeHashSha256
+        )
         .run()
     } catch (error) {
       // A same-device concurrent retry may have lost the capacity race after another request
       // created its seat. Re-read authoritative state before interpreting a trigger failure.
-      const winningSeat = await this.#db.prepare(
-        'SELECT seat_id FROM activated_device_seats WHERE subscription_id = ?1 AND device_fingerprint_sha256 = ?2'
-      ).bind(sub.subscriptionId, input.deviceFingerprintSha256).first<{ seat_id: string }>()
+      const winningSeat = await this.#db
+        .prepare(
+          'SELECT seat_id FROM activated_device_seats WHERE subscription_id = ?1 AND device_fingerprint_sha256 = ?2'
+        )
+        .bind(sub.subscriptionId, input.deviceFingerprintSha256)
+        .first<{ seat_id: string }>()
       if (!winningSeat) {
         const message = error instanceof Error ? error.message : ''
         if (message.includes('SEAT_LIMIT_EXCEEDED')) {
@@ -428,11 +481,13 @@ export class CloudflareD1AndR2Store {
       }
     }
 
-    const committed = await this.#db.prepare(
-      `SELECT s.seat_id, c.redeemed_seats FROM activated_device_seats s
+    const committed = await this.#db
+      .prepare(
+        `SELECT s.seat_id, c.redeemed_seats FROM activated_device_seats s
        JOIN seat_activation_codes c ON c.code_hash_sha256 = ?1
        WHERE s.subscription_id = ?2 AND s.device_fingerprint_sha256 = ?3`
-    ).bind(input.codeHashSha256, sub.subscriptionId, input.deviceFingerprintSha256)
+      )
+      .bind(input.codeHashSha256, sub.subscriptionId, input.deviceFingerprintSha256)
       .first<{ seat_id: string; redeemed_seats: number }>()
     if (!committed) throw new Error('SEAT_ACTIVATION_NOT_PERSISTED')
     return {
@@ -446,23 +501,37 @@ export class CloudflareD1AndR2Store {
     }
   }
 
-  async saveSignedRulePack(manifest: SignedRulePackManifest, packBytes: Uint8Array, audit?: AdminAuditInput): Promise<void> {
+  async saveSignedRulePack(
+    manifest: SignedRulePackManifest,
+    packBytes: Uint8Array,
+    audit?: AdminAuditInput
+  ): Promise<void> {
     if (!this.#bucket) throw new Error('RULE_PACK_STORAGE_NOT_CONFIGURED')
     const objectKey = rulePackR2ObjectKey(manifest.version, manifest.sha256, crypto.randomUUID())
     await this.#bucket.put(objectKey, packBytes, {
       httpMetadata: { contentType: 'application/json; charset=utf-8' },
       customMetadata: {
-        version: manifest.version, channel: manifest.channel, sha256: manifest.sha256,
+        version: manifest.version,
+        channel: manifest.channel,
+        sha256: manifest.sha256,
         signatureBase64: manifest.signatureBase64
       }
     })
     try {
-      const statement = this.#db.prepare(
-        `INSERT INTO signed_rule_packs
+      const statement = this.#db
+        .prepare(
+          `INSERT INTO signed_rule_packs
            (version, channel, sha256, signature_base64, signed_at_sec, r2_object_key)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(version) DO NOTHING`
-      ).bind(manifest.version, manifest.channel, manifest.sha256, manifest.signatureBase64,
-        manifest.signedAtSec, objectKey)
+        )
+        .bind(
+          manifest.version,
+          manifest.channel,
+          manifest.sha256,
+          manifest.signatureBase64,
+          manifest.signedAtSec,
+          objectKey
+        )
       const inserted = await this.#runMutation(statement, audit)
       if ((inserted.meta?.changes ?? 0) !== 1) throw new RulePackVersionExistsError()
     } catch (error) {
@@ -470,11 +539,14 @@ export class CloudflareD1AndR2Store {
       // and only after proving the committed manifest does not use it.
       // If state cannot be read or cleanup fails, retain the unreferenced object for explicit reconciliation.
       try {
-        const winner = await this.#db.prepare(
-          'SELECT r2_object_key FROM signed_rule_packs WHERE version = ?1'
-        ).bind(manifest.version).first<{ r2_object_key: string | null }>()
+        const winner = await this.#db
+          .prepare('SELECT r2_object_key FROM signed_rule_packs WHERE version = ?1')
+          .bind(manifest.version)
+          .first<{ r2_object_key: string | null }>()
         if (!winner || winner.r2_object_key !== objectKey) await this.#bucket.delete(objectKey)
-      } catch { /* Preserve publication failure without exposing provider details. */ }
+      } catch {
+        /* Preserve publication failure without exposing provider details. */
+      }
       throw error
     }
   }
@@ -570,7 +642,11 @@ export class CloudflareD1AndR2Store {
       .run()
   }
 
-  async upsertLedgerEntry(entry: ControlPlaneLedgerEntry, nowSec: number, audit?: AdminAuditInput): Promise<void> {
+  async upsertLedgerEntry(
+    entry: ControlPlaneLedgerEntry,
+    nowSec: number,
+    audit?: AdminAuditInput
+  ): Promise<void> {
     const ledgerStatement = this.#db
       .prepare(
         `INSERT INTO license_ledger_entries_v2
@@ -613,7 +689,9 @@ export class CloudflareD1AndR2Store {
       .bind(entry.sourceId, entry.canTrain, entry.signingRequirementsAndEvidence)
 
     await this.#db.batch([
-      ledgerStatement, corpusStatement, ...(audit ? [this.#auditStatement(audit)] : [])
+      ledgerStatement,
+      corpusStatement,
+      ...(audit ? [this.#auditStatement(audit)] : [])
     ])
   }
 
@@ -696,11 +774,7 @@ export class CloudflareD1AndR2Store {
 
       let lease = leaseBySub.get(s.subscription_id)
       if (!lease) {
-        lease = options.issueLeaseForMissing(
-          s.subscription_id,
-          s.status,
-          s.current_period_end_sec
-        )
+        lease = options.issueLeaseForMissing(s.subscription_id, s.status, s.current_period_end_sec)
         await this.saveIssuedLease(lease, options.nowSec)
       }
       const entitlement = verifyLicenseLeaseOffline(lease, options.publicKeyPem, options.nowSec)

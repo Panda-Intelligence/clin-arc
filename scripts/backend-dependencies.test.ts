@@ -10,6 +10,7 @@ import {
   realpath,
   rm,
   stat,
+  symlink,
   writeFile
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -58,64 +59,71 @@ it('stages dynamically loaded connector providers in the desktop backend', () =>
   expect(external).toContain('diff')
 })
 
-it('bundles desktop JS while preserving incoming type references and ambient declarations', async () => {
-  const stage = await mkdtemp(join(tmpdir(), 'desktop-module-stage-'))
-  const pkg = join(stage, 'node_modules/@aipoch/pdf-translation')
-  const dist = join(pkg, 'dist')
-  try {
-    await mkdir(dist, { recursive: true })
-    await writeFile(
-      join(pkg, 'package.json'),
-      JSON.stringify({
-        name: '@aipoch/pdf-translation',
-        type: 'module',
-        exports: { '.': { types: './dist/index.d.ts', default: './dist/index.js' } }
-      })
-    )
-    for (const [file, contents] of Object.entries({
-      'index.js': "export { answer } from './internal.js'",
-      'internal.js': 'export const answer = 42',
-      'checkpoint-store.js': 'export {}',
-      'local-contract.js': 'export {}',
-      'index.d.ts': "export type { Answer } from './public.js'",
-      'public.d.ts': 'export type Answer = number',
-      'internal.d.ts': 'export declare const answer: number',
-      'referenced.d.ts': 'export type External = string',
-      'ambient.d.ts': 'interface DesktopGlobal {}'
-    }))
-      await writeFile(join(dist, file), contents)
-    await writeFile(
-      join(stage, 'consumer.d.ts'),
-      "export type { External } from './node_modules/@aipoch/pdf-translation/dist/referenced.js'"
-    )
-    await compactDesktopPackageModules(stage, new Map([[pkg, '1']]))
-    const { stdout } = await promisify(execFile)(
-      process.execPath,
-      [
-        '--input-type=module',
-        '-e',
-        "import { answer } from '@aipoch/pdf-translation'; console.log(answer)"
-      ],
-      { cwd: stage }
-    )
-    expect(stdout.trim()).toBe('42')
-    const files = await readdir(dist)
-    expect(files).toEqual(
-      expect.arrayContaining([
-        'index.d.ts',
-        'public.d.ts',
-        'referenced.d.ts',
-        'ambient.d.ts',
-        'local-contract.js',
-        'checkpoint-store.js'
-      ])
-    )
-    expect(files).not.toContain('internal.d.ts')
-    expect(files).not.toContain('internal.js')
-  } finally {
-    await rm(stage, { recursive: true, force: true })
+it.each(['direct', 'symlink'] as const)(
+  'bundles desktop JS while preserving incoming type references and ambient declarations (%s stage)',
+  async (mode) => {
+    const root = await mkdtemp(join(tmpdir(), 'desktop-module-stage-'))
+    const physicalStage = join(root, 'stage')
+    const stage = mode === 'symlink' ? join(root, 'stage-alias') : physicalStage
+    const pkg = join(stage, 'node_modules/@aipoch/pdf-translation')
+    const dist = join(pkg, 'dist')
+    try {
+      await mkdir(physicalStage)
+      if (mode === 'symlink') await symlink(physicalStage, stage, 'junction')
+      await mkdir(dist, { recursive: true })
+      await writeFile(
+        join(pkg, 'package.json'),
+        JSON.stringify({
+          name: '@aipoch/pdf-translation',
+          type: 'module',
+          exports: { '.': { types: './dist/index.d.ts', default: './dist/index.js' } }
+        })
+      )
+      for (const [file, contents] of Object.entries({
+        'index.js': "export { answer } from './internal.js'",
+        'internal.js': 'export const answer = 42',
+        'checkpoint-store.js': 'export {}',
+        'local-contract.js': 'export {}',
+        'index.d.ts': "export type { Answer } from './public.js'",
+        'public.d.ts': 'export type Answer = number',
+        'internal.d.ts': 'export declare const answer: number',
+        'referenced.d.ts': 'export type External = string',
+        'ambient.d.ts': 'interface DesktopGlobal {}'
+      }))
+        await writeFile(join(dist, file), contents)
+      await writeFile(
+        join(stage, 'consumer.d.ts'),
+        "export type { External } from './node_modules/@aipoch/pdf-translation/dist/referenced.js'"
+      )
+      await compactDesktopPackageModules(stage, new Map([[pkg, '1']]))
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          "import { answer } from '@aipoch/pdf-translation'; console.log(answer)"
+        ],
+        { cwd: stage }
+      )
+      expect(stdout.trim()).toBe('42')
+      const files = await readdir(dist)
+      expect(files).toEqual(
+        expect.arrayContaining([
+          'index.d.ts',
+          'public.d.ts',
+          'referenced.d.ts',
+          'ambient.d.ts',
+          'local-contract.js',
+          'checkpoint-store.js'
+        ])
+      )
+      expect(files).not.toContain('internal.d.ts')
+      expect(files).not.toContain('internal.js')
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   }
-})
+)
 
 describe('generated native Prisma payload', () => {
   it.each(['/', '\\'])('preserves native runtime and SDK types (%s)', (separator) => {
@@ -573,7 +581,14 @@ describe('desktop-only dependency contents', () => {
           }
         ])
       )
-      const platform = { win32: 'win', darwin: 'mac', linux: 'linux' }[process.platform]
+      const platformDirectories: Partial<Record<NodeJS.Platform, 'win' | 'mac' | 'linux'>> = {
+        win32: 'win',
+        darwin: 'mac',
+        linux: 'linux'
+      }
+      const platform = platformDirectories[process.platform]
+      if (platform === undefined)
+        throw new Error(`Unsupported desktop staging fixture platform: ${process.platform}`)
       for (const file of [
         'resources/claude-acp/package.json',
         'out/pi-bootstrap/bootstrap.mjs',

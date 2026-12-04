@@ -39,7 +39,10 @@ class SqlitePreparedStatementAdapter implements D1PreparedStatementLike {
   }
 
   executeBatchStatement(): D1BatchResult {
-    const rows = this.#db.prepare(this.#sql).all(...(this.#params as never[])) as Record<string, unknown>[]
+    const rows = this.#db.prepare(this.#sql).all(...(this.#params as never[])) as Record<
+      string,
+      unknown
+    >[]
     const changes = this.#db.prepare('SELECT changes() AS count').get() as { count: number }
     return { success: true, results: rows, meta: { changes: Number(changes.count) } }
   }
@@ -49,7 +52,7 @@ class SqlitePreparedStatementAdapter implements D1PreparedStatementLike {
     const row = stmt.get(...(this.#params as never[])) as Record<string, unknown> | undefined
     if (!row) return null
     if (colName) {
-      return ((row[colName] ?? null) as unknown) as T | null
+      return (row[colName] ?? null) as unknown as T | null
     }
     return row as T
   }
@@ -83,11 +86,15 @@ export class LocalSqliteD1Adapter implements D1DatabaseLike {
       '0002_admin_dashboard_ledger.sql',
       '0003_seat_activations_and_leases.sql',
       '0004_admin_audit_events.sql',
-      '0005_seat_accounting_and_rule_objects.sql'
+      '0005_seat_accounting_and_rule_objects.sql',
+      '0006_admin_oauth.sql',
+      '0007_billing_event_order.sql'
     ]
     this.#db.exec('CREATE TABLE IF NOT EXISTS clinarc_local_migrations (name TEXT PRIMARY KEY)')
     for (const file of files) {
-      const applied = this.#db.prepare('SELECT name FROM clinarc_local_migrations WHERE name = ?').get(file)
+      const applied = this.#db
+        .prepare('SELECT name FROM clinarc_local_migrations WHERE name = ?')
+        .get(file)
       if (applied) continue
       const sql = readFileSync(join(migrationsDir, file), 'utf8')
       this.#db.exec('BEGIN IMMEDIATE')
@@ -110,7 +117,10 @@ export class LocalSqliteD1Adapter implements D1DatabaseLike {
     this.#db.exec('BEGIN IMMEDIATE')
     try {
       const results = statements.map((statement) => {
-        if (!(statement instanceof SqlitePreparedStatementAdapter) || !statement.belongsTo(this.#db)) {
+        if (
+          !(statement instanceof SqlitePreparedStatementAdapter) ||
+          !statement.belongsTo(this.#db)
+        ) {
           throw new Error('Statement belongs to another D1 adapter')
         }
         return statement.executeBatchStatement()

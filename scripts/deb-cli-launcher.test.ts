@@ -141,9 +141,13 @@ describe('Debian packaging contract', () => {
       deb: { afterInstall: string; afterRemove: string }
       linux: { executableName?: string; extraResources: { from: string; to: string }[] }
     }
+    const packageJson = JSON.parse(await readFile('package.json', 'utf8')) as {
+      desktopName: string
+    }
     expect(config.deb.afterInstall).toBe('build/deb-after-install.tpl')
     expect(config.deb.afterRemove).toBe('build/deb-after-remove.tpl')
-    expect(config.linux.executableName).toBeUndefined()
+    expect(config.linux.executableName).toBe(packageJson.desktopName.replace(/\.desktop$/, ''))
+    expect(config.linux.executableName).toBe('clinarc')
     expect(config.linux.extraResources).toContainEqual({
       from: 'build/deb-cli-launcher',
       to: 'open-science-cli'

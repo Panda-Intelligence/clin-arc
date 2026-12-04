@@ -86,8 +86,9 @@ const localizeProviderResourceMessage = (message: string, t: TFunction): string 
     case 'Claude sign-in token must not exceed 16384 bytes.':
       return t('Claude token must not exceed {{limit}} bytes.', { limit: 16_384 })
     case 'Open-Science could not find a file-backed Codex credential to import. Your existing Codex sign-in may be stored in the system credential store, which Open-Science cannot import from. Continue with the Open-Science Codex sign-in instead.':
+    case 'ClinArc could not find a file-backed Codex credential to import. Your existing Codex sign-in may be stored in the system credential store, which ClinArc cannot import from. Continue with the ClinArc Codex sign-in instead.':
       return t(
-        'Open-Science could not find a file-backed Codex credential to import. Your existing Codex sign-in may be stored in the system credential store, which Open-Science cannot import from. Continue with the Open-Science Codex sign-in instead.'
+        'ClinArc could not find a file-backed Codex credential to import. Your existing Codex sign-in may be stored in the system credential store, which ClinArc cannot import from. Continue with the ClinArc Codex sign-in instead.'
       )
     default:
       return message

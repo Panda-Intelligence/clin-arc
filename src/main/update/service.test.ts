@@ -50,6 +50,61 @@ const diagnosticRecords = (log: Logger): Record<string, unknown>[] =>
   )
 
 describe('UpdateService.check', () => {
+  it('keeps an unpublished update source idle without network or native side effects', async () => {
+    const fetchImpl = vi.fn()
+    const broadcast = vi.fn()
+    const promptSavePath = vi.fn()
+    const openExternal = vi.fn()
+    const openPath = vi.fn()
+    const installationGuard = vi.fn(() => true)
+    const service = new UpdateService({
+      manifestUrl: '',
+      downloadPage: '',
+      currentVersion: '1.0.0',
+      fetchImpl,
+      broadcast,
+      promptSavePath,
+      openExternal,
+      openPath,
+      installationGuard
+    })
+    const status = service.getStatus()
+    expect(status).toMatchObject({
+      state: 'idle',
+      current: '1.0.0',
+      updatesConfigured: false
+    })
+    expect(await service.check()).toBe(status)
+    expect(await service.download()).toBe(status)
+    expect(await service.apply()).toBe(status)
+    expect(await service.cancel()).toBe(status)
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(broadcast).not.toHaveBeenCalled()
+    expect(promptSavePath).not.toHaveBeenCalled()
+    expect(openExternal).not.toHaveBeenCalled()
+    expect(openPath).not.toHaveBeenCalled()
+    expect(installationGuard).not.toHaveBeenCalled()
+    expect(status.error).toBeUndefined()
+    expect(status.latest).toBeUndefined()
+  })
+
+  it('opens only an explicitly configured website for a manual installer fallback', async () => {
+    const openExternal = vi.fn(async () => undefined)
+    const service = new UpdateService({
+      manifestUrl: '',
+      downloadPage: 'https://downloads.example.test/clinarc',
+      currentVersion: '1.0.0',
+      installationGuard: () => false,
+      openExternal,
+      broadcast: vi.fn()
+    })
+    expect(await service.apply()).toMatchObject({
+      state: 'idle',
+      updatesConfigured: false
+    })
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith('https://downloads.example.test/clinarc')
+  })
+
   it.each(['up-to-date', 'error'])(
     'releases a waiting download after a check returns %s so a later offer can download',
     async (outcome) => {
@@ -118,6 +173,7 @@ describe('UpdateService.check', () => {
     'U05: offers the stable release to %s',
     async (currentVersion) => {
       const service = new UpdateService({
+        manifestUrl: 'https://cdn/version.json',
         fetchImpl: async () => jsonResponse({ ...manifest, version: '1.1.0' }),
         platform: 'darwin',
         arch: 'arm64',
@@ -134,6 +190,7 @@ describe('UpdateService.check', () => {
     const promptSavePath = vi.fn(async () => null)
     const openExternal = vi.fn(async () => undefined)
     const service = new UpdateService({
+      manifestUrl: 'https://cdn/version.json',
       fetchImpl,
       platform: 'darwin',
       arch: 'x64',
@@ -183,6 +240,7 @@ describe('UpdateService.check', () => {
   it('reports available with the known platform download when a future platform is added', async () => {
     const broadcast = vi.fn()
     const service = new UpdateService({
+      manifestUrl: 'https://cdn/version.json',
       fetchImpl: (() =>
         Promise.resolve(
           jsonResponse({
@@ -214,6 +272,7 @@ describe('UpdateService.check', () => {
 
   it('reports up-to-date when current >= latest', async () => {
     const service = new UpdateService({
+      manifestUrl: 'https://cdn/version.json',
       fetchImpl: (() => Promise.resolve(jsonResponse(manifest))) as unknown as typeof fetch,
       platform: 'darwin',
       arch: 'arm64',
@@ -225,6 +284,7 @@ describe('UpdateService.check', () => {
 
   it('reports error when the fetch fails', async () => {
     const service = new UpdateService({
+      manifestUrl: 'https://cdn/version.json',
       fetchImpl: (() => Promise.reject(new Error('offline'))) as unknown as typeof fetch,
       currentVersion: '0.2.0',
       broadcast: vi.fn()
@@ -237,6 +297,7 @@ describe('UpdateService.check', () => {
   it('records a failed manifest check without the provider error message', async () => {
     const log = createLogSpy()
     const service = new UpdateService({
+      manifestUrl: 'https://cdn/version.json',
       fetchImpl: (() =>
         Promise.reject(new Error('raw provider diagnostic secret'))) as unknown as typeof fetch,
       currentVersion: '0.2.0',
@@ -261,20 +322,28 @@ describe('UpdateService.check', () => {
     expect(JSON.stringify(records)).not.toContain('raw provider diagnostic secret')
   })
 
-  it('stamps applyKind "installer" on every emitted status', async () => {
+  it('stamps the installer kind and configured source on initial and emitted status', async () => {
+    const broadcast = vi.fn()
     const service = new UpdateService({
+      manifestUrl: 'https://cdn/version.json',
       fetchImpl: (() => Promise.resolve(jsonResponse(manifest))) as unknown as typeof fetch,
       platform: 'darwin',
       arch: 'arm64',
       currentVersion: '0.2.0',
-      broadcast: vi.fn()
+      broadcast
     })
+    expect(service.getStatus().updatesConfigured).toBe(true)
     const status = await service.check()
     expect(status.applyKind).toBe('installer')
+    expect(status.updatesConfigured).toBe(true)
+    for (const [, emitted] of broadcast.mock.calls) {
+      expect(emitted).toMatchObject({ applyKind: 'installer', updatesConfigured: true })
+    }
   })
 
   it('stamps totalBytes on the available status from the manifest download size', async () => {
     const service = new UpdateService({
+      manifestUrl: 'https://cdn/version.json',
       fetchImpl: (() => Promise.resolve(jsonResponse(manifest))) as unknown as typeof fetch,
       platform: 'darwin',
       arch: 'arm64',
@@ -298,6 +367,7 @@ describe('UpdateService.check', () => {
       return jsonResponse(manifest)
     }) as unknown as typeof fetch
     const service = new UpdateService({
+      manifestUrl: 'https://cdn/version.json',
       fetchImpl,
       platform: 'darwin',
       arch: 'arm64',
@@ -1601,6 +1671,7 @@ it('blocks manual installer actions from a read-only installation without native
   const installationGuard = vi.fn(() => true)
   const broadcast = vi.fn()
   const strategy = new UpdateService({
+    manifestUrl: 'https://cdn/version.json',
     currentVersion: '0.2.0',
     platform: 'darwin',
     arch: 'arm64',

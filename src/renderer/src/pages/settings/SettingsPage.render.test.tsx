@@ -2,7 +2,7 @@
 import { createLiteratureTestRenderer } from '../../../../../test/renderer/literature'
 import type { PdfAnnotation } from '../../../../shared/pdf-annotations'
 import * as annotationReveal from '../workspace/annotations/annotation-reveal'
-import { act, createRef, Profiler, StrictMode } from 'react'
+import { act, createRef, Profiler } from 'react'
 import { type Root } from 'react-dom/client'
 import { fireEvent, waitFor } from '@testing-library/react'
 import * as Dialog from '@/components/ui/dialog'
@@ -443,11 +443,6 @@ const pickProviderKind = (key: string): void => {
   expect(card, `Provider picker card ${key}`).not.toBeNull()
   act(() => card?.click())
 }
-
-const settingsSection = (title: string): HTMLElement | undefined =>
-  Array.from(document.body.querySelectorAll<HTMLElement>('[data-slot="settings-section"]')).find(
-    (section) => section.querySelector('h3')?.textContent?.trim() === title
-  )
 
 const installCustomProviderSnapshot = (): ProviderView => {
   const provider: ProviderView = {
@@ -4833,8 +4828,9 @@ describe('Settings Compute completion navigation', () => {
         await act(async () => button.click())
       }
       try {
+        useSettingsStore.getState().openSettingsToCompute()
         await act(async () => render(true))
-        await act(async () => navButton('Compute')!.click())
+        expect(navButton('Compute')).toBeUndefined()
         await click('Add SSH host')
         act(() =>
           fireEvent.change(document.querySelector('#compute-alias')!, {
@@ -4863,7 +4859,11 @@ describe('Settings Compute completion navigation', () => {
               '[data-testid="skill-discard-confirmation"] button[data-slot="button"]'
             )
           ).not.toBeNull()
-          expect(navButton('Compute')?.getAttribute('aria-current')).toBe('page')
+          expect(
+            document
+              .querySelector('[data-settings-active-panel]')
+              ?.getAttribute('data-settings-active-panel')
+          ).toBe('compute')
         }
         await act(async () =>
           resolve({ providerId: 'ssh:cluster' } as Awaited<ReturnType<typeof previous.createHost>>)
@@ -4875,7 +4875,11 @@ describe('Settings Compute completion navigation', () => {
         if (location === 'closed' || location === 'closed-during-exit') {
           expect(document.querySelector<HTMLInputElement>('#compute-alias')?.value).toBe('')
         } else {
-          expect(navButton('Compute')?.getAttribute('aria-current')).toBe('page')
+          expect(
+            document
+              .querySelector('[data-settings-active-panel]')
+              ?.getAttribute('data-settings-active-panel')
+          ).toBe('compute')
           expect(document.querySelector('[data-testid="skill-discard-confirmation"]')).toBeNull()
           expect(document.querySelector('#compute-alias')).toBeNull()
         }
@@ -5101,8 +5105,9 @@ describe('Connection editor shared leave protection', () => {
       updateTarget: update,
       listHostedTargets: vi.fn(async () => (create.mock.calls.length ? [saved] : []))
     })
+    useSettingsStore.getState().openSettingsToCompute()
     await act(async () => root.render(<SettingsPage open onClose={vi.fn()} />))
-    await act(async () => navButton('Compute')!.click())
+    expect(navButton('Compute')).toBeUndefined()
     await click('Add Hugging Face Jobs target')
     expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
     await click('Use local sign-in')
@@ -5148,8 +5153,9 @@ describe('Connection editor shared leave protection', () => {
   it('protects Compute drafts through panel, breadcrumb, back and close', async () => {
     window.api.compute.passwordCapability = vi.fn().mockResolvedValue({ available: true })
     const onClose = vi.fn()
+    useSettingsStore.getState().openSettingsToCompute()
     await act(async () => root.render(<SettingsPage open onClose={onClose} />))
-    await act(async () => navButton('Compute')!.click())
+    expect(navButton('Compute')).toBeUndefined()
     await click('Add SSH host')
     const selector = '#compute-alias'
     const field = (): HTMLInputElement => document.querySelector(selector)!

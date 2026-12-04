@@ -3,6 +3,7 @@ import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { APP } from '../../../../shared/app-config'
 import { LocationStep } from './LocationStep'
 import {
   clickButton,
@@ -107,7 +108,7 @@ describe('LocationStep', () => {
   it('shows the warning callout', async () => {
     await renderStep()
 
-    expect(container.textContent).toContain('Open-Science manages this folder')
+    expect(container.textContent).toContain(`${APP.name} manages this folder`)
     expect(container.textContent).toContain(
       "Don't move, rename, or delete files inside it — doing so can break your projects and history."
     )
@@ -123,7 +124,7 @@ describe('LocationStep', () => {
 
     expect(window.api.storage.inspectDataRoot).toHaveBeenCalledWith('/mnt/data')
     expect(container.textContent).toContain('/mnt/data/OpenScience')
-    expect(container.textContent).toContain('Open-Science will restart to set this up')
+    expect(container.textContent).toContain('ClinArc will restart to set this up')
   })
 
   it('Browse with an adopt path shows the used-as-is note', async () => {
@@ -135,7 +136,7 @@ describe('LocationStep', () => {
     await clickButton(/browse/i)
 
     expect(container.textContent).toContain('/mnt/existing/OpenScience')
-    expect(container.textContent).toContain('already contains Open-Science data')
+    expect(container.textContent).toContain('already contains ClinArc data')
     expect(container.textContent).toContain('used as-is')
   })
 

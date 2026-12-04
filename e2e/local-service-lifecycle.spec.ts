@@ -556,7 +556,7 @@ for (const stalled of [false, true]) {
       const confirmedAt = started
       await f.page.getByRole('button', { name: 'Quit', exact: true }).click()
       if (stalled) {
-        await expect(f.page.getByText('Closing Open-Science…', { exact: true })).toBeVisible({
+        await expect(f.page.getByText('Closing ClinArc…', { exact: true })).toBeVisible({
           timeout: 5000
         })
         await f.page.screenshot({

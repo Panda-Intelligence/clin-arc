@@ -3,7 +3,7 @@ import { act } from 'react'
 import { fireEvent, screen } from '@testing-library/react'
 import { useNotebookMemoryNoticeStore } from '@/stores/notebook-memory-notice-store'
 import type { NotebookMemoryRejectedEvent } from '../../../../shared/notebook-memory'
-import { getByRole } from '@testing-library/dom'
+import { getByRole, queryByRole } from '@testing-library/dom'
 import { installWebRendererContracts } from '../../../web/api-installer'
 import { WEB_INVOKE_CHANNELS } from '../../../../shared/web-api-map.generated'
 import { createRoot, type Root } from 'react-dom/client'
@@ -69,7 +69,7 @@ vi.mock('./DeleteSessionDialog', () => ({
 
 const { WorkspacePage } = await import('./WorkspacePage')
 
-describe('WorkspacePage Compute entry with Web capabilities', () => {
+describe('WorkspacePage Notebook resource recovery with Web capabilities', () => {
   let container: HTMLDivElement
   let root: Root
 
@@ -160,7 +160,7 @@ describe('WorkspacePage Compute entry with Web capabilities', () => {
     container.remove()
   })
 
-  const renderPage = async (ready = true): Promise<HTMLButtonElement> => {
+  const renderPage = async (ready = true): Promise<void> => {
     await act(async () =>
       root.render(
         <WorkspacePage
@@ -171,9 +171,40 @@ describe('WorkspacePage Compute entry with Web capabilities', () => {
       )
     )
     const navigation = getByRole(container, 'complementary', { name: 'Workspace navigation' })
-    return getByRole(navigation, 'button', {
-      name: 'Compute'
-    }) as HTMLButtonElement
+    expect(queryByRole(navigation, 'button', { name: 'Compute' })).toBeNull()
+    if (ready) {
+      // 恢复弹窗会隐藏背景导航，在发出拒绝事件前验证文件入口未被就绪状态阻断。
+      expect(
+        (getByRole(navigation, 'button', { name: 'Files' }) as HTMLButtonElement).disabled
+      ).toBe(false)
+    }
+  }
+
+  const openMemoryResourceRecovery = async (ready = true): Promise<HTMLButtonElement> => {
+    let reject!: (event: NotebookMemoryRejectedEvent) => void
+    window.api.notebook.onMemoryRejected = (listener) => {
+      reject = listener
+      return () => undefined
+    }
+    await renderPage(ready)
+    await act(async () =>
+      reject({
+        projectId: 'proj-1',
+        sessionId: 'sess-1',
+        source: 'agent',
+        refusalId: 'resource-recovery',
+        workspaceCwd: '/workspace/proj-1',
+        memory: {
+          status: 'pressured',
+          reason: 'linux-memory-low',
+          source: 'linux-proc',
+          executionScope: 'linux:host',
+          checkedAt: 1
+        }
+      })
+    )
+    const dialog = screen.getByRole('dialog', { name: 'System memory is under pressure' })
+    return getByRole(dialog, 'button', { name: 'Manage Notebook resources' }) as HTMLButtonElement
   }
 
   it.each(['agent', 'reproduction'])(
@@ -217,26 +248,24 @@ describe('WorkspacePage Compute entry with Web capabilities', () => {
     }
   )
 
-  it.each(['Web', 'Electron'])('opens project Compute with %s capabilities', async (surface) => {
-    if (surface === 'Electron') {
-      window.api.backgroundResultDelivery = { getProjectActivity: vi.fn() } as never
-    }
-    if (surface === 'Web') expect(window.api.backgroundResultDelivery).toBeUndefined()
-    expect(typeof window.api.notebook.getProjectActivity).toBe('function')
-    expect(typeof window.api.notebook.onChanged).toBe('function')
-    expect(typeof window.api.compute.jobsList).toBe('function')
-    expect(typeof window.api.compute.onJobUpdated).toBe('function')
+  it.each(['Web', 'Electron'])(
+    'opens project Compute recovery with %s capabilities',
+    async (surface) => {
+      if (surface === 'Electron') {
+        window.api.backgroundResultDelivery = { getProjectActivity: vi.fn() } as never
+      }
+      if (surface === 'Web') expect(window.api.backgroundResultDelivery).toBeUndefined()
+      expect(typeof window.api.notebook.getProjectActivity).toBe('function')
+      expect(typeof window.api.notebook.onChanged).toBe('function')
+      expect(typeof window.api.compute.jobsList).toBe('function')
+      expect(typeof window.api.compute.onJobUpdated).toBe('function')
 
-    const compute = await renderPage()
-    const navigation = getByRole(container, 'complementary', { name: 'Workspace navigation' })
-    // The neighboring Files entry proves that persistence readiness is not blocking navigation.
-    expect((getByRole(navigation, 'button', { name: 'Files' }) as HTMLButtonElement).disabled).toBe(
-      false
-    )
-    expect(compute.disabled).toBe(false)
-    await act(async () => compute.click())
-    expect(usePreviewWorkbenchStore.getState().activeItemId).toBe(PROJECT_COMPUTE_PREVIEW_ID)
-  })
+      const compute = await openMemoryResourceRecovery()
+      expect(compute.disabled).toBe(false)
+      await act(async () => compute.click())
+      expect(usePreviewWorkbenchStore.getState().activeItemId).toBe(PROJECT_COMPUTE_PREVIEW_ID)
+    }
+  )
 
   it.each([
     ['notebook', 'getProjectActivity'],
@@ -246,18 +275,21 @@ describe('WorkspacePage Compute entry with Web capabilities', () => {
     ['notebook', 'onChanged'],
     ['compute', 'jobsList'],
     ['compute', 'onJobUpdated']
-  ] as const)('keeps Compute disabled without %s.%s', async (namespace, method) => {
-    // An unrelated Electron capability cannot substitute for a dependency of this panel.
-    window.api.backgroundResultDelivery = { getProjectActivity: vi.fn() } as never
-    Reflect.deleteProperty(window.api[namespace], method)
-    const compute = await renderPage()
-    expect(compute.disabled).toBe(true)
-    await act(async () => compute.click())
-    expect(usePreviewWorkbenchStore.getState().activeItemId).not.toBe(PROJECT_COMPUTE_PREVIEW_ID)
-  })
+  ] as const)(
+    'keeps Notebook resource recovery disabled without %s.%s',
+    async (namespace, method) => {
+      // An unrelated Electron capability cannot substitute for a dependency of this panel.
+      window.api.backgroundResultDelivery = { getProjectActivity: vi.fn() } as never
+      Reflect.deleteProperty(window.api[namespace], method)
+      const compute = await openMemoryResourceRecovery()
+      expect(compute.disabled).toBe(true)
+      await act(async () => compute.click())
+      expect(usePreviewWorkbenchStore.getState().activeItemId).not.toBe(PROJECT_COMPUTE_PREVIEW_ID)
+    }
+  )
 
-  it('keeps Compute disabled until session persistence is ready', async () => {
-    const compute = await renderPage(false)
+  it('keeps Notebook resource recovery disabled until session persistence is ready', async () => {
+    const compute = await openMemoryResourceRecovery(false)
     expect(compute.disabled).toBe(true)
     await act(async () => compute.click())
     expect(usePreviewWorkbenchStore.getState().activeItemId).not.toBe(PROJECT_COMPUTE_PREVIEW_ID)

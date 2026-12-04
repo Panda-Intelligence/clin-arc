@@ -123,7 +123,7 @@ const LegacyDataMoveDialog = ({
     setOperationError(
       defaultInspection.kind === 'adopt'
         ? t(
-            'That folder already contains Open-Science data. Pick an empty folder, or use the default location.'
+            'That folder already contains ClinArc data. Pick an empty folder, or use the default location.'
           )
         : (storageErrorMessage(defaultInspection.error, t) ??
             t('That folder can’t be used. Pick another one.'))
@@ -152,7 +152,7 @@ const LegacyDataMoveDialog = ({
       setOperationError(
         inspection.kind === 'adopt'
           ? t(
-              'That folder already contains Open-Science data. Pick an empty folder, or use the default location.'
+              'That folder already contains ClinArc data. Pick an empty folder, or use the default location.'
             )
           : (storageErrorMessage(inspection.error, t) ??
               t('That folder can’t be used. Pick another one.'))
@@ -209,7 +209,7 @@ const LegacyDataMoveDialog = ({
           <div className={cn(dialogBodyClassName, 'space-y-4')}>
             <AlertDialog.Description className={dialogDescriptionClassName}>
               {t(
-                'Your research data is in a hidden folder. Moving it into a visible Open-Science folder makes it easy to find and back up — your settings and history stay where they are.'
+                'Your research data is in a hidden folder. Move it to the folder shown below for easier access and backup. Your settings and history stay where they are.'
               )}
             </AlertDialog.Description>
             <div>
@@ -254,7 +254,7 @@ const LegacyDataMoveDialog = ({
               ) : (
                 <FolderInput aria-hidden="true" />
               )}
-              {defaultInspectionFailed ? t('Try again') : t('Move to Open-Science')}
+              {defaultInspectionFailed ? t('Try again') : t('Move to default folder')}
             </Button>
             <Button
               type="button"

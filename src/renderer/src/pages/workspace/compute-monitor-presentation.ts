@@ -38,7 +38,7 @@ export const releaseBlockedLabel = (reason: string, t: TFunction): string => {
     return t('This Session is being exported. Wait, then review the resources again.')
   if (reason === 'runtime-binding-changing')
     return t('The Notebook environment is changing. Wait, then review the resources again.')
-  if (reason === 'application-stopping') return t('Open-Science is shutting down.')
+  if (reason === 'application-stopping') return t('ClinArc is shutting down.')
   if (reason === 'application-updating')
     return t('An update is in progress. Wait, then review the resources again.')
   if (reason === 'package-handoff')

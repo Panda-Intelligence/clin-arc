@@ -508,7 +508,7 @@ describe('WslLocalShellSection', () => {
     await flush()
 
     expect(container.textContent).toContain('could not finish changing the Shell runtime')
-    expect(container.textContent).toContain('Restart Open-Science')
+    expect(container.textContent).toContain('Restart ClinArc')
     expect(container.textContent).toContain('Try switching again')
     expect(container.textContent).not.toContain('Future Shell commands will use PowerShell')
     expect(probe).toHaveBeenCalledOnce()
@@ -642,9 +642,7 @@ describe('WslLocalShellSection', () => {
     await renderAndCheck()
 
     expect(container.textContent).toContain('wsl_workspace_not_ntfs / a1b2c3d4')
-    expect(container.textContent).toContain(
-      'Move the Open-Science data folder to a local NTFS drive'
-    )
+    expect(container.textContent).toContain('Move the ClinArc data folder to a local NTFS drive')
     expect(container.textContent).toContain('Not checked')
     expect(container.querySelector('[role="alert"]')).not.toBeNull()
     expect(container.querySelector('details')?.open).toBe(false)
@@ -838,13 +836,10 @@ describe('WslLocalShellSection', () => {
   })
 
   it.each([
-    [
-      'wsl_dependency_install_failed',
-      'Open-Science could not install the missing Linux dependencies.'
-    ],
+    ['wsl_dependency_install_failed', 'ClinArc could not install the missing Linux dependencies.'],
     [
       'wsl_dependency_install_unconfirmed',
-      'Open-Science could not confirm that the missing Linux dependencies were installed.'
+      'ClinArc could not confirm that the missing Linux dependencies were installed.'
     ],
     [
       'wsl_dependency_install_not_allowed',
@@ -854,7 +849,7 @@ describe('WslLocalShellSection', () => {
       'wsl_dependency_install_not_supported',
       'Automatic installation is unavailable for this distribution.'
     ],
-    ['wsl_install_journal_unavailable', 'Open-Science could not safely record the installation.']
+    ['wsl_install_journal_unavailable', 'ClinArc could not safely record the installation.']
   ])('explains dependency installation recovery for %s', async (errorCode, expectedCopy) => {
     const candidate: WslSetupSnapshot = {
       ...dependencySnapshot(errorCode),

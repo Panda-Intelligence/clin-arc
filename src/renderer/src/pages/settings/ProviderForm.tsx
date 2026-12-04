@@ -379,12 +379,12 @@ const CodexAuthSelect = ({
         <span>
           {value === 'codex-shared'
             ? t('Import existing Codex sign-in')
-            : t('Sign in with Open-Science')}
+            : t('Sign in with ClinArc')}
         </span>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value="codex-shared">{t('Import existing Codex sign-in')}</SelectItem>
-        <SelectItem value="codex-isolated">{t('Sign in with Open-Science')}</SelectItem>
+        <SelectItem value="codex-isolated">{t('Sign in with ClinArc')}</SelectItem>
       </SelectContent>
     </Select>
   )
@@ -973,12 +973,12 @@ const ProviderForm = ({
               <span>
                 {value.codeBuddyAuthMode === 'shared'
                   ? t('Use existing CodeBuddy CLI sign-in')
-                  : t('Sign in with Open-Science')}
+                  : t('Sign in with ClinArc')}
               </span>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="shared">{t('Use existing CodeBuddy CLI sign-in')}</SelectItem>
-              <SelectItem value="isolated">{t('Sign in with Open-Science')}</SelectItem>
+              <SelectItem value="isolated">{t('Sign in with ClinArc')}</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -987,7 +987,7 @@ const ProviderForm = ({
           <p className="text-sm font-medium text-foreground">{t('One xAI login, every agent')}</p>
           <p className="text-xs text-muted-foreground">
             {t(
-              'Save this provider, then sign in from its card with a device code. Open-Science securely refreshes the login and exposes Messages, Chat Completions, and Responses locally.'
+              'Save this provider, then sign in from its card with a device code. ClinArc securely refreshes the login and exposes Messages, Chat Completions, and Responses locally.'
             )}
           </p>
           <code className="font-mono text-xs text-muted-foreground">
@@ -1008,10 +1008,10 @@ const ProviderForm = ({
             <p className="text-xs text-muted-foreground">
               {value.type === 'codex-shared'
                 ? t(
-                    "Copies Codex authentication and, when compatible, the active provider's non-secret loopback route into Open-Science app data. Other global config, Skills and sessions are not imported."
+                    "Copies Codex authentication and, when compatible, the active provider's non-secret loopback route into ClinArc app data. Other global config, Skills and sessions are not imported."
                   )
                 : t(
-                    'Stores a separate Codex login in Open-Science app data without changing your Codex CLI profile.'
+                    'Stores a separate Codex login in ClinArc app data without changing your Codex CLI profile.'
                   )}
             </p>
           </div>
@@ -1092,7 +1092,7 @@ const ProviderForm = ({
                     'Recommended. Uses your existing Claude login from ~/.claude. Sign in once via browser OAuth and use across all Claude tools.'
                   )
                 : t(
-                    'Advanced. Signs in through the browser and stores a separate Claude login in Open-Science, completely isolated from your personal Claude profile.'
+                    'Advanced. Signs in through the browser and stores a separate Claude login in ClinArc, completely isolated from your personal Claude profile.'
                   )}
             </p>
             <div className="space-y-1.5 border-t border-border-200 pt-3">
@@ -1398,7 +1398,7 @@ const ProviderForm = ({
                             <>
                               <span className="block">
                                 {t(
-                                  'Open-Science maps five relative strengths onto the exact levels accepted by this model.'
+                                  'ClinArc maps five relative strengths onto the exact levels accepted by this model.'
                                 )}
                               </span>
                               <span className="mt-1 block">
@@ -1646,7 +1646,7 @@ const ProviderForm = ({
               </p>
               <p>
                 {t(
-                  'Open-Science keeps legacy model names after refresh so existing sessions can continue using their original model IDs.'
+                  'ClinArc keeps legacy model names after refresh so existing sessions can continue using their original model IDs.'
                 )}
               </p>
               <ExternalTextLink href="https://api-docs.deepseek.com/quick_start/pricing/">

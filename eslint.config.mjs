@@ -65,6 +65,11 @@ export default defineConfig(
     }
   },
   {
+    // 这两个原生 ESM CLI 不接受 TS 返回类型语法，其他规则及 TS 文件约束继续生效。
+    files: ['scripts/clinarc-offline-and-package-audit.mjs', 'scripts/clinarc-run-blind-eval.mjs'],
+    rules: { '@typescript-eslint/explicit-function-return-type': 'off' }
+  },
+  {
     files: [
       'resources/notebook/*.js',
       'resources/find-overlay/*.js',

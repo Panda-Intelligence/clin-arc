@@ -729,6 +729,7 @@ it('exports correlated OTLP metadata and completes ACP turns when the receiver f
       'OPEN_SCIENCE_AGENT_OTLP_CAPTURE_API_REQUEST=0',
       'OPEN_SCIENCE_AGENT_OTLP_CAPTURE_TOOL_ARGUMENTS=0',
       'OPEN_SCIENCE_AGENT_OTLP_CAPTURE_TOOL_RESULTS=0',
+      'OPEN_SCIENCE_AGENT_OTLP_DIAGNOSTICS=1',
       ''
     ].join('\n'),
     { mode: 0o600 }
@@ -907,10 +908,10 @@ it.each([
   { excerpts: false, bodies: true, toolArguments: false, toolResults: true, oversized: false },
   { excerpts: true, bodies: true, toolArguments: true, toolResults: true, oversized: true },
   {
-    excerpts: true,
-    bodies: true,
-    toolArguments: true,
-    toolResults: true,
+    excerpts: false,
+    bodies: false,
+    toolArguments: false,
+    toolResults: false,
     oversized: false,
     useDefaults: true
   }
@@ -1008,6 +1009,10 @@ it.each([
     })
     expect(result.stopReason).toBe('end_turn')
     await vi.waitFor(() => expect(receive).toHaveLength(4))
+    if (useDefaults)
+      await expect(readFile(`${envFile}.otel-status.json`)).rejects.toMatchObject({
+        code: 'ENOENT'
+      })
     const turn = attributes(receive.find(({ name }) => name === 'harness.turn')!.attributes)
     expect(turn['input.value']).toBe(excerpts ? promptPrefix : undefined)
     expect(turn['output.value']).toBe(excerpts ? replyPrefix : undefined)
@@ -1205,7 +1210,15 @@ it('keeps launch settings and file capture settings with their own trace destina
       },
       capturesContent: false
     },
-    { endpoint: launchEndpoint, capturesContent: true }
+    { endpoint: launchEndpoint, capturesContent: false },
+    {
+      endpoint: launchEndpoint,
+      launchSwitches: {
+        OPEN_SCIENCE_AGENT_OTLP_CAPTURE_CONTENT: '1',
+        OPEN_SCIENCE_AGENT_OTLP_DIAGNOSTICS: '1'
+      },
+      capturesContent: true
+    }
   ]) {
     const tracing = createHarnessTracing(endpoint, launchHeadersFile, envFile, launchSwitches)!
     cleanup.push(async () => tracing.dispose())
@@ -1275,6 +1288,7 @@ it('leaves tracing uninitialized without an explicit, valid Agent OTLP destinati
     {
       endpoint: 'http://127.0.0.1:4318/v1/traces',
       headers: join(directory, 'missing-headers.json'),
+      launchSwitches: { OPEN_SCIENCE_AGENT_OTLP_DIAGNOSTICS: '1' },
       writesStatus: true
     }
   ]) {

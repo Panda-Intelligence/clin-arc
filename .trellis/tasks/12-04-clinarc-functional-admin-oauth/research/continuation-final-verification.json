@@ -1,0 +1,135 @@
+{
+  "verified_at": "2026-12-04T14:10:09.182310+08:00",
+  "repository": "/Users/isaac/workspace/AI/clin-arc",
+  "branch": "clinarc/w12a-root-toolchain-validation",
+  "head": "3b526d05c3ee3cb563a7b872b54a7c655c8bcc4e",
+  "source_audits": [
+    {
+      "scope": "desktop_final_before",
+      "count": 2631,
+      "changed": [],
+      "missing": []
+    },
+    {
+      "scope": "desktop_final_after",
+      "count": 2631,
+      "changed": [],
+      "missing": []
+    },
+    {
+      "scope": "cloud_final_before",
+      "count": 9,
+      "changed": [],
+      "missing": []
+    },
+    {
+      "scope": "cloud_final_after",
+      "count": 9,
+      "changed": [],
+      "missing": []
+    }
+  ],
+  "desktop": {
+    "files": 57,
+    "passed": 1737,
+    "failed": 0,
+    "existing_platform_skipped": 25
+  },
+  "cloud": {
+    "node_passed": 66,
+    "dom_passed": 26,
+    "results": [
+      {
+        "name": "cloud-node",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "--prefix",
+          "cloud-control-plane",
+          "test"
+        ],
+        "started_at": "2026-12-04T06:01:19.260631+00:00",
+        "finished_at": "2026-12-04T06:01:21.804051+00:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/continuation/cloud-node.log"
+      },
+      {
+        "name": "cloud-typecheck",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "--prefix",
+          "cloud-control-plane",
+          "run",
+          "typecheck"
+        ],
+        "started_at": "2026-12-04T06:01:21.805094+00:00",
+        "finished_at": "2026-12-04T06:01:24.448722+00:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/continuation/cloud-typecheck.log"
+      },
+      {
+        "name": "cloud-build",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "--prefix",
+          "cloud-control-plane",
+          "run",
+          "build"
+        ],
+        "started_at": "2026-12-04T06:01:24.449882+00:00",
+        "finished_at": "2026-12-04T06:01:27.008292+00:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/continuation/cloud-build.log"
+      },
+      {
+        "name": "cloud-dom",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "test",
+          "--",
+          "--maxWorkers=2",
+          "cloud-control-plane/dashboard/AdminApp.test.tsx",
+          "cloud-control-plane/dashboard/ControlPlaneDashboard.test.tsx"
+        ],
+        "started_at": "2026-12-04T06:01:27.009336+00:00",
+        "finished_at": "2026-12-04T06:01:31.948300+00:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/continuation/cloud-dom.log"
+      }
+    ]
+  },
+  "root_checks": [
+    {
+      "command": [
+        "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+        "run",
+        "typecheck"
+      ],
+      "started_at": "2026-12-04T05:49:31.374142+00:00",
+      "finished_at": "2026-12-04T05:49:47.663119+00:00",
+      "exitCode": 0,
+      "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/continuation/typecheck.log"
+    },
+    {
+      "command": [
+        "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+        "run",
+        "lint"
+      ],
+      "started_at": "2026-12-04T05:58:23.692736+00:00",
+      "finished_at": "2026-12-04T06:02:51.279373+00:00",
+      "exitCode": 0,
+      "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/continuation/lint.log"
+    }
+  ],
+  "registration_passed": 1802,
+  "lint": {
+    "errors": 0,
+    "warnings": 292,
+    "rule": "prettier/prettier"
+  },
+  "diff_check_exit_code": 0,
+  "full_repository_test_this_continuation": "not_run",
+  "live_provider_login": "not_run",
+  "commit_push_deploy": "not_performed",
+  "report": "development-continuation-report.md"
+}

@@ -33,7 +33,7 @@ const statusReasonLabel = (
     case 'trustBundleInvalid':
       return t('The configured CA bundle could not be read or is not a valid PEM bundle.')
     case 'windowsHostMissing':
-      return t('The Windows sandbox component is missing. Reinstall Open-Science.')
+      return t('The Windows sandbox component is missing. Reinstall ClinArc.')
     case 'windowsGatewayPortUnavailable':
       return t('Network port unavailable. Try turning protection on again.')
     case 'windowsLoopbackMissing':

@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 // Exercise the real production entry up to the process boundary. Database/runtime failures belong
@@ -18,6 +19,8 @@ const f = vi.hoisted(() => {
     key: vi.fn(),
     launch: vi.fn(),
     connect: vi.fn(),
+    clinarcConstruct: vi.fn(),
+    clinarcRegister: vi.fn(),
     lifecycle: vi.fn(),
     windowCreated: vi.fn(),
     diagnostics: vi.fn(),
@@ -123,6 +126,14 @@ vi.mock('./desktop-runtime-launcher', () => ({
   startOrAttachDesktopBackend: f.launch
 }))
 vi.mock('./desktop-runtime-client', () => ({ connectDesktopRuntime: f.connect }))
+vi.mock('./clinarc/ipc-handlers.ts', () => ({
+  ClinArcMainCoordinator: class {
+    constructor(options: unknown) {
+      f.clinarcConstruct(options)
+    }
+  },
+  registerClinArcIpcHandlers: f.clinarcRegister
+}))
 vi.mock('./desktop-runtime-electron-adapter', () => ({
   installDesktopRuntimeElectronAdapter: () => ({ uninstall: vi.fn() })
 }))
@@ -235,6 +246,7 @@ beforeEach(() => {
   // Single-instance policy is mocked here; task isolation may enable real parallel instances.
   vi.stubEnv('OPEN_SCIENCE_ALLOW_MULTI_INSTANCE', '0')
   vi.clearAllMocks()
+  f.clinarcConstruct.mockReset()
   f.ready = false
   f.windowsStartup.mockResolvedValue(undefined)
   f.handlers.clear()
@@ -280,6 +292,8 @@ it('keeps credential authorization headless until backend startup completes', as
     expect(f.dialog.showMessageBox).not.toHaveBeenCalled()
     expect(f.dialog.showErrorBox).not.toHaveBeenCalled()
     expect(f.lifecycle).not.toHaveBeenCalled()
+    expect(f.clinarcConstruct).not.toHaveBeenCalled()
+    expect(f.clinarcRegister).not.toHaveBeenCalled()
   } finally {
     rejectLaunch(new Error('fixture startup stopped'))
     await vi.waitFor(() => expect(f.app.exit).toHaveBeenCalledWith(1))
@@ -322,8 +336,74 @@ it.each(['mac-keychain', 'windows-dpapi'] as const)(
         error: expect.objectContaining({ message: 'authenticated backend refused the connection' })
       })
     )
+    expect(f.clinarcConstruct).not.toHaveBeenCalled()
+    expect(f.clinarcRegister).not.toHaveBeenCalled()
   }
 )
+
+it('acquires ClinArc state and IPC exactly once after authenticated backend admission', async () => {
+  const candidate = {
+    ownsRuntime: () => false,
+    processId: () => 123,
+    runtimeInfo: () => ({ generation: 'clinarc-admission' }),
+    invokeHost: async () => ({ locale: 'en' }),
+    startupState: () => ({ phase: 'checking' }),
+    close: vi.fn()
+  }
+  const connection = Promise.withResolvers<typeof candidate>()
+  f.launch.mockResolvedValue({})
+  f.connect.mockReturnValue(connection.promise)
+  f.lifecycle.mockReturnValue({
+    showMainWindow: vi.fn(),
+    getMainWindow: () => undefined,
+    isMainWindowHidden: () => false,
+    onSystemShutdown: vi.fn()
+  })
+
+  await import('./index')
+  await vi.waitFor(() => expect(f.connect).toHaveBeenCalledOnce())
+  expect(f.clinarcConstruct).not.toHaveBeenCalled()
+  expect(f.clinarcRegister).not.toHaveBeenCalled()
+
+  connection.resolve(candidate)
+  await vi.waitFor(() => expect(f.completedStartup).toHaveBeenCalledOnce())
+  expect(f.clinarcConstruct).toHaveBeenCalledOnce()
+  expect(f.clinarcConstruct).toHaveBeenCalledWith({
+    sessionIndexDir: join('/test/profile', 'clinarc-sessions'),
+    rulePackPath: join('/test/app', 'resources', 'clinarc-rules', 'core-consistency-v1.json')
+  })
+  expect(f.clinarcRegister).toHaveBeenCalledOnce()
+  expect(f.clinarcConstruct).toHaveBeenCalledBefore(f.clinarcRegister)
+  expect(f.app.exit).not.toHaveBeenCalled()
+})
+
+it('cleans up the admitted backend and reports a ClinArc initialization I/O failure', async () => {
+  const failure = Object.assign(new Error('Synthetic ClinArc storage failure'), { code: 'EACCES' })
+  const quit = vi.fn(async () => undefined)
+  f.launch.mockResolvedValue({})
+  f.connect.mockResolvedValue({
+    ownsRuntime: () => false,
+    processId: () => 123,
+    runtimeInfo: () => ({ generation: 'clinarc-io-failure' }),
+    invokeHost: async () => ({ locale: 'en' }),
+    startupState: () => ({ phase: 'checking' }),
+    close: vi.fn(),
+    quit
+  })
+  f.clinarcConstruct.mockImplementationOnce(() => {
+    throw failure
+  })
+
+  await import('./index')
+  await vi.waitFor(() => expect(f.app.exit).toHaveBeenCalledWith(1))
+  expect(f.clinarcRegister).not.toHaveBeenCalled()
+  expect(f.report).toHaveBeenCalledWith(expect.objectContaining({ error: failure }))
+  expect(quit).toHaveBeenCalledOnce()
+  expect(quit).toHaveBeenCalledBefore(f.app.exit)
+  expect(f.dialog.showErrorBox).toHaveBeenCalledWith('ClinArc', failure.message)
+  expect(f.completedStartup).not.toHaveBeenCalled()
+})
+
 it('initializes the owned Windows profile before a packaged cold launch checks for an installer', async () => {
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
   Object.defineProperty(process, 'platform', { value: 'win32' })
@@ -359,7 +439,7 @@ it('displays inventory details without persisting them or initializing the profi
   })
   await import('./index')
   expect(f.dialog.showErrorBox).toHaveBeenCalledWith(
-    'Open-Science',
+    'ClinArc',
     expect.stringContaining('Affected data: Application database')
   )
   for (const sink of [f.log.error, f.fatalLog]) {
@@ -385,7 +465,7 @@ it('releases credential preflight and exits without yielding or initializing the
   await import('./index')
   expect(f.app.exit).toHaveBeenCalledWith(1)
   expect(f.dialog.showErrorBox).toHaveBeenCalledWith(
-    'Open-Science',
+    'ClinArc',
     expect.stringContaining('SYSTEM_ERROR: EBUSY')
   )
   expect(f.log.error).toHaveBeenCalledWith(

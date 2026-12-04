@@ -772,7 +772,7 @@ for (const scenario of [
         await app.evaluate(({ dialog }) => {
           dialog.showMessageBox = (async (...args: unknown[]) => {
             const options = args.at(-1) as { message: string }
-            if (!['Quit Open-Science?', 'Saving is not finished'].includes(options.message))
+            if (!['Quit ClinArc?', 'Saving is not finished'].includes(options.message))
               throw new Error(`Unexpected native quit confirmation: ${options.message}`)
             return {
               response: options.message === 'Saving is not finished' ? 2 : 1,

@@ -1,3 +1,4 @@
+import { APP } from '../../../../shared/app-config'
 import { ArrowRight, Check, KeyRound, Settings2 } from 'lucide-react'
 import type { AnimationItem } from 'lottie-web'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -181,7 +182,7 @@ const WelcomeAnimation = ({ onComplete }: WelcomeAnimationProps): React.JSX.Elem
           useFallback ? 'hidden' : 'grid'
         )}
         role="img"
-        aria-label={t('Providers converge into Agent frameworks, then into the Open-Science logo')}
+        aria-label={t('Providers converge into Agent frameworks, then into the ClinArc logo')}
       />
       {useFallback && isFinished ? (
         <div className="absolute inset-0 grid place-items-center overflow-hidden">
@@ -197,9 +198,7 @@ const WelcomeAnimation = ({ onComplete }: WelcomeAnimationProps): React.JSX.Elem
         <div
           className="absolute inset-0 grid place-items-center overflow-hidden"
           role="img"
-          aria-label={t(
-            'Providers converge into Agent frameworks, then into the Open-Science logo'
-          )}
+          aria-label={t('Providers converge into Agent frameworks, then into the ClinArc logo')}
           onAnimationEnd={(event) => {
             if (!(event.target instanceof HTMLElement)) return
             if (!event.target.classList.contains('onboarding-ring-convergence')) return
@@ -258,7 +257,7 @@ function OnboardingBrand(): React.JSX.Element {
         src={logoUrl}
         alt=""
       />
-      <span>Open-Science</span>
+      <span>{APP.name}</span>
     </div>
   )
 }
@@ -305,10 +304,12 @@ const OnboardingWelcome = ({ onNext }: OnboardingWelcomeProps): React.JSX.Elemen
           id="onboarding-welcome-title"
           className="m-0 font-onboarding-serif text-[clamp(2rem,4vw,2.8rem)] font-normal tracking-[-0.04em]"
         >
-          {t('Welcome to Open-Science.')}
+          {t('Welcome to ClinArc.')}
         </h1>
         <p className="mt-[0.7rem] text-muted-foreground text-[0.95rem] leading-[1.45]">
-          {t('An open-source, local-first AI research workbench.')}
+          {t(
+            'Review a clinical trial protocol alongside its schedule of activities and consent form.'
+          )}
         </p>
       </div>
 
@@ -370,7 +371,7 @@ const GuideArtwork = ({
           src={logoUrl}
           alt=""
         />
-        <span>Open-Science</span>
+        <span>{APP.name}</span>
         <span className="ml-auto border border-border rounded-[0.35rem] py-1 px-[0.45rem]">
           ＋ {t('New project')}
         </span>

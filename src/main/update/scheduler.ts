@@ -10,6 +10,8 @@ export const startUpdateScheduler = (
   intervalMs: number = SIX_HOURS_MS,
   background?: { isInBackground(): boolean; canDownload(bytes: number): Promise<boolean> }
 ): (() => void) => {
+  // Local installer recovery remains available through the strategy; only remote work is absent.
+  if (strategy.getStatus().updatesConfigured === false) return () => undefined
   let stopped = false
   void strategy.check().then((status) => {
     if (

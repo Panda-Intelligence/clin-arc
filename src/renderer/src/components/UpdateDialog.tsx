@@ -2,6 +2,7 @@ import { useManualUpdate, type ManualUpdateController } from './use-manual-updat
 import { RuntimeUpdateDialog } from './RuntimeUpdateDialog'
 import { ManualUpdateFailure, ManualUpdateGuide, ManualUpdateLinks } from './ManualUpdate'
 import { ErrorNotice } from '@/components/error-notice'
+import { Notice } from '@/components/notice'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Download, ExternalLink, RefreshCw, X } from 'lucide-react'
 import * as Dialog from '@/components/ui/dialog'
@@ -57,6 +58,7 @@ const LegacyUpdateDialog = ({
 
   const open = Boolean(active && isOpen && status.latest)
   const dialogStatus = useRetainedDialogValue(open ? status : undefined)
+  const updatesConfigured = dialogStatus?.updatesConfigured !== false
   const failureNotice = useRef<HTMLDivElement>(null)
   const [recoveryToken, setRecoveryToken] = useState<string>()
   useEffect(() => {
@@ -216,7 +218,8 @@ const LegacyUpdateDialog = ({
                         description={
                           isInstallationRequired
                             ? t(
-                                'Open-Science is running on a read-only disk. Drag it to Applications, quit this copy, and reopen it from Applications before updating.'
+                                '{{appName}} is running on a read-only disk. Drag it to Applications, quit this copy, and reopen it from Applications before updating.',
+                                { appName: APP.name }
                               )
                             : legacyRecovery
                               ? t('Old Shell launch records are blocking this update.')
@@ -259,7 +262,8 @@ const LegacyUpdateDialog = ({
                         ) : isBackgroundProcessError ? (
                           <p className="mt-2 text-xs text-muted-foreground">
                             <Trans
-                              i18nKey="Cancel this update, then use Reveal in Settings → General → Diagnostics to locate the log file. Quit and reopen Open-Science, then try the update again. If the problem returns, review the log for local file paths and give it to a developer or <issueLink>open a GitHub issue</issueLink>."
+                              i18nKey="Cancel this update, then use Reveal in Settings → General → Diagnostics to locate the log file. Quit and reopen {{appName}}, then try the update again. If the problem returns, review the log for local file paths and give it to a developer or <issueLink>open a GitHub issue</issueLink>."
+                              values={{ appName: APP.name }}
                               components={{
                                 issueLink: (
                                   <ExternalTextLink href={APP.links.githubIssues}>
@@ -283,6 +287,13 @@ const LegacyUpdateDialog = ({
                       </ErrorNotice>
                     </div>
                   ) : null}
+                  {!updatesConfigured ? (
+                    <Notice
+                      level="info"
+                      className="mt-3"
+                      description={t('Updates are not configured for this build.')}
+                    />
+                  ) : null}
                   <UpdateReleaseNotes status={dialogStatus} />
 
                   {isApplying ? (
@@ -290,16 +301,19 @@ const LegacyUpdateDialog = ({
                       {dialogStatus.applyKind === 'installer'
                         ? t('Verifying installer…')
                         : t(
-                            "Open-Science is stopping background tasks and will close to finish installing. The update may take a moment; please don't reopen the app during this step. The updated app will reopen automatically."
+                            "{{appName}} is stopping background tasks and will close to finish installing. The update may take a moment; please don't reopen the app during this step. The updated app will reopen automatically.",
+                            { appName: APP.name }
                           )}
                     </div>
                   ) : null}
 
                   {isInstallerUnavailable ? (
                     <p className="mt-3 text-xs text-muted-foreground">
-                      {t(
-                        'An installer is not available for this platform. Download manually to check other installation options.'
-                      )}
+                      {APP.update.downloadPage
+                        ? t(
+                            'An installer is not available for this platform. Download manually to check other installation options.'
+                          )
+                        : t('An installer is not available for this platform.')}
                     </p>
                   ) : null}
                 </div>
@@ -354,7 +368,8 @@ const LegacyUpdateDialog = ({
                   ) : isInstallationRequired ? (
                     <button
                       type="button"
-                      onClick={() => void download()}
+                      onClick={manual.openGuide}
+                      data-manual-update-origin={`${manual.originId}-installation-required`}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
                     >
                       <ExternalLink className="size-4" aria-hidden="true" />
@@ -379,14 +394,18 @@ const LegacyUpdateDialog = ({
                       )}
                     </button>
                   ) : isInstallerUnavailable ? (
-                    <ExternalTextLink href={APP.update.downloadPage}>
-                      {t('Download manually')}
-                    </ExternalTextLink>
+                    APP.update.downloadPage ? (
+                      <ExternalTextLink href={APP.update.downloadPage}>
+                        {t('Download manually')}
+                      </ExternalTextLink>
+                    ) : null
                   ) : (
                     <button
                       type="button"
-                      onClick={() => void download()}
-                      disabled={isDownloading}
+                      onClick={() => {
+                        if (updatesConfigured) void download()
+                      }}
+                      disabled={!updatesConfigured || isDownloading}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
                     >
                       <Download className="size-4" aria-hidden="true" />
@@ -409,7 +428,8 @@ const LegacyUpdateDialog = ({
         open={recoveryConfirmationOpen}
         title={t('Back up records and retry')}
         description={t(
-          'Open-Science cannot verify whether commands from an earlier session are still running. If they are, their results may be lost during the update. Back up the old launch records and retry?'
+          '{{appName}} cannot verify whether commands from an earlier session are still running. If they are, their results may be lost during the update. Back up the old launch records and retry?',
+          { appName: APP.name }
         )}
         cancelLabel={t('Cancel')}
         confirmLabel={t('Back up records and retry')}

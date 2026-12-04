@@ -1,3 +1,5 @@
+import type { AnchorQuoteEvidence } from './fact-ir.ts'
+
 // Shared IPC contract between Electron main process, preload bridge, and ClinArc Review Workbench UI.
 
 export const CLINARC_IPC_CHANNELS = {
@@ -49,13 +51,15 @@ export interface ClinArcWorkbenchFinding {
   readonly summary: string
   readonly remediationGuidance: string
   readonly verbatimQuotes: readonly string[]
+  readonly sourceEvidence?: readonly AnchorQuoteEvidence[]
+  readonly rulePackVersion?: string
+  readonly rulePackSha256?: string
   readonly anchors?: readonly ClinArcFindingAnchor[]
   readonly disposition?:
-    | 'ACCEPT_CONFLICT'
-    | 'DISMISS_FALSE_POSITIVE'
-    | 'DEFER_WITH_NOTE'
-    | 'RESOLVE_VERIFICATION'
+    'ACCEPT_CONFLICT' | 'DISMISS_FALSE_POSITIVE' | 'DEFER_WITH_NOTE' | 'RESOLVE_VERIFICATION'
   readonly reviewerRationale?: string
+  readonly reviewedBy?: string
+  readonly reviewedAtIso?: string
 }
 
 export interface ClinArcDocumentPreviewSection {
@@ -115,10 +119,7 @@ export interface ClinArcRecordDispositionRequest {
   readonly sessionId: string
   readonly findingId: string
   readonly action:
-    | 'ACCEPT_CONFLICT'
-    | 'DISMISS_FALSE_POSITIVE'
-    | 'DEFER_WITH_NOTE'
-    | 'RESOLVE_VERIFICATION'
+    'ACCEPT_CONFLICT' | 'DISMISS_FALSE_POSITIVE' | 'DEFER_WITH_NOTE' | 'RESOLVE_VERIFICATION'
   readonly rationale?: string
   readonly actorAlias: string
 }
@@ -153,10 +154,7 @@ export interface ClinArcEvidenceVerificationOutcome {
 }
 
 export type ClinArcEntitlementMode =
-  | 'UNACTIVATED'
-  | 'ACTIVE'
-  | 'OFFLINE_GRACE'
-  | 'EXPIRED_READ_ONLY'
+  'UNACTIVATED' | 'ACTIVE' | 'OFFLINE_GRACE' | 'EXPIRED_READ_ONLY'
 
 export interface ClinArcLicenseAndRuleStatus {
   readonly entitlementMode: ClinArcEntitlementMode
@@ -216,9 +214,7 @@ export interface ClinArcBridgeApi {
   }) => Promise<ClinArcEvidenceVerificationOutcome>
   getLicenseStatus: () => Promise<ClinArcLicenseAndRuleStatus>
   activateSeat: (req: ClinArcActivateSeatRequest) => Promise<ClinArcLicenseAndRuleStatus>
-  refreshLicenseLease: (req?: {
-    controlPlaneOrigin?: string
-  }) => Promise<{
+  refreshLicenseLease: (req?: { controlPlaneOrigin?: string }) => Promise<{
     readonly offlineFallback: boolean
     readonly status: ClinArcLicenseAndRuleStatus
   }>

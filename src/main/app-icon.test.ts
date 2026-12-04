@@ -253,8 +253,10 @@ describe('buildAppIconPreviews', () => {
   it('renders a data URL per known variant, in order', () => {
     const previews = buildAppIconPreviews(makeNativeImage(), variantPaths)
 
-    expect(previews.map((preview) => preview.id)).toEqual(['light', 'dark'])
-    expect(previews[0]).toMatchObject({ id: 'light', label: 'Light' })
+    expect(previews).toMatchObject([
+      { id: 'light', label: 'Light', description: 'The light ClinArc logo.' },
+      { id: 'dark', label: 'Dark', description: 'The dark ClinArc logo.' }
+    ])
     expect(previews[0].previewDataUrl).toContain('data:image/png;base64,')
   })
 

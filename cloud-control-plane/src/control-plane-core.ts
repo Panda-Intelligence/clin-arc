@@ -12,6 +12,7 @@ import {
 } from 'node:crypto'
 import type { CloudflareD1AndR2Store } from './d1-r2-storage.ts'
 import { buildCanonicalRulePackBytes } from './rule-pack-validator.ts'
+import { parseStripeSubscriptionEvent, shouldApplyStripeUpdate } from './stripe-events.ts'
 
 // Physically isolated Cloudflare Control-Plane Core + Pinned Ed25519 + Seat Activation + Admin Audit
 // Zero document body, zero quotes, zero file paths, zero workstation hostnames.
@@ -19,16 +20,10 @@ import { buildCanonicalRulePackBytes } from './rule-pack-validator.ts'
 export type SubscriptionStatus = 'trialing' | 'active' | 'past_due' | 'canceled'
 
 export type LicenseRightStatus =
-  | 'PERMITTED'
-  | 'PROHIBITED'
-  | 'REQUIRES_WRITTEN_LICENSE'
-  | 'PENDING_COUNSEL_REVIEW'
+  'PERMITTED' | 'PROHIBITED' | 'REQUIRES_WRITTEN_LICENSE' | 'PENDING_COUNSEL_REVIEW'
 
 export type MinimalEventType =
-  | 'LICENSE_CHECK'
-  | 'RULE_PACK_SYNC'
-  | 'APP_UPDATE_CHECK'
-  | 'RULE_STATUS_COUNTER'
+  'LICENSE_CHECK' | 'RULE_PACK_SYNC' | 'APP_UPDATE_CHECK' | 'RULE_STATUS_COUNTER'
 
 export type MinimalEventStatus =
   | 'OK'
@@ -38,20 +33,7 @@ export type MinimalEventStatus =
   | 'PARSE_DEGRADED'
   | 'PARSE_FAILED'
 
-export interface StripeWebhookEvent {
-  readonly id: string
-  readonly type:
-    | 'checkout.session.completed'
-    | 'invoice.paid'
-    | 'customer.subscription.updated'
-    | 'customer.subscription.deleted'
-  readonly data: {
-    readonly subscriptionId: string
-    readonly customerId: string
-    readonly status: SubscriptionStatus
-    readonly currentPeriodEndSec: number
-  }
-}
+export type { NormalizedStripeSubscriptionEvent as StripeWebhookEvent } from './stripe-events.ts'
 
 export interface SignedLicenseLease {
   readonly subscriptionId: string
@@ -184,7 +166,13 @@ export interface ControlPlaneAdminOverview {
   }
 }
 
-const ALLOWED_MINIMAL_KEYS = new Set(['schemaVersion', 'eventType', 'ruleId', 'status', 'versionId'])
+const ALLOWED_MINIMAL_KEYS = new Set([
+  'schemaVersion',
+  'eventType',
+  'ruleId',
+  'status',
+  'versionId'
+])
 const ALLOWED_EVENT_TYPES = new Set<MinimalEventType>([
   'LICENSE_CHECK',
   'RULE_PACK_SYNC',
@@ -253,10 +241,16 @@ export function isValidActivationCodePrefix(prefix: string): boolean {
   return CODE_PREFIX_RE.test(prefix.trim().toUpperCase())
 }
 
-export function validateSeatActivationRequest(candidate: unknown): candidate is SeatActivationRequest {
+export function validateSeatActivationRequest(
+  candidate: unknown
+): candidate is SeatActivationRequest {
   if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) return false
   const keys = Object.keys(candidate as Record<string, unknown>)
-  if (keys.some((k) => k !== 'activationCode' && k !== 'deviceFingerprintSha256' && k !== 'appVersion')) {
+  if (
+    keys.some(
+      (k) => k !== 'activationCode' && k !== 'deviceFingerprintSha256' && k !== 'appVersion'
+    )
+  ) {
     return false
   }
   const obj = candidate as Record<string, unknown>
@@ -294,23 +288,18 @@ export function verifyStripeWebhookSignature(
   nowSec: number,
   toleranceSec = 300
 ): boolean {
-  if (!signatureHeader) return false
-  const parts = Object.fromEntries(
-    signatureHeader.split(',').map((kv) => {
-      const idx = kv.indexOf('=')
-      return idx > 0 ? [kv.slice(0, idx).trim(), kv.slice(idx + 1).trim()] : ['', '']
-    })
-  )
-  const t = Number.parseInt(parts.t ?? '', 10)
-  const v1 = parts.v1 ?? ''
-  if (!Number.isFinite(t) || !v1 || Math.abs(nowSec - t) > toleranceSec) return false
-
-  const expectedHex = createHmac('sha256', webhookSecret)
-    .update(`${t}.${rawBody}`, 'utf8')
-    .digest('hex')
-  const a = Buffer.from(expectedHex, 'utf8')
-  const b = Buffer.from(v1, 'utf8')
-  return a.length === b.length && timingSafeEqual(a, b)
+  if (!signatureHeader || !webhookSecret.trim()) return false
+  const parts = signatureHeader.split(',').map((part) => part.trim().split('='))
+  const timestamps = parts.filter(([key]) => key === 't').map(([, value]) => value)
+  const signatures = parts.filter(([key]) => key === 'v1').map(([, value]) => value)
+  if (timestamps.length !== 1 || !/^\d+$/.test(timestamps[0] ?? '')) return false
+  const t = Number(timestamps[0])
+  if (!Number.isSafeInteger(t) || Math.abs(nowSec - t) > toleranceSec) return false
+  const expected = createHmac('sha256', webhookSecret).update(`${t}.${rawBody}`, 'utf8').digest()
+  return signatures.some((value) => {
+    if (!/^[a-fA-F0-9]{64}$/.test(value ?? '')) return false
+    return timingSafeEqual(expected, Buffer.from(value, 'hex'))
+  })
 }
 
 export function validateMinimalTelemetryAtIngress(payload: unknown): {
@@ -328,25 +317,36 @@ export function validateMinimalTelemetryAtIngress(payload: unknown): {
     }
   }
   if (obj.schemaVersion !== 1) return { ok: false, statusHttp: 400, reason: 'BAD_SCHEMA_VERSION' }
-  if (typeof obj.eventType !== 'string' || !ALLOWED_EVENT_TYPES.has(obj.eventType as MinimalEventType)) {
+  if (
+    typeof obj.eventType !== 'string' ||
+    !ALLOWED_EVENT_TYPES.has(obj.eventType as MinimalEventType)
+  ) {
     return { ok: false, statusHttp: 400, reason: 'INVALID_EVENT_TYPE' }
   }
   if (typeof obj.status !== 'string' || !ALLOWED_STATUSES.has(obj.status as MinimalEventStatus)) {
     return { ok: false, statusHttp: 400, reason: 'INVALID_STATUS' }
   }
-  if (typeof obj.versionId !== 'string' || !BOUNDED_CODE_RE.test(obj.versionId) || PATH_LEAK_RE.test(obj.versionId)) {
+  if (
+    typeof obj.versionId !== 'string' ||
+    !BOUNDED_CODE_RE.test(obj.versionId) ||
+    PATH_LEAK_RE.test(obj.versionId)
+  ) {
     return { ok: false, statusHttp: 400, reason: 'INVALID_VERSION_ID' }
   }
   if (
     obj.ruleId !== undefined &&
-    (typeof obj.ruleId !== 'string' || !BOUNDED_CODE_RE.test(obj.ruleId) || PATH_LEAK_RE.test(obj.ruleId))
+    (typeof obj.ruleId !== 'string' ||
+      !BOUNDED_CODE_RE.test(obj.ruleId) ||
+      PATH_LEAK_RE.test(obj.ruleId))
   ) {
     return { ok: false, statusHttp: 400, reason: 'INVALID_RULE_ID' }
   }
   return { ok: true, statusHttp: 202 }
 }
 
-export function validateControlPlaneLedgerEntry(candidate: unknown): candidate is ControlPlaneLedgerEntry {
+export function validateControlPlaneLedgerEntry(
+  candidate: unknown
+): candidate is ControlPlaneLedgerEntry {
   if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) return false
   const rec = candidate as Record<string, unknown>
   return (
@@ -485,25 +485,43 @@ export class MinimalControlPlaneService {
     }
   }
 
+  readonly #stripeEventTimes = new Map<string, number>()
+
   handleStripeWebhook(
     rawBody: string,
     sigHeader: string | undefined,
     secret: string,
     nowSec: number
-  ): { readonly statusHttp: 200 | 401; readonly duplicate?: boolean } {
-    if (!verifyStripeWebhookSignature(rawBody, sigHeader, secret, nowSec)) {
+  ): {
+    readonly statusHttp: 200 | 400 | 401
+    readonly duplicate?: boolean
+    readonly ignored?: boolean
+    readonly error?: string
+  } {
+    if (!verifyStripeWebhookSignature(rawBody, sigHeader, secret, nowSec))
       return { statusHttp: 401 }
-    }
-    const event = JSON.parse(rawBody) as StripeWebhookEvent
-    if (this.#processedStripeEvents.has(event.id)) {
-      return { statusHttp: 200, duplicate: true }
+    const parsed = parseStripeSubscriptionEvent(rawBody)
+    if (!parsed.ok) return { statusHttp: 400, error: parsed.error }
+    if ('ignored' in parsed) return { statusHttp: 200, ignored: true }
+    const event = parsed.event
+    if (this.#processedStripeEvents.has(event.id)) return { statusHttp: 200, duplicate: true }
+    const previous = this.#subscriptions.get(event.data.subscriptionId)
+    const previousTime = this.#stripeEventTimes.get(event.data.subscriptionId) ?? 0
+    if (
+      !previous ||
+      shouldApplyStripeUpdate(
+        { createdSec: event.createdSec, ...event.data },
+        { createdSec: previousTime, ...previous }
+      )
+    ) {
+      this.#subscriptions.set(event.data.subscriptionId, {
+        customerId: event.data.customerId,
+        status: event.data.status,
+        currentPeriodEndSec: event.data.currentPeriodEndSec
+      })
+      this.#stripeEventTimes.set(event.data.subscriptionId, event.createdSec)
     }
     this.#processedStripeEvents.add(event.id)
-    this.#subscriptions.set(event.data.subscriptionId, {
-      customerId: event.data.customerId,
-      status: event.data.status,
-      currentPeriodEndSec: event.data.currentPeriodEndSec
-    })
     return { statusHttp: 200, duplicate: false }
   }
 
@@ -537,8 +555,12 @@ export class MinimalControlPlaneService {
     readonly nowSec: number
   }): ReturnType<MinimalControlPlaneService['getSubscription']> {
     const seat = this.#activatedSeats.get(input.seatId)
-    if (!seat || seat.subscriptionId !== input.subscriptionId ||
-        seat.deviceFingerprintSha256 !== input.deviceFingerprintSha256) return null
+    if (
+      !seat ||
+      seat.subscriptionId !== input.subscriptionId ||
+      seat.deviceFingerprintSha256 !== input.deviceFingerprintSha256
+    )
+      return null
     const sub = this.getSubscription(input.subscriptionId)
     if (!sub) return null
     seat.lastLeaseRefreshSec = input.nowSec
@@ -616,7 +638,11 @@ export class MinimalControlPlaneService {
     if (codeRec && codeRec.redeemedSeats > 0) {
       codeRec.redeemedSeats -= 1
     }
-    return { released: true, subscriptionId: rec.subscriptionId, capacityRestored: Boolean(codeRec) }
+    return {
+      released: true,
+      subscriptionId: rec.subscriptionId,
+      capacityRestored: Boolean(codeRec)
+    }
   }
 
   redeemSeatActivation(
@@ -710,7 +736,10 @@ export class MinimalControlPlaneService {
     this.#rejectedByReason.set(safeReason, (this.#rejectedByReason.get(safeReason) ?? 0) + 1)
   }
 
-  ingestMinimalEvent(rawPayload: unknown): { readonly statusHttp: 202 | 400; readonly reason?: string } {
+  ingestMinimalEvent(rawPayload: unknown): {
+    readonly statusHttp: 202 | 400
+    readonly reason?: string
+  } {
     const check = validateMinimalTelemetryAtIngress(rawPayload)
     if (!check.ok) {
       this.recordRejectedIngress(check.reason ?? 'UNKNOWN_INVALID')
@@ -824,9 +853,9 @@ export class MinimalControlPlaneService {
       rejectedByReason[k] = v
     }
 
-    const sortedPacks = Array.from(this.#signedRulePacks.values()).reverse().sort(
-      (a, b) => b.signedAtSec - a.signedAtSec
-    )
+    const sortedPacks = Array.from(this.#signedRulePacks.values())
+      .reverse()
+      .sort((a, b) => b.signedAtSec - a.signedAtSec)
 
     const seatActivations: SeatActivationSummaryRow[] = Array.from(this.#seatCodes.values()).sort(
       (a, b) => b.createdAtSec - a.createdAtSec
@@ -890,9 +919,9 @@ export class MinimalControlPlaneService {
   }
 
   get latestStableRulePack(): SignedRulePackManifest | undefined {
-    const packs = Array.from(this.#signedRulePacks.values()).reverse().sort(
-      (a, b) => b.signedAtSec - a.signedAtSec
-    )
+    const packs = Array.from(this.#signedRulePacks.values())
+      .reverse()
+      .sort((a, b) => b.signedAtSec - a.signedAtSec)
     return packs.find((p) => p.channel === 'stable')
   }
 
@@ -911,7 +940,10 @@ export function verifyLicenseLeaseOffline(
   lease: SignedLicenseLease,
   publicKeyPem: string,
   nowSec: number
-): { readonly entitled: boolean; readonly mode: 'ACTIVE' | 'OFFLINE_GRACE' | 'EXPIRED_OR_INVALID' } {
+): {
+  readonly entitled: boolean
+  readonly mode: 'ACTIVE' | 'OFFLINE_GRACE' | 'EXPIRED_OR_INVALID'
+} {
   const canonical = `${lease.subscriptionId}|${lease.status}|${lease.validUntilSec}|${lease.offlineGraceUntilSec}`
   const sigValid = verify(
     null,

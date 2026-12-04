@@ -878,7 +878,7 @@ public static class UninstallHelper {
         throw new InvalidDataException("A configured storage location exceeds the installer path buffer.");
       File.WriteAllText(outputPath, string.Join("\r\n", paths) + "\r\n", new UnicodeEncoding(false, false));
     } catch (Exception error) {
-      Console.Error.WriteLine("Open-Science windows-uninstall-helper program-data-paths failed phase=resolve-configured-data-locations " + ErrorDetails(error));
+      Console.Error.WriteLine("windows-uninstall-helper program-data-paths failed phase=resolve-configured-data-locations " + ErrorDetails(error));
       Exit(2);
     }
   }
@@ -979,7 +979,7 @@ public static class UninstallHelper {
           report["deletionCancellation"] = "not-needed";
           report["attributeRestoration"] = "not-needed";
           saveAttempt(attempt, 0);
-          Console.WriteLine("Open-Science program cleanup attempt=" + attempt + " result=succeeded");
+          Console.WriteLine("Program cleanup attempt=" + attempt + " result=succeeded");
           return;
         } catch (Exception failure) {
           report["errors"] = ErrorEvidence(failure, report).ToArray();
@@ -988,10 +988,10 @@ public static class UninstallHelper {
               (string)report["deletionCancellation"] == "succeeded" && (string)report["attributeRestoration"] == "succeeded" &&
               RecoverableSharingError(failure)) delay = attempt;
           saveAttempt(attempt, delay);
-          Console.Error.WriteLine("Open-Science program cleanup attempt=" + attempt + " result=failed deletionCancellation=" + report["deletionCancellation"] + " attributeRestoration=" + report["attributeRestoration"] + " " + ErrorDetails(failure));
+          Console.Error.WriteLine("Program cleanup attempt=" + attempt + " result=failed deletionCancellation=" + report["deletionCancellation"] + " attributeRestoration=" + report["attributeRestoration"] + " " + ErrorDetails(failure));
           Console.Error.WriteLine(failure.ToString());
           if (delay == 0) Exit(2);
-          Console.WriteLine("Open-Science program cleanup retry: waiting " + delay + " second(s), next attempt=" + (attempt + 1));
+          Console.WriteLine("Program cleanup retry: waiting " + delay + " second(s), next attempt=" + (attempt + 1));
           System.Threading.Thread.Sleep(delay * 1000);
         }
       }

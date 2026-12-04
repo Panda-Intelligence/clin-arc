@@ -7,6 +7,7 @@ import { UpdateDialog } from './UpdateDialog'
 import { RuntimeUpdateDialog } from './RuntimeUpdateDialog'
 import { useUpdateStore } from '@/stores/update-store'
 import type { UpdateStatus } from '../../../shared/update'
+import { APP } from '../../../shared/app-config'
 
 let root: Root, container: HTMLDivElement
 const original = useUpdateStore.getState()
@@ -23,7 +24,10 @@ const r = (
   canRecover: false,
   ...extra
 })
+const originalDownloadPage = APP.update.downloadPage
+
 beforeEach(() => {
+  Object.assign(APP.update, { downloadPage: 'https://downloads.example/' })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -34,11 +38,98 @@ beforeEach(() => {
   })
 })
 afterEach(() => {
+  Object.assign(APP.update, { downloadPage: originalDownloadPage })
   act(() => root.unmount())
   container.remove()
   useUpdateStore.setState(original)
 })
 const render = (): void => act(() => root.render(<RuntimeUpdateDialog />))
+
+it.each(['available', 'error'] as const)(
+  'blocks remote %s actions when the update service is unconfigured',
+  async (state) => {
+    Object.assign(APP.update, { downloadPage: undefined })
+    const check = vi.fn(async () => {})
+    const download = vi.fn(async () => {})
+    const apply = vi.fn(async () => {})
+    useUpdateStore.setState({
+      check,
+      download,
+      apply,
+      status: {
+        state,
+        current: '1',
+        latest: state === 'available' ? '2' : undefined,
+        applyKind: 'restart',
+        updatesConfigured: false,
+        error: state === 'error' ? 'No update service is configured' : undefined
+      }
+    })
+    render()
+    const button = buttons(state === 'available' ? 'Download update' : 'Retry')[0]
+    expect(button.disabled).toBe(true)
+    await act(async () => button.click())
+    expect(check).not.toHaveBeenCalled()
+    expect(download).not.toHaveBeenCalled()
+    expect(apply).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('Updates are not configured for this build.')
+    expect(document.querySelector('[data-testid="manual-update-links"] a')).toBeNull()
+  }
+)
+
+it('keeps a local installation available when the update service is unconfigured', async () => {
+  Object.assign(APP.update, { downloadPage: undefined })
+  const apply = vi.fn(async () => {})
+  const download = vi.fn(async () => {})
+  useUpdateStore.setState({
+    apply,
+    download,
+    status: {
+      state: 'ready',
+      current: '1',
+      latest: '2',
+      applyKind: 'restart',
+      updatesConfigured: false
+    }
+  })
+  render()
+  expect(buttons('Update')[0].disabled).toBe(false)
+  await act(async () => buttons('Update')[0].click())
+  expect(apply).toHaveBeenCalledWith({ force: true })
+  expect(download).not.toHaveBeenCalled()
+})
+
+it('keeps runtime recovery available when the update service is unconfigured', async () => {
+  Object.assign(APP.update, { downloadPage: undefined })
+  const recover = vi.fn(async () => {})
+  const check = vi.fn(async () => {})
+  const download = vi.fn(async () => {})
+  useUpdateStore.setState({
+    recover,
+    check,
+    download,
+    status: {
+      state: 'error',
+      current: '1',
+      latest: '2',
+      reason: 'install-failed',
+      updatesConfigured: false,
+      recovery: r({
+        runtime: 'stopped-clean',
+        installation: 'incomplete',
+        canRecover: true,
+        canRetryInstall: true
+      })
+    }
+  })
+  render()
+  expect(buttons('Retry')[0].disabled).toBe(false)
+  await act(async () => buttons('Retry')[0].click())
+  expect(recover).toHaveBeenCalledOnce()
+  expect(check).not.toHaveBeenCalled()
+  expect(download).not.toHaveBeenCalled()
+})
+
 describe('runtime update operation boundaries', () => {
   it('allows cancellation while the apply request is unresolved', async () => {
     let finish!: () => void

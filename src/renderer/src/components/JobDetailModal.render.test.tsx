@@ -275,7 +275,7 @@ describe('JobDetailModal — detail view', () => {
     expect(container.textContent).toContain('remote process may still be running')
     expect(container.textContent).toContain('Not collected')
     expect(container.textContent).toContain(job.job_id)
-    expect(container.textContent).not.toContain('Open-Science will check again')
+    expect(container.textContent).not.toContain('ClinArc will check again')
     expect(container.querySelector('[data-testid="job-cancel"]')).toBeNull()
   })
 
@@ -588,9 +588,7 @@ describe('JobDetailModal — detail view', () => {
     })
 
     expect(container.textContent).toContain('Unable to load remote jobs.')
-    expect(container.textContent).toContain(
-      'Harvest pending. Open-Science will retry automatically.'
-    )
+    expect(container.textContent).toContain('Harvest pending. ClinArc will retry automatically.')
     const retry = Array.from(container.querySelectorAll('button')).find(
       (button) => button.textContent === 'Retry'
     )

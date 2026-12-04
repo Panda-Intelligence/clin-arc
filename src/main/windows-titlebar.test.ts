@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { APP } from '../shared/app-config'
+
+const originalDocumentationUrl = APP.links.docs
+afterEach(() => Object.assign(APP.links, { docs: originalDocumentationUrl }))
 import type { BrowserWindow, IpcMainInvokeEvent, MenuItemConstructorOptions } from 'electron'
 import { WINDOWS_TITLEBAR_LABELS, type WindowsTitleBarMenuRequest } from '../shared/window-controls'
 
@@ -173,6 +177,30 @@ describe('Windows title bar native adapter', () => {
     mocks.handlers.get('window:update-titlebar')!(event, { color: 'red', symbolColor: '#abcdef' })
     expect(window.setTitleBarOverlay).toHaveBeenCalledTimes(1)
   })
+  it('disables unavailable documentation without an action while preserving GitHub', async () => {
+    Object.assign(APP.links, { docs: undefined })
+    const { event } = install()
+    const selected = show(event, request('help'))
+    expect(items()[0]).toMatchObject({ label: 'localized Documentation', enabled: false })
+    expect(items()[0].click).toBeUndefined()
+    expect(items()[1].enabled).toBe(true)
+    ;(items()[1].click as () => void)()
+    expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith(APP.links.githubRepo)
+    dismiss()
+    await selected
+  })
+
+  it('opens configured documentation through the existing native external-link owner', async () => {
+    Object.assign(APP.links, { docs: 'https://docs.clinarc.example/' })
+    const { event } = install()
+    const selected = show(event, request('help'))
+    expect(items()[0].enabled).toBe(true)
+    ;(items()[0].click as () => void)()
+    expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith('https://docs.clinarc.example/')
+    dismiss()
+    await selected
+  })
+
   it('rejects untrusted frames, secondary windows, invalid groups, anchors and labels', () => {
     const { event } = install()
     expect(show({ ...event, senderFrame: {} } as IpcMainInvokeEvent)).toBeNull()

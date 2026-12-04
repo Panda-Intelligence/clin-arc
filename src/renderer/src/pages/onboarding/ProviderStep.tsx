@@ -183,7 +183,7 @@ const QUICK_SUBSCRIPTIONS: Partial<
 > = {
   openai: {
     subscriptionKind: 'codex-subscription',
-    description: 'Use an existing Codex profile or sign in with a separate Open-Science profile.',
+    description: 'Use an existing Codex profile or sign in with a separate ClinArc profile.',
     subscriptionLabel: (t) => t('Use your eligible ChatGPT subscription')
   },
   anthropic: {
@@ -352,7 +352,7 @@ const ProviderStep = ({
   const validationMessage = typeof feedback === 'object' ? feedback.summary : feedback
   const codexImportFailure = (cause: unknown): OnboardingFailure => {
     const details = onboardingErrorMessage(cause, 'codex-shared')
-    const signIn = t('Sign in with Open-Science')
+    const signIn = t('Sign in with ClinArc')
     const summary =
       unwrapIpcErrorDetail(details) === CODEX_IMPORT_FILE_MISSING_MESSAGE
         ? t(
@@ -1191,7 +1191,7 @@ const ProviderStep = ({
               {t('Bring the AI you already use.')}
             </h1>
             <p className="mt-[0.35rem] text-[0.95rem] leading-[1.45] text-muted-foreground">
-              {t('Connect your AI account to start researching in Open-Science.')}
+              {t('Connect your AI account to start researching in ClinArc.')}
             </p>
             <p className="mt-[0.3rem] text-[0.95rem] leading-[1.2] text-muted-foreground">
               {t('Our catalog includes {{modelCount}} chat models.', {
@@ -1410,7 +1410,7 @@ const ProviderStep = ({
                                 >
                                   {mode === 'codex-shared'
                                     ? t('Import existing Codex sign-in')
-                                    : t('Sign in with Open-Science')}
+                                    : t('Sign in with ClinArc')}
                                 </Button>
                               ))}
                             </div>

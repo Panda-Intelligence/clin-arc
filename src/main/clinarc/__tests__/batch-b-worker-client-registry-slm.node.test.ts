@@ -21,12 +21,16 @@ test('Cloud Worker HTTP router & Desktop ClinArcControlPlaneClient handle Stripe
   const nowSec = Math.floor(Date.now() / 1000)
   const payload = JSON.stringify({
     id: 'evt_http_01',
-    type: 'checkout.session.completed',
+    type: 'customer.subscription.created',
+    created: nowSec,
     data: {
-      subscriptionId: 'sub_http_01',
-      customerId: 'cus_http_01',
-      status: 'active',
-      currentPeriodEndSec: nowSec + 7200
+      object: {
+        id: 'sub_http_01',
+        object: 'subscription',
+        customer: 'cus_http_01',
+        status: 'active',
+        current_period_end: nowSec + 7200
+      }
     }
   })
   const sig = createHmac('sha256', secret).update(`${nowSec}.${payload}`, 'utf8').digest('hex')
@@ -80,7 +84,10 @@ test('Cloud Worker HTTP router & Desktop ClinArcControlPlaneClient handle Stripe
     })
   )
   assert.equal(leaseResp.status, 200)
-  const leaseJson = (await leaseResp.json()) as { lease: Parameters<ClinArcControlPlaneClient['cacheOfflineLease']>[0]; publicKeyPem: string }
+  const leaseJson = (await leaseResp.json()) as {
+    lease: Parameters<ClinArcControlPlaneClient['cacheOfflineLease']>[0]
+    publicKeyPem: string
+  }
 
   // Desktop client pre-send guard + Worker fetch + offline fallback
   const onlineClient = new ClinArcControlPlaneClient({
@@ -131,9 +138,26 @@ test('EdcAdapterRegistry enforces license-ledger.json sandbox gate and LlamaCppO
 
   const spec = {
     studyOid: 'REG-01',
-    visits: [{ visitOid: 'V1', visitLabel: 'Day 1', nominalDay: 1, windowMinusDays: 0, windowPlusDays: 1, sourceQuoteId: 'Q1' }],
+    visits: [
+      {
+        visitOid: 'V1',
+        visitLabel: 'Day 1',
+        nominalDay: 1,
+        windowMinusDays: 0,
+        windowPlusDays: 1,
+        sourceQuoteId: 'Q1'
+      }
+    ],
     forms: [{ formOid: 'F1', formName: 'Vitals', repeating: false, sourceQuoteId: 'Q2' }],
-    fields: [{ formOid: 'F1', fieldOid: 'HR', questionText: 'Heart Rate', dataType: 'INTEGER' as const, sourceQuoteId: 'Q3' }],
+    fields: [
+      {
+        formOid: 'F1',
+        fieldOid: 'HR',
+        questionText: 'Heart Rate',
+        dataType: 'INTEGER' as const,
+        sourceQuoteId: 'Q3'
+      }
+    ],
     matrix: [{ visitOid: 'V1', formOid: 'F1', isConditional: false, sourceQuoteId: 'Q4' }]
   }
   const ravePkg = registry.exportWithGate({
@@ -148,7 +172,11 @@ test('EdcAdapterRegistry enforces license-ledger.json sandbox gate and LlamaCppO
   const defaultSlm = new LlamaCppOrVllmDisambiguator()
   assert.equal(defaultSlm.isEnabled, false)
   assert.equal(
-    defaultSlm.disambiguate({ leftText: 'Day 1', rightText: 'C1D1', contextCategory: 'VISIT_WINDOW_CONSISTENCY' }).state,
+    defaultSlm.disambiguate({
+      leftText: 'Day 1',
+      rightText: 'C1D1',
+      contextCategory: 'VISIT_WINDOW_CONSISTENCY'
+    }).state,
     'NEEDS_HUMAN_VERIFICATION'
   )
 })

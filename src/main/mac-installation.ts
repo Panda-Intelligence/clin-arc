@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 import { basename, dirname, join, resolve } from 'node:path'
 import { app, BrowserWindow, shell } from 'electron'
 
+import { APP } from '../shared/app-config'
 import {
   MAC_INSTALLATION_ASSISTANT_ACTION_CHANNEL,
   MAC_INSTALLATION_ASSISTANT_RESULT_CHANNEL,
@@ -179,7 +180,7 @@ export const showMacInstallationGuidance = (reason: 'startup' | 'update'): Promi
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
-    title: 'Open-Science',
+    title: APP.name,
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 15, y: 15 },
     backgroundColor: '#fbfcfb',

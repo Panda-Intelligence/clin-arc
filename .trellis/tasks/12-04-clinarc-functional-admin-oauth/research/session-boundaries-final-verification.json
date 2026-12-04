@@ -1,0 +1,444 @@
+{
+  "checked_at": "2026-12-04T15:23:10.025365+08:00",
+  "repository": "/Users/isaac/workspace/AI/clin-arc",
+  "head": "3b526d05c3ee3cb563a7b872b54a7c655c8bcc4e",
+  "status": "implemented_and_targeted_verified",
+  "full_repository": "pending_W12A_and_final_integrated_candidate",
+  "source_hashes": {
+    "cloud-control-plane/scripts/dev-preview.mjs": "10c727ee0a8eee7c9d8e7a7ec956082cd37680266388b38db218095b38af93f3",
+    "cloud-control-plane/test/dev-preview.node.test.ts": "b64e0f65d827bc1618fd290bf4e0319a7d557c40dcdc9723c751218b96ba8c19",
+    "cloud-control-plane/README.md": "d70a0062e75bd45d24852e39091e85ed23467ce71581242bdcd628dda97b4c88",
+    "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.tsx": "c1bf424afd9b1b5059e7a18f16b60d7a1bb7721f8fe6ea142c96c9dc66947056",
+    "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.session.test.tsx": "45ff6055a6eaac51f8af6a2304eac95809fa29583b5c281771f81bd237c5a5dd",
+    "scripts/ci/module-impact/clinarc_check_track.json": "3382eaa44114b819e6675f85662e4539d7abaca7b8df1b546e779ae9284e25a7",
+    "scripts/ci/module-runtime-consumers.json": "6355c925a6b175f40c70b976f6c0bf31dd3a2638f8dcaf5f219828324cfb0499"
+  },
+  "counts": {
+    "clinical_and_cloud_native": 123,
+    "license_ledger": 1,
+    "final_workbench_dom": 24,
+    "admin_http_regressions": 8,
+    "admin_dom": 26,
+    "i18n_guard": 777,
+    "native_node_bridge": 24,
+    "registration": 1802,
+    "global_lint_errors": 0,
+    "global_lint_prettier_warnings": 292
+  },
+  "integration": {
+    "before": {
+      "cloud-control-plane/scripts/dev-preview.mjs": "10c727ee0a8eee7c9d8e7a7ec956082cd37680266388b38db218095b38af93f3",
+      "cloud-control-plane/test/dev-preview.node.test.ts": "b64e0f65d827bc1618fd290bf4e0319a7d557c40dcdc9723c751218b96ba8c19",
+      "cloud-control-plane/README.md": "d70a0062e75bd45d24852e39091e85ed23467ce71581242bdcd628dda97b4c88",
+      "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.tsx": "c426adf6a3489e2cd728e516bc12335409b404d36c3018c106187c85fbc4341d",
+      "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.session.test.tsx": "4273dc40fef079fa617bfeb5b41717cd09fe917eaacb3afd483b9f6205275a3f"
+    },
+    "results": [
+      {
+        "name": "track-new-tests",
+        "command": [
+          "git",
+          "add",
+          "--",
+          "cloud-control-plane/test/dev-preview.node.test.ts",
+          "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.session.test.tsx"
+        ],
+        "started_at": "2026-12-04T15:06:38.767565+08:00",
+        "finished_at": "2026-12-04T15:06:38.798323+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/integration-track-new-tests.log"
+      },
+      {
+        "name": "generate-consumers",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "run",
+          "generate:module-consumers"
+        ],
+        "started_at": "2026-12-04T15:06:38.799776+08:00",
+        "finished_at": "2026-12-04T15:06:52.347999+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/integration-generate-consumers.log"
+      },
+      {
+        "name": "check-consumers",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "run",
+          "check:module-consumers"
+        ],
+        "started_at": "2026-12-04T15:06:52.349922+08:00",
+        "finished_at": "2026-12-04T15:07:03.135955+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/integration-check-consumers.log"
+      },
+      {
+        "name": "ownership",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/node",
+          "scripts/ci/audit-module-ownership.mjs"
+        ],
+        "started_at": "2026-12-04T15:07:03.136959+08:00",
+        "finished_at": "2026-12-04T15:07:06.999848+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/integration-ownership.log"
+      },
+      {
+        "name": "root-typecheck",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "run",
+          "typecheck"
+        ],
+        "started_at": "2026-12-04T15:07:07.000891+08:00",
+        "finished_at": "2026-12-04T15:07:24.281580+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/integration-root-typecheck.log"
+      },
+      {
+        "name": "clinical-node",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "run",
+          "clinarc:test"
+        ],
+        "started_at": "2026-12-04T15:07:24.284439+08:00",
+        "finished_at": "2026-12-04T15:07:27.798971+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/integration-clinical-node.log"
+      },
+      {
+        "name": "license-ledger",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/node",
+          "--test",
+          "test/config/clinarc-license-ledger.node.test.ts"
+        ],
+        "started_at": "2026-12-04T15:07:27.800341+08:00",
+        "finished_at": "2026-12-04T15:07:27.894804+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/integration-license-ledger.log"
+      },
+      {
+        "name": "cloud-typecheck",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "--prefix",
+          "cloud-control-plane",
+          "run",
+          "typecheck"
+        ],
+        "started_at": "2026-12-04T15:07:27.896106+08:00",
+        "finished_at": "2026-12-04T15:07:30.825156+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/integration-cloud-typecheck.log"
+      },
+      {
+        "name": "cloud-build",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "--prefix",
+          "cloud-control-plane",
+          "run",
+          "build"
+        ],
+        "started_at": "2026-12-04T15:07:30.826033+08:00",
+        "finished_at": "2026-12-04T15:07:33.224586+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/integration-cloud-build.log"
+      },
+      {
+        "name": "dom-and-node-bridge",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "test",
+          "--",
+          "--maxWorkers=2",
+          "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.session.test.tsx",
+          "cloud-control-plane/dashboard/AdminApp.test.tsx",
+          "cloud-control-plane/dashboard/ControlPlaneDashboard.test.tsx",
+          "test/config/clinarc-node-suites.test.ts",
+          "src/renderer/src/i18n/resources.test.ts",
+          "--reporter=default",
+          "--reporter=json",
+          "--outputFile=/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/combined-vitest.json"
+        ],
+        "started_at": "2026-12-04T15:07:33.225488+08:00",
+        "finished_at": "2026-12-04T15:07:56.122706+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/integration-dom-and-node-bridge.log"
+      },
+      {
+        "name": "registration",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "test",
+          "--",
+          "--config",
+          "scripts/ci/vitest.registration.config.ts",
+          "--maxWorkers=2"
+        ],
+        "started_at": "2026-12-04T15:07:56.123907+08:00",
+        "finished_at": "2026-12-04T15:08:39.199636+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/integration-registration.log"
+      },
+      {
+        "name": "root-lint",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "run",
+          "lint"
+        ],
+        "started_at": "2026-12-04T15:08:39.201634+08:00",
+        "finished_at": "2026-12-04T15:14:31.013889+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/integration-root-lint.log"
+      },
+      {
+        "name": "diff-check",
+        "command": [
+          "git",
+          "diff",
+          "--check"
+        ],
+        "started_at": "2026-12-04T15:14:31.016997+08:00",
+        "finished_at": "2026-12-04T15:14:31.258912+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/integration-diff-check.log"
+      }
+    ],
+    "after": {
+      "cloud-control-plane/scripts/dev-preview.mjs": "10c727ee0a8eee7c9d8e7a7ec956082cd37680266388b38db218095b38af93f3",
+      "cloud-control-plane/test/dev-preview.node.test.ts": "b64e0f65d827bc1618fd290bf4e0319a7d557c40dcdc9723c751218b96ba8c19",
+      "cloud-control-plane/README.md": "d70a0062e75bd45d24852e39091e85ed23467ce71581242bdcd628dda97b4c88",
+      "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.tsx": "c426adf6a3489e2cd728e516bc12335409b404d36c3018c106187c85fbc4341d",
+      "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.session.test.tsx": "4273dc40fef079fa617bfeb5b41717cd09fe917eaacb3afd483b9f6205275a3f"
+    },
+    "complete": true,
+    "success": true,
+    "source_stable": true
+  },
+  "final_desktop": {
+    "before": {
+      "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.tsx": "c1bf424afd9b1b5059e7a18f16b60d7a1bb7721f8fe6ea142c96c9dc66947056",
+      "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.session.test.tsx": "45ff6055a6eaac51f8af6a2304eac95809fa29583b5c281771f81bd237c5a5dd"
+    },
+    "results": [
+      {
+        "name": "desktop-catalog-final",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/node",
+          "node_modules/vitest/vitest.mjs",
+          "run",
+          "--maxWorkers=1",
+          "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.session.test.tsx"
+        ],
+        "started_at": "2026-12-04T15:16:25.439277+08:00",
+        "finished_at": "2026-12-04T15:16:32.091682+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/desktop-catalog-final.log"
+      },
+      {
+        "name": "desktop-catalog-scoped-lint",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/node",
+          "node_modules/eslint/bin/eslint.js",
+          "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.tsx",
+          "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.session.test.tsx"
+        ],
+        "started_at": "2026-12-04T15:16:32.092032+08:00",
+        "finished_at": "2026-12-04T15:16:36.838340+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/desktop-catalog-scoped-lint.log"
+      },
+      {
+        "name": "desktop-catalog-diff-check",
+        "command": [
+          "git",
+          "diff",
+          "--check",
+          "--",
+          "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.tsx",
+          "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.session.test.tsx"
+        ],
+        "started_at": "2026-12-04T15:16:36.839016+08:00",
+        "finished_at": "2026-12-04T15:16:36.886957+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/desktop-catalog-diff-check.log"
+      }
+    ],
+    "after": {
+      "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.tsx": "c1bf424afd9b1b5059e7a18f16b60d7a1bb7721f8fe6ea142c96c9dc66947056",
+      "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.session.test.tsx": "45ff6055a6eaac51f8af6a2304eac95809fa29583b5c281771f81bd237c5a5dd"
+    }
+  },
+  "final_followup": {
+    "before": {
+      "cloud-control-plane/scripts/dev-preview.mjs": "10c727ee0a8eee7c9d8e7a7ec956082cd37680266388b38db218095b38af93f3",
+      "cloud-control-plane/test/dev-preview.node.test.ts": "b64e0f65d827bc1618fd290bf4e0319a7d557c40dcdc9723c751218b96ba8c19",
+      "cloud-control-plane/README.md": "d70a0062e75bd45d24852e39091e85ed23467ce71581242bdcd628dda97b4c88",
+      "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.tsx": "c1bf424afd9b1b5059e7a18f16b60d7a1bb7721f8fe6ea142c96c9dc66947056",
+      "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.session.test.tsx": "45ff6055a6eaac51f8af6a2304eac95809fa29583b5c281771f81bd237c5a5dd"
+    },
+    "after": {
+      "cloud-control-plane/scripts/dev-preview.mjs": "10c727ee0a8eee7c9d8e7a7ec956082cd37680266388b38db218095b38af93f3",
+      "cloud-control-plane/test/dev-preview.node.test.ts": "b64e0f65d827bc1618fd290bf4e0319a7d557c40dcdc9723c751218b96ba8c19",
+      "cloud-control-plane/README.md": "d70a0062e75bd45d24852e39091e85ed23467ce71581242bdcd628dda97b4c88",
+      "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.tsx": "c1bf424afd9b1b5059e7a18f16b60d7a1bb7721f8fe6ea142c96c9dc66947056",
+      "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.session.test.tsx": "45ff6055a6eaac51f8af6a2304eac95809fa29583b5c281771f81bd237c5a5dd"
+    },
+    "source_stable": true,
+    "results": [
+      {
+        "name": "track-final-dom",
+        "command": [
+          "git",
+          "add",
+          "--",
+          "src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.session.test.tsx"
+        ],
+        "started_at": "2026-12-04T15:18:12.166300+08:00",
+        "finished_at": "2026-12-04T15:18:12.223901+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/track-final-dom.log"
+      },
+      {
+        "name": "final-web-typecheck",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "run",
+          "typecheck:web:compiled"
+        ],
+        "started_at": "2026-12-04T15:18:12.224996+08:00",
+        "finished_at": "2026-12-04T15:18:29.527138+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/final-web-typecheck.log"
+      },
+      {
+        "name": "final-generate-consumers",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "run",
+          "generate:module-consumers"
+        ],
+        "started_at": "2026-12-04T15:18:29.530834+08:00",
+        "finished_at": "2026-12-04T15:18:47.054909+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/final-generate-consumers.log"
+      },
+      {
+        "name": "final-check-consumers",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/npm",
+          "run",
+          "check:module-consumers"
+        ],
+        "started_at": "2026-12-04T15:18:47.056363+08:00",
+        "finished_at": "2026-12-04T15:18:59.875481+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/final-check-consumers.log"
+      },
+      {
+        "name": "final-diff-check",
+        "command": [
+          "git",
+          "diff",
+          "--check"
+        ],
+        "started_at": "2026-12-04T15:18:59.876698+08:00",
+        "finished_at": "2026-12-04T15:19:00.416717+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/session-boundaries/final-diff-check.log"
+      }
+    ],
+    "complete": true,
+    "success": true,
+    "prior_integration": "integration-validation.json",
+    "final_desktop": "desktop-catalog-final.json"
+  },
+  "admin_preview": {
+    "results": [
+      {
+        "name": "format",
+        "command": [
+          "/Users/isaac/workspace/AI/clin-arc/node_modules/.bin/prettier",
+          "--write",
+          "cloud-control-plane/scripts/dev-preview.mjs",
+          "cloud-control-plane/test/dev-preview.node.test.ts"
+        ],
+        "started_at": "2026-12-04T14:57:59.442100+08:00",
+        "finished_at": "2026-12-04T14:57:59.594073+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/admin-preview/format.log"
+      },
+      {
+        "name": "node",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/node",
+          "--test",
+          "cloud-control-plane/test/dev-preview.node.test.ts"
+        ],
+        "started_at": "2026-12-04T14:57:59.595027+08:00",
+        "finished_at": "2026-12-04T14:58:00.727503+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/admin-preview/node.log"
+      },
+      {
+        "name": "lint",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/node",
+          "node_modules/eslint/bin/eslint.js",
+          "cloud-control-plane/scripts/dev-preview.mjs",
+          "cloud-control-plane/test/dev-preview.node.test.ts",
+          "--no-cache"
+        ],
+        "started_at": "2026-12-04T14:58:00.728133+08:00",
+        "finished_at": "2026-12-04T14:58:02.219272+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/admin-preview/lint.log"
+      },
+      {
+        "name": "typecheck",
+        "command": [
+          "/Users/isaac/.nvm/versions/node/v24.12.0/bin/node",
+          "cloud-control-plane/node_modules/typescript/bin/tsc",
+          "--noEmit",
+          "-p",
+          "cloud-control-plane/tsconfig.json"
+        ],
+        "started_at": "2026-12-04T14:58:02.220001+08:00",
+        "finished_at": "2026-12-04T14:58:04.638820+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/admin-preview/typecheck.log"
+      },
+      {
+        "name": "diff-check",
+        "command": [
+          "git",
+          "diff",
+          "--check",
+          "--",
+          "cloud-control-plane/scripts/dev-preview.mjs",
+          "cloud-control-plane/README.md"
+        ],
+        "started_at": "2026-12-04T14:58:04.639614+08:00",
+        "finished_at": "2026-12-04T14:58:04.655441+08:00",
+        "exitCode": 0,
+        "log": "/Users/isaac/workspace/AI/clin-arc/.codex/clinarc-functional-admin-oauth/admin-preview/diff-check.log"
+      }
+    ],
+    "hashes": {
+      "cloud-control-plane/scripts/dev-preview.mjs": "10c727ee0a8eee7c9d8e7a7ec956082cd37680266388b38db218095b38af93f3",
+      "cloud-control-plane/test/dev-preview.node.test.ts": "b64e0f65d827bc1618fd290bf4e0319a7d557c40dcdc9723c751218b96ba8c19",
+      "cloud-control-plane/README.md": "d70a0062e75bd45d24852e39091e85ed23467ce71581242bdcd628dda97b4c88"
+    }
+  },
+  "independent_review": {
+    "admin_preview": "passed by w12a_current_state",
+    "desktop": "passed by admin_next_function after list sequence fix"
+  },
+  "live_provider_consent": "not_run",
+  "packaged_desktop_acceptance": "not_run",
+  "commit_push_deploy": "not_performed"
+}

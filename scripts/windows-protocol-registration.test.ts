@@ -31,7 +31,9 @@ describe('Windows installer protocol association', () => {
     )
     expect(install).not.toContain('isUpdated')
     expect(install).not.toContain('IfSilent')
-    expect(install).toContain(`WriteRegStr HKCU "${key}" "" "URL:Open-Science"`)
+    expect(install).toContain(
+      `WriteRegStr HKCU "${key}" "" "URL:\${OPEN_SCIENCE_DIAGNOSTIC_PRODUCT}"`
+    )
     expect(install).toContain(`WriteRegStr HKCU "${key}" "URL Protocol" ""`)
     expect(install).toContain(
       `WriteRegStr HKCU "${key}\\shell\\open\\command" "" '"$INSTDIR\\\${APP_EXECUTABLE_FILENAME}" "%1"'`

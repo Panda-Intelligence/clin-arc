@@ -495,43 +495,54 @@ const GeneralPanel = (): React.JSX.Element => {
 
       <SettingsSection
         title={t('Enjoying {{appName}}?', { appName: APP.name })}
-        description={t(
-          "It's free and open source. Star it on GitHub to help others find it, and come build in public with us on Discord and X. Thanks for being here."
-        )}
+        description={t('Follow {{appName}} development and share feedback on GitHub.', {
+          appName: APP.name
+        })}
         aria-label={t('Community')}
       >
         <div className="flex flex-wrap items-center gap-2">
           <GitHubStarBadge className="border border-border" />
-          <a
-            href={APP.links.discord}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={t('Join the {{appName}} community on Discord', { appName: APP.name })}
-            className={socialLinkClassName}
-          >
-            <DiscordMark className="size-4" />
-            Discord
-          </a>
-          <a
-            href={APP.links.x}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={t('Follow {{appName}} on X', { appName: APP.name })}
-            className={socialLinkClassName}
-          >
-            <XMark className="size-4" />X
-          </a>
-          <a
-            href={APP.links.website}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={t('Open the {{appName}} website', { appName: APP.name })}
-            className={socialLinkClassName}
-          >
-            <Globe className="size-4" strokeWidth={2} aria-hidden="true" />
-            {t('Website')}
-          </a>
+          {APP.links.discord ? (
+            <a
+              href={APP.links.discord}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={t('Join the {{appName}} community on Discord', { appName: APP.name })}
+              className={socialLinkClassName}
+            >
+              <DiscordMark className="size-4" />
+              Discord
+            </a>
+          ) : null}
+          {APP.links.x ? (
+            <a
+              href={APP.links.x}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={t('Follow {{appName}} on X', { appName: APP.name })}
+              className={socialLinkClassName}
+            >
+              <XMark className="size-4" />X
+            </a>
+          ) : null}
+          {APP.links.website ? (
+            <a
+              href={APP.links.website}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={t('Open the {{appName}} website', { appName: APP.name })}
+              className={socialLinkClassName}
+            >
+              <Globe className="size-4" strokeWidth={2} aria-hidden="true" />
+              {t('Website')}
+            </a>
+          ) : null}
         </div>
+        {!APP.links.website && !APP.links.discord && !APP.links.x ? (
+          <p className="mt-3 text-xs text-muted-foreground">
+            {t('Website and community links are not configured.')}
+          </p>
+        ) : null}
       </SettingsSection>
     </div>
   )

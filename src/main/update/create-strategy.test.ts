@@ -29,6 +29,20 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] },
   shell: { openExternal: vi.fn(async () => {}), openPath: vi.fn(async () => '') }
 }))
+// These composition cases exercise configured update paths; the product source may be unpublished.
+vi.mock('../../shared/app-config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../shared/app-config')>()
+  return {
+    ...actual,
+    APP: {
+      ...actual.APP,
+      update: {
+        manifestUrl: 'https://updates.example.test/app/stable/version.json',
+        downloadPage: 'https://clinarc.example.test/download'
+      }
+    }
+  }
+})
 vi.mock('electron-updater', () => ({
   AppImageUpdater: class {},
   DebUpdater: class {},

@@ -1,6 +1,18 @@
 import { afterEach, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -121,6 +133,67 @@ it('keeps runtime implementations and declarations, mocks and require.resolve ed
     'value.d.mts',
     'value.mjs'
   ])
+})
+
+it('analyzes a linked trusted install without executing candidate configuration', () => {
+  const { root, write, git } = fixture()
+  const marker = join(root, 'executed')
+  write('entry.ts', "import './local'")
+  write('local.ts', 'export const local = 1')
+  write(
+    '.dependency-cruiser.mjs',
+    `import {writeFileSync} from 'node:fs';writeFileSync(${JSON.stringify(marker)},'executed');throw Error('candidate executed')`
+  )
+  git('add', '.')
+  git('commit', '--quiet', '-m', 'test(snapshot): add linked-install fixture')
+  const revision = git('rev-parse', 'HEAD')
+
+  const trustedTool = mkdtempSync(join(tmpdir(), 'impact-linked-tool-'))
+  temporary.push(trustedTool)
+  const linkedPackage = join(trustedTool, 'packages', 'test-impact')
+  mkdirSync(linkedPackage, { recursive: true })
+  cpSync(fileURLToPath(new URL('../dist', import.meta.url)), join(linkedPackage, 'dist'), {
+    recursive: true
+  })
+  copyFileSync(new URL('../package.json', import.meta.url), join(linkedPackage, 'package.json'))
+
+  // 复用可信工具的真实安装，仅在工具包外建立同根目录别名，重现工作树共享依赖布局。
+  const searchRoots = createRequire(import.meta.url).resolve.paths('dependency-cruiser') ?? []
+  const dependencies = ['dependency-cruiser', 'typescript']
+    .map((specifier) => {
+      const index = searchRoots.findIndex((directory) =>
+        existsSync(join(directory, specifier, 'package.json'))
+      )
+      if (index === -1) throw new Error(`Missing declared analyzer dependency: ${specifier}`)
+      return { index, directory: realpathSync(searchRoots[index]) }
+    })
+    .sort((left, right) => left.index - right.index)
+  const installations = [...new Set(dependencies.map(({ directory }) => directory))]
+  const parents = [join(trustedTool, 'packages'), trustedTool]
+  for (const [index, installation] of installations.entries()) {
+    symlinkSync(
+      installation,
+      join(parents[index], 'node_modules'),
+      process.platform === 'win32' ? 'junction' : 'dir'
+    )
+  }
+
+  const report = JSON.parse(
+    execFileSync(
+      process.execPath,
+      [join(linkedPackage, 'dist', 'cli.js'), '--repository', root, '--revision', revision],
+      { cwd: root, encoding: 'utf8' }
+    )
+  ) as StaticImpactReport
+  expect(report.revision).toBe(revision)
+  expect(report.canPruneTests).toBe(false)
+  expect(report.engine).toEqual({ name: 'dependency-cruiser', version: '18.6.0' })
+  expect(report.files.find((file) => file.path === 'entry.ts')).toEqual({
+    path: 'entry.ts',
+    dependencies: ['local.ts'],
+    unresolved: []
+  })
+  expect(existsSync(marker)).toBe(false)
 })
 
 it('rejects outside targets and ignores inherited loaders without masking unresolved dependencies', async () => {

@@ -7,9 +7,7 @@ export const MANDATORY_EDC_DRAFT_BANNER =
   '规格草稿 / 候选配置（Draft Specification — 非生产直导包）' as const
 
 export type EdcVerificationTier =
-  | 'TIER1_STRUCTURAL'
-  | 'TIER2_SME_SEMANTIC'
-  | 'TIER3_AUTHORIZED_SANDBOX_ROUNDTRIP'
+  'TIER1_STRUCTURAL' | 'TIER2_SME_SEMANTIC' | 'TIER3_AUTHORIZED_SANDBOX_ROUNDTRIP'
 
 export type EdcTargetReadiness =
   | 'STRUCTURAL_INVALID'
@@ -20,9 +18,11 @@ export type EdcTargetReadiness =
 export interface EdcDraftVisit {
   readonly visitOid: string
   readonly visitLabel: string
-  readonly nominalDay: number
-  readonly windowMinusDays: number
-  readonly windowPlusDays: number
+  readonly nominalDay?: number
+  readonly windowMinusDays?: number
+  readonly windowPlusDays?: number
+  readonly timepointText?: string
+  readonly anchorEvent?: string
   readonly footnoteSummary?: string
   readonly sourceQuoteId: string
 }
@@ -30,7 +30,7 @@ export interface EdcDraftVisit {
 export interface EdcDraftForm {
   readonly formOid: string
   readonly formName: string
-  readonly repeating: boolean
+  readonly repeating?: boolean
   readonly sourceQuoteId: string
 }
 
@@ -63,6 +63,8 @@ export interface SandboxVerificationReceipt {
   readonly targetVersion: string
   readonly partnerGrantId: string
   readonly importJobSha256: string
+  readonly studyOid?: string
+  readonly exportSha256?: string
 }
 
 export interface EdcExportedFile {
@@ -87,7 +89,11 @@ function csvCell(val: string | number | boolean | undefined): string {
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
 
-function toCsvFile(filename: string, headers: readonly string[], rows: readonly (readonly (string | number | boolean | undefined)[])[]): EdcExportedFile {
+function toCsvFile(
+  filename: string,
+  headers: readonly string[],
+  rows: readonly (readonly (string | number | boolean | undefined)[])[]
+): EdcExportedFile {
   const content = `\uFEFF# ${MANDATORY_EDC_DRAFT_BANNER}\r\n${headers.map(csvCell).join(',')}\r\n${rows
     .map((r) => r.map(csvCell).join(','))
     .join('\r\n')}\r\n`
@@ -100,18 +106,36 @@ export function validateStructuralIntegrity(spec: EdcStudyDraftSpec): string[] {
   const visitIds = new Set(spec.visits.map((v) => v.visitOid))
   const formIds = new Set(spec.forms.map((f) => f.formOid))
 
+  if (!spec.studyOid.trim()) issues.push('StudyOID is required')
+  if (spec.visits.length === 0) issues.push('At least one source-backed visit is required')
+  if (spec.forms.length === 0) issues.push('At least one source-backed form is required')
+  if (visitIds.size !== spec.visits.length) issues.push('Duplicate visit OID')
+  if (formIds.size !== spec.forms.length) issues.push('Duplicate form OID')
+
   for (const v of spec.visits) {
     if (!v.sourceQuoteId.trim()) issues.push(`Visit ${v.visitOid} missing sourceQuoteId`)
+    if (!v.visitOid.trim() || !v.visitLabel.trim()) issues.push('Visit OID and label are required')
+    if (v.nominalDay !== undefined && !Number.isFinite(v.nominalDay))
+      issues.push(`Visit ${v.visitOid} has invalid nominal day`)
+    for (const window of [v.windowMinusDays, v.windowPlusDays]) {
+      if (window !== undefined && (!Number.isFinite(window) || window < 0))
+        issues.push(`Visit ${v.visitOid} has invalid window`)
+    }
+  }
+  for (const form of spec.forms) {
+    if (!form.sourceQuoteId.trim()) issues.push(`Form ${form.formOid} missing sourceQuoteId`)
   }
   for (const f of spec.fields) {
-    if (!formIds.has(f.formOid)) issues.push(`Field ${f.fieldOid} references unknown form ${f.formOid}`)
+    if (!formIds.has(f.formOid))
+      issues.push(`Field ${f.fieldOid} references unknown form ${f.formOid}`)
     if (!f.sourceQuoteId.trim()) issues.push(`Field ${f.fieldOid} missing sourceQuoteId`)
   }
   for (const m of spec.matrix) {
     if (!visitIds.has(m.visitOid) || !formIds.has(m.formOid)) {
       issues.push(`Matrix ${m.visitOid}@${m.formOid} has broken visit/form reference`)
     }
-    if (!m.sourceQuoteId.trim()) issues.push(`Matrix ${m.visitOid}@${m.formOid} missing sourceQuoteId`)
+    if (!m.sourceQuoteId.trim())
+      issues.push(`Matrix ${m.visitOid}@${m.formOid} missing sourceQuoteId`)
   }
   return issues
 }
@@ -134,7 +158,18 @@ export function exportGenericCsvDraftSpec(spec: EdcStudyDraftSpec): EdcExportPac
   const files: EdcExportedFile[] = [
     toCsvFile(
       'Visits.csv',
-      ['StudyOID', 'VisitOID', 'VisitLabel', 'NominalDay', 'WindowMinusDays', 'WindowPlusDays', 'FootnoteSummary', 'SourceQuoteId'],
+      [
+        'StudyOID',
+        'VisitOID',
+        'VisitLabel',
+        'NominalDay',
+        'WindowMinusDays',
+        'WindowPlusDays',
+        'FootnoteSummary',
+        'SourceQuoteId',
+        'TimepointText',
+        'AnchorEvent'
+      ],
       spec.visits.map((v) => [
         spec.studyOid,
         v.visitOid,
@@ -143,7 +178,9 @@ export function exportGenericCsvDraftSpec(spec: EdcStudyDraftSpec): EdcExportPac
         v.windowMinusDays,
         v.windowPlusDays,
         v.footnoteSummary,
-        v.sourceQuoteId
+        v.sourceQuoteId,
+        v.timepointText,
+        v.anchorEvent
       ])
     ),
     toCsvFile(
@@ -182,7 +219,7 @@ export function exportGenericCsvDraftSpec(spec: EdcStudyDraftSpec): EdcExportPac
     banner: MANDATORY_EDC_DRAFT_BANNER,
     highestPassedTier: 'TIER1_STRUCTURAL',
     readiness: 'DRAFT_SPECIFICATION_READY',
-    productionClaimBlocked: false,
+    productionClaimBlocked: true,
     files,
     issues: []
   }
@@ -193,6 +230,7 @@ export function exportVendorPluginDraft(options: {
   spec: EdcStudyDraftSpec
   smeReviewed?: boolean
   sandboxReceipt?: SandboxVerificationReceipt
+  targetVersion?: string
   claimProductionReady?: boolean
 }): EdcExportPackage {
   // Veeva Vault CDMS deprecated standard unextended CDISC ODM study import as legacy since 19R3 (Dec 2019).
@@ -223,24 +261,11 @@ export function exportVendorPluginDraft(options: {
     }
   }
 
-  const hasValidSandboxReceipt = Boolean(
-    options.sandboxReceipt &&
-      options.sandboxReceipt.partnerGrantId.trim().length >= 6 &&
-      /^[a-f0-9]{64}$/.test(options.sandboxReceipt.importJobSha256)
+  const xmlStudyOid = options.spec.studyOid.replace(
+    /[<>&"']/g,
+    (value) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[value]!
   )
-
-  const highestPassedTier: EdcVerificationTier =
-    options.smeReviewed && hasValidSandboxReceipt
-      ? 'TIER3_AUTHORIZED_SANDBOX_ROUNDTRIP'
-      : options.smeReviewed
-        ? 'TIER2_SME_SEMANTIC'
-        : 'TIER1_STRUCTURAL'
-
-  const readiness: EdcTargetReadiness =
-    highestPassedTier === 'TIER3_AUTHORIZED_SANDBOX_ROUNDTRIP'
-      ? 'SANDBOX_ROUNDTRIP_VERIFIED'
-      : 'EXPERIMENTAL_UNVERIFIED_TARGET'
-
+  const xmlContent = `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${MANDATORY_EDC_DRAFT_BANNER} -->\n<ODM xmlns:veeva="urn:veeva:vault:cdms:extended-odm" StudyOID="${xmlStudyOid}"/>\n`
   const payload =
     options.vendor === 'MEDIDATA_RAVE_ALS'
       ? toCsvFile(
@@ -256,17 +281,38 @@ export function exportVendorPluginDraft(options: {
         )
       : {
           filename: 'veeva_extended_odm_draft.xml',
-          content: `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${MANDATORY_EDC_DRAFT_BANNER} -->\n<ODM xmlns:veeva="urn:veeva:vault:cdms:extended-odm" StudyOID="${options.spec.studyOid}"/>\n`,
-          sha256: createHash('sha256').update(options.spec.studyOid, 'utf8').digest('hex')
+          content: xmlContent,
+          sha256: createHash('sha256').update(xmlContent, 'utf8').digest('hex')
         }
+
+  // These adapters generate draft templates, not complete production import packages.
+  // A caller-supplied receipt is not a trusted verification result and can never grant Tier 3.
+  const receipt = options.sandboxReceipt
+  if (receipt) {
+    const expectedVendor =
+      options.vendor === 'MEDIDATA_RAVE_ALS' ? 'MEDIDATA_RAVE' : 'VEEVA_VAULT_CDMS'
+    if (receipt.targetVendor !== expectedVendor)
+      issues.push('Sandbox receipt target vendor does not match the adapter')
+    if (!options.targetVersion || receipt.targetVersion !== options.targetVersion)
+      issues.push('Sandbox receipt target version is not bound to this export')
+    if (receipt.studyOid !== options.spec.studyOid)
+      issues.push('Sandbox receipt study does not match this export')
+    if (receipt.exportSha256 !== payload.sha256)
+      issues.push('Sandbox receipt digest does not match the exported bytes')
+    if (!receipt.partnerGrantId.trim() || !/^[a-f0-9]{64}$/.test(receipt.importJobSha256))
+      issues.push('Sandbox receipt grant or import-job digest is invalid')
+    issues.push('Sandbox receipt is unverified: no trusted sandbox result verifier is configured')
+  }
+  if (options.claimProductionReady)
+    issues.push('Production readiness is unavailable for draft adapters')
 
   return {
     adapterId: options.vendor.toLowerCase(),
     banner: MANDATORY_EDC_DRAFT_BANNER,
-    highestPassedTier,
-    readiness,
-    productionClaimBlocked: Boolean(options.claimProductionReady && !hasValidSandboxReceipt),
+    highestPassedTier: options.smeReviewed ? 'TIER2_SME_SEMANTIC' : 'TIER1_STRUCTURAL',
+    readiness: 'EXPERIMENTAL_UNVERIFIED_TARGET',
+    productionClaimBlocked: true,
     files: [payload],
-    issues: []
+    issues
   }
 }

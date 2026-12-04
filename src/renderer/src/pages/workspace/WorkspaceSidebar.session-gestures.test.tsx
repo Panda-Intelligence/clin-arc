@@ -142,7 +142,7 @@ describe('WorkspaceSidebar mobile session gestures', () => {
     }
   })
 
-  it('closes the drawer like conversation export without opening the film’s target session', async () => {
+  it('closes the drawer for context-menu editing without opening the target session', async () => {
     const sidebar = await mountSessionGestureSidebar()
     const status = vi.fn(async () => ({}))
     const start = vi.fn()
@@ -150,12 +150,14 @@ describe('WorkspaceSidebar mobile session gestures', () => {
     try {
       const row = sidebar.container.querySelector<HTMLElement>('[data-session-id="second"]')!
       await act(async () => row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })))
-      await act(async () =>
-        document.querySelector<HTMLElement>('[data-action-id="research-explanation"]')?.click()
-      )
+      expect(document.querySelector('[data-action-id="research-explanation"]')).toBeNull()
+      const edit = document.querySelector<HTMLElement>('[data-action-id="edit"]')
+      expect(edit).not.toBeNull()
+      await act(async () => edit!.click())
+      expect(sidebar.onRenameSession).toHaveBeenCalledExactlyOnceWith(sidebar.sessions[1])
       expect(sidebar.container.querySelector('aside')?.hasAttribute('inert')).toBe(true)
-      expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Research film')
-      expect(status).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'second' }))
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
+      expect(status).not.toHaveBeenCalled()
       expect(start).not.toHaveBeenCalled()
       expect(sidebar.onOpenSession).not.toHaveBeenCalled()
     } finally {

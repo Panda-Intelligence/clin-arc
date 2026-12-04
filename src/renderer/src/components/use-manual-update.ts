@@ -10,6 +10,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import type { UpdateInstaller, UpdateStatus } from '../../../shared/update'
 import { useUpdateStore } from '@/stores/update-store'
+import { APP } from '../../../shared/app-config'
 
 export type ManualUpdateController = {
   guideOpen: boolean
@@ -124,7 +125,11 @@ export const useManualUpdate = (open: boolean): ManualUpdateController => {
           setInspected({ key: target, installer: null })
           setFeedback({
             key: target,
-            text: t('The installer is unavailable. Download it from the website.')
+            text: APP.update.downloadPage
+              ? t('The installer is unavailable. Download it from the website.')
+              : t(
+                  'The installer is unavailable, and no download website is configured for this build.'
+                )
           })
         }
       } catch {

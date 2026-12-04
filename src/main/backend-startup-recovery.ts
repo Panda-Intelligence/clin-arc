@@ -1,6 +1,7 @@
 import { app, dialog, shell } from 'electron'
 import { dirname, isAbsolute, join } from 'node:path'
 import { readFileWithinLimit } from '@aipoch/durable-files'
+import { APP } from '../shared/app-config'
 import { resolveLocale } from '../shared/locale'
 import { DesktopBackendStartupError } from './backend-startup'
 import { credentialRecoveryMessage } from './credential-identity/recovery'
@@ -62,10 +63,10 @@ export async function recoverDesktopBackendStartup(
   while (true) {
     const { response } = await dialog.showMessageBox({
       type: 'error',
-      title: 'Open-Science',
+      title: APP.name,
       message: path
         ? translate('The configured data folder is unavailable.')
-        : translate('Open-Science could not start the backend.'),
+        : translate('ClinArc could not start the backend.'),
       detail,
       buttons: [
         ...(error.canRetry ? [translate('Retry startup')] : []),
@@ -81,7 +82,7 @@ export async function recoverDesktopBackendStartup(
       if (failure)
         await dialog.showMessageBox({
           type: 'error',
-          title: 'Open-Science',
+          title: APP.name,
           message: translate('Could not open the logs folder.'),
           detail: error.logs
         })

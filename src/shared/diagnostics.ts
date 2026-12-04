@@ -33,6 +33,7 @@ export const RENDERER_FAILURE_SURFACES = [
   'library',
   'marketplace',
   'workspace',
+  'clinarc-review',
   'settings',
   'onboarding',
   'unknown'
