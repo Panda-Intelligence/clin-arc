@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 1
+- **Total Sessions**: 2
 - **Last Active**: 2026-12-04
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~51 | Active |
+| `journal-1.md` | ~73 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 2 | 2026-12-04 | W11 browser verification and preview refresh | `333b330` | `clinarc/w11-kumo-admin-dashboard-complete` |
 | 1 | 2026-12-04 | W11 control-plane admin completion and bound renewal | `3e5fa37c725b96114d5d02e54bd1c07a12958bc1` | `clinarc/w11-kumo-admin-dashboard-complete` |
 <!-- @@@/auto:session-history -->
 
