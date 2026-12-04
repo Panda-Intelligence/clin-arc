@@ -41,8 +41,8 @@
     ".trellis/spec/backend/control-plane-contracts.md",
     "docs/clinarc/w11-validation-report.md"
   ],
-  "notes": "Local W11 implementation validated: ClinArc 62/62, scoped typechecks/build, offline audit and 12 HTTP checks. Interactive browser, unavailable root lint/Vitest and live Cloudflare release gates remain explicit follow-ups; see docs/clinarc/w11-validation-report.md.",
+  "notes": "Local W11 implementation validated: ClinArc 62/62, scoped typechecks/build, offline audit and 12 HTTP checks. Codex completed interactive browser validation on 2026-12-04, including admin operations, recovery, themes, mobile width and keyboard focus. Root lint/Vitest, packaged/full E2E and live Cloudflare release gates remain explicit follow-ups; see docs/clinarc/w11-validation-report.md.",
   "meta": {
-    "completion_disposition": "Implemented and integrated locally; environment-blocked browser/lint/Vitest and live-runtime release gates are recorded in the validation report."
+    "completion_disposition": "Implemented and integrated locally; real browser smoke completed on 2026-12-04. Unavailable root lint/Vitest, packaged/full E2E and live-runtime release gates are recorded in the validation report."
   }
 }

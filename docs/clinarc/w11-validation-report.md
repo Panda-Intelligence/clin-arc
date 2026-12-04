@@ -2,6 +2,8 @@
 
 Date: 2026-12-04 (Asia/Shanghai). Task identifier retains its original `12-03` creation date.
 
+执行与续接复核：Codex。2026-12-04 的续接复核补齐了真实浏览器操作、主题及窄屏检查。
+
 ## Scope and disposition
 
 This increment completes the local W11 admin/dashboard work on `clinarc/w11-kumo-admin-dashboard-complete`, based on `63dc0e4c4`, for integration into local `clinarc-main`. It includes the previously uncommitted audit/storage/validator work inspected at the start of the session.
@@ -54,7 +56,7 @@ The platform assumptions behind the D1/R2 design are documented in the [control-
 
 ## Verification evidence
 
-Final regression and type checks were run after the final seat-capacity race fix. The dashboard production build predates that backend-only fix; dashboard source changed afterward only to remove trailing blank lines.
+Final regression and type checks were run after the final seat-capacity race fix. During the 2026-12-04 continuation, the merged code at `75e81e89d` was rechecked with `npm run clinarc:test`, control-plane TypeScript, and a fresh dashboard production build. All passed; this continuation changes validation records only.
 
 | Check | Result | Scope / evidence |
 | --- | --- | --- |
@@ -64,6 +66,7 @@ Final regression and type checks were run after the final seat-capacity race fix
 | `npm --prefix cloud-control-plane run build` | PASS | Vite production dashboard assets |
 | `npm run clinarc:audit-offline` | PASS | `zeroNetworkEgressVerified: true`, 10 exported artifacts, 8 verified rules |
 | Real local HTTP smoke | PASS — 12 checks | Separate preview process, generated signing key, bearer auth, synthetic SQLite D1/R2 fixtures |
+| Interactive Chromium smoke | PASS | Actual dashboard forms, successful mutations, duplicate-publication error, network recovery, audit, themes, keyboard focus and narrow viewport; details below |
 | `git diff --check` | PASS | Whitespace validation |
 | Independent final review | APPROVED for bounded W11 scope | Backend races, accounting, audit atomicity, rule-object ownership, bootstrap, and impact coverage reviewed; desktop changes separately reviewed by the parent agent |
 
@@ -94,6 +97,24 @@ The initial combined verification process completed the five code/test gates suc
 
 The offline audit exercises the Node coordinator flow with socket/HTTP/DNS/fetch interception. It is not an operating-system packet capture or proof of the entire Electron renderer's network behavior.
 
+### Interactive browser continuation
+
+日期：2026-12-04；执行者：Codex。The Chrome DevTools connector became available during continuation. Checks used the built dashboard at `http://127.0.0.1:8788` and its synthetic local D1/R2 preview state:
+
+1. Selected an actual active subscription from the activation dialog; the selector offered only active/trialing subscriptions. Minted a code and observed the refreshed subscription row.
+2. Confirmed revocation through the UI; the row became `revoked` and its revoke button was disabled.
+3. Released the seeded workstation through its confirmation dialog. The seat list reached its explicit empty state and the original code's usage changed from `1 / 10` to `0 / 10`.
+4. Selected the active subscription in the lease dialog and signed a 72-hour lease; the success notification and audit row identified that subscription.
+5. Attempted to publish existing version `1.1.0`. HTTP 409 produced an actionable in-dialog message and retained the entered version. Corrected the version and published `1.3.0-rc.1` to canary; the UI reported eight rules. A browser fetch of the download returned HTTP 200, the matching version, eight rules and eight unique rule IDs.
+6. Confirmed the audit table contained mint, revoke, release, lease and publication operations.
+7. Emulated an offline network and clicked Refresh. The stale-snapshot warning appeared and mutation buttons were disabled. Restored networking and refreshed; the warning cleared and mutation buttons re-enabled.
+8. Inspected light/dark screenshots and the 390 × 844 mobile viewport. Document and body width stayed at 390 pixels; wide navigation/tables used their own scroll containers. The telemetry table showed four rows and the corpus ledger six rows.
+9. Closed the lease dialog with Escape, verified focus returned to its trigger, then pressed Tab and verified visible focus on Overview.
+
+The connector's fill operation appended to existing input values, so the corrected rule-version input was set with the native input value setter and bubbling input/change events before clicking the real submit button. This was an automation workaround; no product source was patched. Expected HTTP 409 and offline-network console errors were observed during the negative cases; no unrelated runtime error was found. Screenshots were inspected inline because the connector did not permit writing to the host repository path.
+
+After verification, the local preview was restarted to remove temporary browser-test mutations and restore the synthetic demonstration state. This was a local browser smoke check, not the packaged Electron or full browser E2E suite.
+
 ### Focused test impact
 
 - `cloud-control-plane/test/admin-operations.node.test.ts`: strict admin inputs, authorization, exact-code seat accounting, concurrency/interleaving, rollback/audit coupling, immutable rule publication and R2 ownership, stable/canary bootstrap, refresh binding.
@@ -106,7 +127,6 @@ The offline audit exercises the Node coordinator flow with socket/HTTP/DNS/fetch
 
 - Root `npm run lint` was attempted and exited 127 because `eslint` was not installed. Root `node_modules` is absent; control-plane dependencies are installed.
 - The root Vitest runner was unavailable, so the inherited renderer i18n guard and full upstream Vitest suite were not run. The two scoped TypeScript checks above do not replace a complete upstream typecheck.
-- The connected Browser tool could not obtain the originating browser context. No interactive browser clicks, layout inspection, or end-to-end browser test is claimed. HTML/assets, HTTP behavior, client contracts, and SSR rendering were checked separately.
 - Existing ClinArc paths are not registered in the inherited module-impact registry. The task did not modify protected CI policy; explicit scoped tests were selected and run. Registration and the full CI gates remain follow-up work before release.
 - Cloudflare D1/R2/Workers deployment was not exercised against a live account. Production bindings, signing keys, migration application, runtime compatibility, and failure behavior still need deployment-environment verification.
 - A complete packaged Electron build and clinical SME acceptance were not part of this increment.
@@ -117,7 +137,7 @@ The offline audit exercises the Node coordinator flow with socket/HTTP/DNS/fetch
 2. Coordinate desktop and Worker rollout: the refresh payload change is intentionally incompatible with subscription-only callers. Existing client caches without the required seat binding or installation seed must reactivate before they can renew.
 3. Existing signed leases retain their original validity and offline grace; do not present code revocation or seat release as immediate offline revocation.
 4. Observe publication failures and reconcile retained, unreferenced R2 objects when ownership could not be proven during cleanup.
-5. Complete the deferred CI, browser, and live Cloudflare gates before treating this local result as a release candidate.
+5. Complete the deferred CI, packaged-desktop/full browser E2E, and live Cloudflare gates before treating this local result as a release candidate.
 
 ## Local preview
 
