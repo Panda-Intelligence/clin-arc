@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { TrialEvidence } from './sponsor-design.ts'
+import type { TrialEvidence } from './study-records.ts'
 
 export const registryPhases = [
   'EARLY_PHASE1',

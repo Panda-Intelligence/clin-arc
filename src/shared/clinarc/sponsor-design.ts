@@ -1,39 +1,21 @@
 import { z } from 'zod'
+import {
+  studyText as text,
+  studyName as name,
+  projectId,
+  nctId,
+  trialEvidence as trial,
+  instrumentCandidate as instrument,
+  type TrialEvidence
+} from './study-records.ts'
 import type { StudyReference } from './study-reference.ts'
 import { ecoaCatalogEntry } from './ecoa-catalog.ts'
 import type { RegistrySearchRequest, RegistrySearchResult } from './registry-search.ts'
 
-const text = z.string().max(2000)
-const name = z.string().max(300)
-export const projectId = z.string().uuid()
+export { projectId } from './study-records.ts'
+export type { TrialEvidence, InstrumentCandidate } from './study-records.ts'
+
 export const revision = z.number().int().min(0).max(100000)
-const nctId = z.string().regex(/^NCT\d{8}$/)
-const trial = z
-  .object({
-    id: nctId,
-    title: name,
-    sponsor: name,
-    phase: name,
-    date: name,
-    primaryEndpoints: z.array(text).max(40),
-    decision: z.enum(['pending', 'include', 'exclude']),
-    rationale: text,
-    importedSha256: z
-      .string()
-      .regex(/^[0-9a-f]{64}$/)
-      .optional(),
-    registryProvenance: z
-      .object({
-        retrievedAt: z.string().datetime(),
-        sourceDataTimestamp: name,
-        condition: name,
-        phase: name.optional(),
-        status: name.optional()
-      })
-      .strict()
-      .optional()
-  })
-  .strict()
 export const fieldTypes = ['TEXT', 'INTEGER', 'FLOAT', 'DATE', 'CODELIST'] as const
 export const designField = z
   .object({
@@ -53,22 +35,6 @@ export const designField = z
     validation: text.optional()
   })
   .strict()
-const instrument = z
-  .object({
-    id: projectId,
-    name,
-    concept: name,
-    population: name,
-    language: name,
-    recall: name,
-    burden: name,
-    source: text,
-    permission: z.enum(['unverified', 'metadata', 'cleared']),
-    decision: z.enum(['candidate', 'selected', 'excluded']),
-    rationale: text
-  })
-  .strict()
-
 export const publicSummary = z
   .object({
     mode: z.enum(['model', 'deterministic']),
@@ -113,9 +79,7 @@ export const studyDesign = z
   })
 
 export type StudyDesign = z.infer<typeof studyDesign>
-export type TrialEvidence = z.infer<typeof trial>
 export type CrfField = z.infer<typeof designField>
-export type InstrumentCandidate = z.infer<typeof instrument>
 export const designSnapshot = z
   .object({
     revision: revision.positive(),

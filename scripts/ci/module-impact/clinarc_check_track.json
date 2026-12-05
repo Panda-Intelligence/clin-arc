@@ -138,7 +138,8 @@
     "scripts/clinarc-installed-reference-smoke.mjs",
     "src/renderer/src/pages/clinarc/StudyReferenceLink.test.tsx",
     "src/renderer/src/pages/clinarc/StudyReferenceLink.tsx",
-    "src/shared/clinarc/study-reference.ts"
+    "src/shared/clinarc/study-reference.ts",
+    "src/shared/clinarc/study-records.ts"
   ],
   "interfacePaths": [
     "cloud-control-plane/src/control-plane-core.ts",
@@ -200,7 +201,8 @@
     "src/main/clinarc/sponsor/design-dictionary-and-diff.node.test.ts",
     "src/shared/clinarc/sponsor-field-csv.ts",
     "src/shared/clinarc/sponsor-revision-diff.ts",
-    "src/shared/clinarc/study-reference.ts"
+    "src/shared/clinarc/study-reference.ts",
+    "src/shared/clinarc/study-records.ts"
   ],
   "consumerModules": [
     "desktop_composition",

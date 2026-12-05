@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { InstrumentCandidate } from './sponsor-design.ts'
+import type { InstrumentCandidate } from './study-records.ts'
 
 const short = z
   .string()
