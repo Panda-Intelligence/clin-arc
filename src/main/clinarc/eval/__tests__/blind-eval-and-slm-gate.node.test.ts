@@ -22,6 +22,7 @@ test('Blind evaluation attributes parser/rule gaps vs semantic ambiguity and enf
     })),
     {
       caseId: 'FN-PARSER',
+      reviewedErrorCause: 'PARSER_LAYOUT_ERROR',
       expectedFindingState: 'CONFLICT',
       actualFindingState: 'INSUFFICIENT_EVIDENCE',
       parseStatus: 'PARSE_DEGRADED',
@@ -29,6 +30,7 @@ test('Blind evaluation attributes parser/rule gaps vs semantic ambiguity and enf
     },
     {
       caseId: 'FN-SEM-1',
+      reviewedErrorCause: 'GENUINE_SEMANTIC_AMBIGUITY',
       expectedFindingState: 'CONFLICT',
       actualFindingState: 'NONE',
       parseStatus: 'PARSED_CLEAN',
@@ -36,6 +38,7 @@ test('Blind evaluation attributes parser/rule gaps vs semantic ambiguity and enf
     },
     {
       caseId: 'FN-SEM-2',
+      reviewedErrorCause: 'GENUINE_SEMANTIC_AMBIGUITY',
       expectedFindingState: 'NEEDS_HUMAN_VERIFICATION',
       actualFindingState: 'NONE',
       parseStatus: 'PARSED_CLEAN',
@@ -96,4 +99,26 @@ test('SLM backend rejects Cloudflare Workers AI BYO LoRA for Qwen and blocks ove
   })
   assert.equal(guarded.finalState, 'CONFLICT')
   assert.equal(guarded.overrideBlocked, true)
+})
+
+test('State downgrades and upgrades are errors for their own classes; empty denominators are unknown', () => {
+  const common = { caseId: 'one', parseStatus: 'PARSED_CLEAN', hasRuleForCategory: true } as const
+  const summary = runBlindEvaluation([
+    { ...common, expectedFindingState: 'CONFLICT', actualFindingState: 'NEEDS_HUMAN_VERIFICATION' },
+    { ...common, expectedFindingState: 'NEEDS_HUMAN_VERIFICATION', actualFindingState: 'CONFLICT' }
+  ])
+  assert.equal(summary.totalCases, 1)
+  assert.deepEqual(summary.conflicts, { truePositive: 0, falsePositive: 1, falseNegative: 1 })
+  assert.deepEqual(summary.humanVerification, summary.conflicts)
+  assert.deepEqual(summary.actionableAlerts, {
+    truePositive: 2,
+    falsePositive: 0,
+    falseNegative: 0
+  })
+  assert.equal(summary.genuineSemanticAmbiguityRatio, 0)
+  assert.equal(summary.errorCounts.UNADJUDICATED, 2)
+  const empty = runBlindEvaluation([])
+  assert.equal(empty.fatalConflictRecall, null)
+  assert.equal(empty.precision, null)
+  assert.equal(empty.parseDegradationCoverage, null)
 })
