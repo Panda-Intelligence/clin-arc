@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactElement } from 'react'
 import { Button, Surface, Text } from '@cloudflare/kumo'
 import { requestAdminJson } from './admin-client.ts'
 
@@ -12,13 +12,13 @@ export function SponsorProvisioning({
   onUnauthorized: () => void
   onSessionMismatch: () => void
   isCurrent: () => boolean
-}) {
+}): ReactElement {
   const [orgs, setOrgs] = useState<{ orgId: string }[]>([])
   const [link, setLink] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const identity = { csrfToken, onUnauthorized, onSessionMismatch }
-  async function perform(orgId?: string, create = false) {
+  async function perform(orgId?: string, create = false): Promise<void> {
     if (busy) return
     setBusy(true)
     setError('')

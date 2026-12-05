@@ -202,7 +202,7 @@ export function createControlPlaneWorker(
           }
           return await sponsorWorkspace(request, {
             db: env.CONTROL_PLANE_DB, now:nowSec, origin,
-            auditActor: adminSession ? adminIdentityAuditLabel(adminSession.identity) : 'operator',
+            auditActor: adminSession ? adminIdentityAuditLabel(adminSession.identity) : env.CONTROL_PLANE_ADMIN_TOKEN ? 'service:control-plane-admin' : 'service:local-preview',
             readBody: readBoundedJson
           })
         }

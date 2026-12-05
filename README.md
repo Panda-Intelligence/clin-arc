@@ -6,6 +6,8 @@ The desktop also has a sponsor study design workspace. It combines public compar
 
 Engineering validation includes an installed Apple Silicon workflow and a private Cloudflare staging deployment. Independent clinical validation and live identity-provider acceptance remain open. See the [pilot evidence status](docs/clinarc/pilot-readiness-decision.md).
 
+See the [简体中文 MVP 工程摘要](docs/clinarc/mvp-summary.zh-Hans.md) for implemented workflows, verified behavior and remaining acceptance criteria.
+
 ## Review workflow
 
 1. Select the source documents and a separate output folder.
@@ -28,7 +30,7 @@ The application preserves parse failures and incomplete coverage. A clean parse 
 | Administration | A separate control-plane dashboard for seats, licensing and rule-pack operations; Google and Microsoft sign-in with explicit administrator authorization |
 | Rule updates | Signed rule packs and offline-capable license leases |
 | Sponsor design | ClinicalTrials.gov search and import, protocol synopsis, CRF and eCOA design, revision comparison, approval and export |
-| Sponsor organizations | Tenant-scoped invitations, viewer and editor roles, study metadata, history and revocation |
+| Sponsor organizations | Tenant-scoped invitations, viewer and editor roles, study metadata, history, revocation and an owner-visible access audit |
 
 The product's public name is **ClinArc**. Repository URLs, internal package names, file paths and protocol identifiers may retain existing lowercase identifiers for compatibility.
 
@@ -65,7 +67,7 @@ Each package still needs validation on its target operating system. These comman
 
 ## Sponsor study design
 
-Open **Study design workspace** in the desktop app. Save a revision after selecting comparator evidence. The optional local model ranks public facts, and each accepted statement retains its NCT citation. The applicant’s private protocol, fields, and suitability notes stay in the desktop archive. The sponsor portal stores organization access, public trial IDs and study phases. See the [sponsor guide](docs/clinarc/sponsor-study-design.md) and [eCOA catalog guide](docs/clinarc/ecoa-catalog.md).
+Open **Study design workspace** in the desktop app. Save a revision after selecting comparator evidence. The optional local model ranks public facts, and each accepted statement retains its NCT citation. The sponsor’s private protocol, fields, and suitability notes stay in the desktop archive. The sponsor portal stores organization access, public trial IDs and study phases. See the [sponsor guide](docs/clinarc/sponsor-study-design.md) and [eCOA catalog guide](docs/clinarc/ecoa-catalog.md).
 
 For a gated pilot build, set `CLINARC_EDITION=pilot` and `CLINARC_PILOT_PUBLIC_KEY_PEM` to the staging issuer’s Ed25519 public PEM before running the native package command. The resulting desktop pins `https://app.clinarc.io`. The default development edition opens without a seat.
 

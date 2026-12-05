@@ -21,6 +21,6 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "",
+  "notes": "Internal macOS and sponsor workflows validated. Private staging provisioned and D1 0001–0009 applied. See docs/clinarc/mvp-summary.zh-Hans.md for validation and open pilot gates.",
   "meta": {}
 }

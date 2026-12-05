@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Button, Surface, Text } from '@cloudflare/kumo'
 import '../dashboard/app.css'
@@ -23,11 +23,34 @@ interface Grant {
   studyId: string | null
   role: Role | null
 }
+const eventLabels = {
+  INVITE_ISSUED: 'Invitation issued',
+  INVITE_REISSUED: 'Invitation replaced',
+  INVITE_REDEEMED: 'Invitation accepted',
+  STUDY_ACCESS_CHANGED: 'Study access changed',
+  MEMBER_REVOKED: 'Membership revoked'
+} as const
+interface AccessEvent {
+  sequence: number
+  eventType: keyof typeof eventLabels
+  actorId: string
+  memberId: string
+  studyId: string | null
+  previousRole: string | null
+  newRole: string | null
+  occurredAt: number
+}
+interface AccessHistory {
+  events: AccessEvent[]
+  nextBefore: number | null
+}
 const phases = ['NA', 'EARLY_PHASE1', 'PHASE1', 'PHASE2', 'PHASE3', 'PHASE4']
 const field = 'rounded-md border border-kumo-line bg-kumo-base p-2'
-const fragment = new URLSearchParams(location.hash.slice(1))
-let pendingInvitation = fragment.get('invite')
-if (location.hash) history.replaceState(null, '', location.pathname)
+function takeInvitation(): string | null {
+  const invite = new URLSearchParams(location.hash.slice(1)).get('invite')
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search)
+  return invite
+}
 
 class RequestError extends Error {
   status: number
@@ -52,9 +75,37 @@ async function api<T>(path: string, csrf = '', body?: object): Promise<T> {
   if (!res.ok) throw new RequestError(res.status, result.error ?? 'Request failed')
   return result as T
 }
-export function SponsorApp() {
+interface WorkspaceSnapshot {
+  current: Account
+  studies: Study[]
+  members: Grant[]
+  history: AccessHistory
+}
+
+async function loadWorkspace(): Promise<WorkspaceSnapshot> {
+  const current = await api<Account>('session')
+  const [data, group, history] = await Promise.all([
+    api<{ studies: Study[] }>('studies', current.csrf),
+    current.orgRole === 'owner'
+      ? api<{ members: Grant[] }>('members', current.csrf)
+      : Promise.resolve({ members: [] }),
+    current.orgRole === 'owner'
+      ? api<AccessHistory>('audit', current.csrf)
+      : Promise.resolve({ events: [], nextBefore: null })
+  ])
+  return { current, studies: data.studies, members: group.members, history }
+}
+
+export function SponsorApp(): ReactElement {
+  const [pendingInvitation, setPendingInvitation] = useState(takeInvitation)
+  useEffect(() => {
+    const capture = (): void => setPendingInvitation(takeInvitation())
+    window.addEventListener('hashchange', capture)
+    return () => window.removeEventListener('hashchange', capture)
+  }, [])
   const [account, setAccount] = useState<Account | null>(null)
   const [studies, setStudies] = useState<Study[]>([])
+  const [audit, setAudit] = useState<AccessHistory>({ events: [], nextBefore: null })
   const [members, setMembers] = useState<Grant[]>([])
   const [registry, setRegistry] = useState('')
   const [phase, setPhase] = useState('PHASE2')
@@ -67,54 +118,67 @@ export function SponsorApp() {
   const [invite, setInvite] = useState('')
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
-  function clear() {
+  const clear = useCallback((): void => {
     setAccount(null)
     setStudies([])
     setMembers([])
+    setAudit({ events: [], nextBefore: null })
     setInvite('')
     setMemberId('')
     setStudyId('')
     setRegistry('')
     setVersions([])
-  }
-  async function refresh() {
-    const current = await api<Account>('session')
-    const [data, group] = await Promise.all([
-      api<{ studies: Study[] }>('studies', current.csrf),
-      current.orgRole === 'owner'
-        ? api<{ members: Grant[] }>('members', current.csrf)
-        : Promise.resolve({ members: [] })
-    ])
+  }, [])
+  function applyWorkspace({ current, studies, members, history }: WorkspaceSnapshot): Account {
     setAccount(current)
-    setStudies(data.studies)
-    setMembers(group.members)
+    setStudies(studies)
+    setMembers(members)
+    setAudit(history)
     setVersions([])
     setStudyId((old) =>
-      data.studies.some((s) => s.studyId === old) ? old : (data.studies[0]?.studyId ?? '')
+      studies.some((s) => s.studyId === old) ? old : (studies[0]?.studyId ?? '')
     )
     setMemberId((old) =>
-      group.members.some((m) => m.memberId === old) ? old : (group.members[0]?.memberId ?? '')
+      members.some((m) => m.memberId === old) ? old : (members[0]?.memberId ?? '')
     )
     return current
   }
-  function failure(e: unknown) {
-    if (e instanceof RequestError && (e.status === 401 || e.message === 'SPONSOR_SESSION_CHANGED'))
-      clear()
-    setError(
-      e instanceof RequestError && e.message === 'REVISION_CHANGED'
-        ? 'The study changed. Refresh before saving another edit.'
-        : e instanceof Error
-          ? e.message
-          : 'Request failed.'
-    )
+  function refresh(): Promise<Account> {
+    return loadWorkspace().then(applyWorkspace)
   }
+  const failure = useCallback(
+    (e: unknown): void => {
+      if (
+        e instanceof RequestError &&
+        (e.status === 401 || e.message === 'SPONSOR_SESSION_CHANGED')
+      )
+        clear()
+      setError(
+        e instanceof RequestError && e.message === 'REVISION_CHANGED'
+          ? 'The study changed. Refresh before saving another edit.'
+          : e instanceof Error
+            ? e.message
+            : 'Request failed.'
+      )
+    },
+    [clear]
+  )
   useEffect(() => {
-    void refresh()
-      .catch((e) => {
-        if (!(e instanceof RequestError && e.status === 401)) failure(e)
+    let active = true
+    void loadWorkspace()
+      .then((snapshot) => {
+        if (active) applyWorkspace(snapshot)
       })
-      .finally(() => setBusy(false))
-  }, [])
+      .catch((e) => {
+        if (active && !(e instanceof RequestError && e.status === 401)) failure(e)
+      })
+      .finally(() => {
+        if (active) setBusy(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [failure])
   useEffect(() => {
     if (!account) return
     const timer = setTimeout(
@@ -125,8 +189,8 @@ export function SponsorApp() {
       Math.max(0, account.expiresAt * 1000 - Date.now())
     )
     return () => clearTimeout(timer)
-  }, [account])
-  async function action(path: string, body: object, showLink = false) {
+  }, [account, clear])
+  async function action(path: string, body: object, showLink = false): Promise<void> {
     if (busy) return
     setBusy(true)
     setError('')
@@ -137,7 +201,7 @@ export function SponsorApp() {
         clear()
         return
       }
-      if (path === 'redeem') pendingInvitation = null
+      if (path === 'redeem') setPendingInvitation(null)
       const confirmed = await refresh()
       if (showLink && result.inviteUrl && confirmed.csrf === account?.csrf)
         setInvite(result.inviteUrl)
@@ -378,7 +442,7 @@ export function SponsorApp() {
                       disabled={busy}
                       onClick={() => void action('members/reissue', { memberId }, true)}
                     >
-                      Replace invitation
+                      Issue replacement sign-in link
                     </Button>
                     <Button
                       variant="secondary"
@@ -407,6 +471,67 @@ export function SponsorApp() {
                     onFocus={(e) => e.target.select()}
                   />
                 </label>
+              )}
+            </Surface>
+          )}
+          {account.orgRole === 'owner' && (
+            <Surface className="grid gap-3 rounded-xl p-5">
+              <Text as="h2" variant="heading3">
+                Membership and access history
+              </Text>
+              {audit.events.length === 0 && <Text>No access events recorded.</Text>}
+              <ol aria-label="Access history" className="grid gap-3">
+                {audit.events.map((entry) => (
+                  <li key={entry.sequence}>
+                    <strong>{eventLabels[entry.eventType]}</strong> ·{' '}
+                    <time dateTime={new Date(entry.occurredAt * 1000).toISOString()}>
+                      {new Date(entry.occurredAt * 1000).toLocaleString()}
+                    </time>
+                    <div>
+                      Actor {entry.actorId} · Member {entry.memberId}
+                    </div>
+                    {entry.studyId && (
+                      <div>
+                        Study{' '}
+                        {studies.find((s) => s.studyId === entry.studyId)?.registryId ??
+                          entry.studyId}
+                      </div>
+                    )}
+                    {entry.eventType === 'STUDY_ACCESS_CHANGED' ||
+                    entry.eventType === 'MEMBER_REVOKED' ? (
+                      <div>
+                        Access {entry.previousRole ?? '—'} → {entry.newRole ?? '—'}
+                      </div>
+                    ) : (
+                      <div>Role {entry.newRole}</div>
+                    )}
+                  </li>
+                ))}
+              </ol>
+              {audit.nextBefore !== null && (
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true)
+                    try {
+                      const older = await api<AccessHistory>(
+                        'audit?before=' + audit.nextBefore,
+                        account.csrf
+                      )
+                      setAudit({
+                        events: [...audit.events, ...older.events],
+                        nextBefore: older.nextBefore
+                      })
+                    } catch (e) {
+                      failure(e)
+                    } finally {
+                      setBusy(false)
+                    }
+                  }}
+                >
+                  Show earlier events
+                </Button>
               )}
             </Surface>
           )}

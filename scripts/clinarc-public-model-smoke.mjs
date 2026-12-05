@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/explicit-function-return-type -- standalone JavaScript acceptance runner */
 import assert from 'node:assert/strict'
 import { suggestPublicSummary } from '../src/main/clinarc/sponsor/public-summary.ts'
 

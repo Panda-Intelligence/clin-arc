@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/explicit-function-return-type -- standalone JavaScript acceptance runner */
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
@@ -251,6 +252,14 @@ test(
       await verifyPack()
       await stop()
       await start()
+      const audit = await call('/v1/sponsor/audit', undefined, owner)
+      assert.equal(audit.status, 200)
+      assert.ok(
+        audit.json.events.some(
+          (e) => e.eventType === 'INVITE_REDEEMED' && e.memberId === access.json.memberId
+        )
+      )
+      assert.equal((await call('/v1/sponsor/audit', undefined, member)).status, 404)
       const history = await call(versions, undefined, owner)
       assert.deepEqual(
         history.json.versions.map((entry) => entry.phase),
@@ -263,6 +272,9 @@ test(
         200
       )
       assert.equal((await call('/v1/sponsor/studies', undefined, member)).status, 401)
+      const revoked = await call('/v1/sponsor/audit', undefined, owner)
+      assert.equal(revoked.json.events[0].eventType, 'MEMBER_REVOKED')
+      assert.equal(revoked.json.events[0].memberId, access.json.memberId)
     } finally {
       await stop()
       rmSync(dir, { recursive: true, force: true })

@@ -11,7 +11,7 @@ This correction does not discard the implemented local review workflow. It chang
 ## December engineering update
 
 - The installed Apple Silicon development app completed import, human disposition, QA export, evidence verification and a cold reopen. Source SHA-256 values matched. The process-level network test covers the exercised local review path. Windows, Linux and signed distribution have separate acceptance requirements.
-- A private Worker, dedicated EU D1 and EU R2 were provisioned for staging. Migrations 0001 through 0008 were applied. The assigned origin is `https://app.clinarc.io`. Existing DNS was preserved. The staging Worker has no custom-domain route, workers.dev hostname or preview URLs. Live Google and Microsoft callback and payment-provider tests are pending.
+- A private Worker, dedicated EU D1 and EU R2 were provisioned for staging. Migrations 0001 through 0009 were applied, including the organization access audit. The assigned origin is `https://app.clinarc.io`. Existing DNS was preserved. The staging Worker has no custom-domain route, workers.dev hostname or preview URLs. Live Google and Microsoft callback and payment-provider tests are pending.
 - The clinical evaluator now compares finding states and anchors, verifies corpus permissions and frozen hashes, and reports undefined ratios explicitly. The independent clinical evaluation is scheduled after feature completion.
 - Sponsor users can select public comparator evidence, develop and version the synopsis and CRF, shortlist eCOA metadata, and export approved reports. Private design data remains local. The optional evidence-ranking model accepts only public registry fields.
 

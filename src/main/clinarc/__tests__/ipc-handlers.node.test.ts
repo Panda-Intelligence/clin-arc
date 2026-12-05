@@ -400,7 +400,7 @@ test('rounds sharing an output folder retain distinct immutable inputs, reports 
   const profile = join(root, 'profile')
   const outputDir = join(root, 'out')
   const coordinator = new ClinArcMainCoordinator({ sessionIndexDir: profile })
-  const run = (name: string) => {
+  const run = (name: string): ClinArcPreCheckSnapshot => {
     const src = join(root, name)
     mkdirSync(src)
     const filePath = join(src, 'Protocol.txt')
@@ -524,7 +524,8 @@ test('desktop checkpoints require an unlocked credential store and reopen with i
       return protectedKey
     }
   }
-  const open = () => new ClinArcMainCoordinator({ sessionIndexDir: profile, sessionKeyProtector })
+  const open = (): ClinArcMainCoordinator =>
+    new ClinArcMainCoordinator({ sessionIndexDir: profile, sessionKeyProtector })
   const coordinator = open()
   const snapshot = coordinator.runPreCheck({
     sessionId: 'os-protected',
@@ -555,7 +556,8 @@ test('malformed legacy registry data never hides current rounds or rewrites the 
   mkdirSync(join(root, 'sources'))
   const source = join(root, 'sources', 'Protocol.txt')
   writeFileSync(source, 'Age >= 18 years')
-  const open = () => new ClinArcMainCoordinator({ sessionIndexDir: profile })
+  const open = (): ClinArcMainCoordinator =>
+    new ClinArcMainCoordinator({ sessionIndexDir: profile })
   const snapshot = open().runPreCheck({
     sessionId: 'protected',
     actorAlias: 'reviewer',

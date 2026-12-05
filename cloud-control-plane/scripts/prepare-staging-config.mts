@@ -3,7 +3,29 @@ import { resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const workerRoot = fileURLToPath(new URL('../', import.meta.url))
-export function stagingConfiguration(databaseId: string | undefined, bindDomain = false) {
+interface StagingConfiguration {
+  name: string
+  main: string
+  compatibility_date: string
+  compatibility_flags: string[]
+  workers_dev: boolean
+  preview_urls: boolean
+  routes: { pattern: string; custom_domain: boolean }[]
+  vars: { ADMIN_PUBLIC_ORIGIN: string; ALLOW_LOCAL_PREVIEW_NO_AUTH: string }
+  assets: { directory: string; binding: string; run_worker_first: string[] }
+  d1_databases: {
+    binding: string
+    database_name: string
+    database_id: string
+    migrations_dir: string
+  }[]
+  r2_buckets: { binding: string; bucket_name: string; jurisdiction: string }[]
+}
+
+export function stagingConfiguration(
+  databaseId: string | undefined,
+  bindDomain = false
+): StagingConfiguration {
   if (
     !databaseId ||
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(databaseId ?? '') ||

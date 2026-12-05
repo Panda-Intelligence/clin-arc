@@ -131,7 +131,10 @@
     "src/main/clinarc/sponsor/design-ipc.test.ts",
     "src/renderer/src/pages/clinarc/StudyRevisionChanges.tsx",
     "src/shared/clinarc/sponsor-field-csv.ts",
-    "src/shared/clinarc/sponsor-revision-diff.ts"
+    "src/shared/clinarc/sponsor-revision-diff.ts",
+    "cloud-control-plane/migrations/0009_sponsor_access_audit.sql",
+    "cloud-control-plane/src/sponsor-access-audit.ts",
+    "scripts/clinarc-public-model-smoke.mjs"
   ],
   "interfacePaths": [
     "cloud-control-plane/src/control-plane-core.ts",

@@ -1,28 +1,29 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import type { D1DatabaseLike, D1RunResult } from './d1-r2-storage.ts'
+import { sponsorAccessAudit } from './sponsor-access-audit.ts'
+import type { D1DatabaseLike, D1PreparedStatementLike, D1RunResult } from './d1-r2-storage.ts'
 
 const COOKIE = '__Host-clinarc_sponsor'
 const INVITE_SECONDS = 30 * 60
 const SESSION_SECONDS = 8 * 60 * 60
 const phases = new Set(['NA', 'EARLY_PHASE1', 'PHASE1', 'PHASE2', 'PHASE3', 'PHASE4'])
 // D1 includes foreign-key cascades and version-history triggers in its mutation count.
-const changed = (result?: D1RunResult) => (result?.meta?.changes ?? 0) > 0
-const token = () => randomBytes(32).toString('base64url')
-const digest = (value: string) => createHash('sha256').update(value).digest('hex')
+const changed = (result?: D1RunResult): boolean => (result?.meta?.changes ?? 0) > 0
+const token = (): string => randomBytes(32).toString('base64url')
+const digest = (value: string): string => createHash('sha256').update(value).digest('hex')
 const tokenString = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-zA-Z0-9_-]{43}$/.test(value)
 const uuid = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value)
-const reply = (data: unknown, status = 200, cookie?: string) =>
+const reply = (data: unknown, status = 200, cookie?: string): Response =>
   Response.json(data, {
     status,
     headers: { 'cache-control': 'no-store', ...(cookie ? { 'set-cookie': cookie } : {}) }
   })
-const reject = (error: string, status: number) => reply({ error }, status)
-const cookieFor = (value: string, age: number) =>
+const reject = (error: string, status: number): Response => reply({ error }, status)
+const cookieFor = (value: string, age: number): string =>
   COOKIE + '=' + value + '; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=' + age
 type Body = Record<string, unknown>
-const exact = (body: Body, ...keys: string[]) =>
+const exact = (body: Body, ...keys: string[]): boolean =>
   Object.keys(body).length === keys.length && keys.every((key) => Object.hasOwn(body, key))
 
 interface Actor {
@@ -46,7 +47,9 @@ interface Context {
 export async function sponsorWorkspace(request: Request, ctx: Context): Promise<Response> {
   const url = new URL(request.url)
   const { db, now, origin } = ctx
-  const query = (sql: string, ...values: unknown[]) => db.prepare(sql).bind(...values)
+  const audit = sponsorAccessAudit(db, now)
+  const query = (sql: string, ...values: unknown[]): D1PreparedStatementLike =>
+    db.prepare(sql).bind(...values)
   const action = url.pathname
   const post = request.method === 'POST'
   const admin = action.startsWith('/v1/admin/sponsor/')
@@ -56,20 +59,20 @@ export async function sponsorWorkspace(request: Request, ctx: Context): Promise<
   if (post && (!admin || request.headers.has('origin')) && request.headers.get('origin') !== origin)
     return reject('SPONSOR_ORIGIN_MISMATCH', 403)
   const code = token()
-  const inviteValue = (memberId: string) =>
+  const inviteValue = (memberId: string): D1PreparedStatementLike =>
     query(
       'INSERT OR REPLACE INTO sponsor_invites(token_hash,member_id,expires_at) SELECT ?,member_id,? FROM sponsor_members WHERE member_id=?',
       digest(code),
       now + INVITE_SECONDS,
       memberId
     )
-  const invitation = (extra: Body = {}) =>
+  const invitation = (extra: Body = {}): Response =>
     reply(
       { ...extra, inviteUrl: origin + '/sponsor/#invite=' + code, expiresAt: now + INVITE_SECONDS },
       201
     )
-  const malformed = () => reject('INVALID_SPONSOR_INPUT', 400)
-  const hidden = () => reject('STUDY_OR_MEMBER_NOT_FOUND', 404)
+  const malformed = (): Response => reject('INVALID_SPONSOR_INPUT', 400)
+  const hidden = (): Response => reject('STUDY_OR_MEMBER_NOT_FOUND', 404)
   let body: Body = {}
   if (post) {
     const parsed = await ctx.readBody(request, 2048)
@@ -89,7 +92,7 @@ export async function sponsorWorkspace(request: Request, ctx: Context): Promise<
       })
     const orgId = randomUUID()
     const memberId = randomUUID()
-    const record = (id: string, event: string) =>
+    const record = (id: string, event: string): D1PreparedStatementLike =>
       query(
         'INSERT INTO admin_audit_events(action_type,target_id,summary,recorded_at_sec) VALUES(?,?,?,?)',
         event,
@@ -102,6 +105,7 @@ export async function sponsorWorkspace(request: Request, ctx: Context): Promise<
         query('INSERT INTO sponsor_organizations VALUES(?,?)', orgId, now),
         query("INSERT INTO sponsor_members VALUES(?,?,'owner')", memberId, orgId),
         inviteValue(memberId),
+        audit.invitation('INVITE_ISSUED', ctx.auditActor, digest(code)),
         record(orgId, 'SPONSOR_ORGANIZATION_CREATED')
       ])
       return invitation({ orgId, memberId })
@@ -120,6 +124,7 @@ export async function sponsorWorkspace(request: Request, ctx: Context): Promise<
       await db.batch([
         query('DELETE FROM sponsor_sessions WHERE member_id=?', owner),
         inviteValue(owner),
+        audit.invitation('INVITE_REISSUED', ctx.auditActor, digest(code)),
         record(body.orgId, 'SPONSOR_OWNER_ACCESS_REISSUED')
       ])
       return invitation({ orgId: body.orgId })
@@ -142,6 +147,7 @@ export async function sponsorWorkspace(request: Request, ctx: Context): Promise<
         invitationHash,
         now
       ),
+      audit.redemption(digest(fresh)),
       query('DELETE FROM sponsor_invites WHERE token_hash=? OR expires_at<=?', invitationHash, now)
     ])
     if (!changed(inserted)) return reject('INVITE_EXPIRED_OR_USED', 403)
@@ -226,6 +232,19 @@ export async function sponsorWorkspace(request: Request, ctx: Context): Promise<
     return visible === 'owner' || visible === 'editor' ? reject('REVISION_CHANGED', 409) : hidden()
   }
   if (actor.orgRole !== 'owner') return hidden()
+  if (!post && action === '/v1/sponsor/audit') {
+    const cursor = url.searchParams.get('before')
+    const before = cursor === null ? Number.MAX_SAFE_INTEGER : Number(cursor)
+    if (cursor !== null && (!/^[1-9]\d*$/.test(cursor) || !Number.isSafeInteger(before)))
+      return malformed()
+    const result = await query(
+      'SELECT sequence,event_type AS eventType,actor_id AS actorId,member_id AS memberId,study_id AS studyId,previous_role AS previousRole,new_role AS newRole,occurred_at AS occurredAt FROM sponsor_access_audit WHERE org_id=? AND sequence<? ORDER BY sequence DESC LIMIT 51',
+      actor.orgId,
+      before
+    ).all<{ sequence: number }>()
+    const events = result.results.slice(0, 50)
+    return reply({ events, nextBefore: result.results.length > 50 ? events[49].sequence : null })
+  }
   if (!post && action === '/v1/sponsor/members') {
     const rows = await query(
       "SELECT m.member_id AS memberId,g.study_id AS studyId,g.role FROM sponsor_members m LEFT JOIN sponsor_grants g ON g.member_id=m.member_id WHERE m.org_id=? AND m.org_role='member' ORDER BY m.member_id,g.study_id",
@@ -276,7 +295,8 @@ export async function sponsorWorkspace(request: Request, ctx: Context): Promise<
         actor.orgId,
         memberId
       ),
-      inviteValue(memberId)
+      inviteValue(memberId),
+      audit.invitation('INVITE_ISSUED', actor.memberId, digest(code), body.studyId)
     ])
     return changed(added) ? invitation({ memberId }) : hidden()
   }
@@ -286,13 +306,16 @@ export async function sponsorWorkspace(request: Request, ctx: Context): Promise<
     exact(body, 'memberId') &&
     uuid(body.memberId)
   ) {
-    const result = await query(
-      "INSERT OR REPLACE INTO sponsor_invites SELECT ?,member_id,? FROM sponsor_members WHERE org_id=? AND member_id=? AND org_role='member'",
-      digest(code),
-      now + INVITE_SECONDS,
-      actor.orgId,
-      body.memberId
-    ).run()
+    const [result] = await db.batch([
+      query(
+        "INSERT OR REPLACE INTO sponsor_invites SELECT ?,member_id,? FROM sponsor_members WHERE org_id=? AND member_id=? AND org_role='member'",
+        digest(code),
+        now + INVITE_SECONDS,
+        actor.orgId,
+        body.memberId
+      ),
+      audit.invitation('INVITE_REISSUED', actor.memberId, digest(code))
+    ])
     return changed(result) ? invitation({ memberId: body.memberId }) : hidden()
   }
   if (
@@ -306,21 +329,31 @@ export async function sponsorWorkspace(request: Request, ctx: Context): Promise<
   ) {
     const member = body.memberId,
       study = body.studyId
-    const result =
+    const mutation =
       body.role === 'none'
-        ? await query(
+        ? query(
             'DELETE FROM sponsor_grants WHERE org_id=? AND member_id=? AND study_id=?',
             actor.orgId,
             member,
             study
-          ).run()
-        : await query(
+          )
+        : query(
             "INSERT INTO sponsor_grants(org_id,member_id,study_id,role) SELECT m.org_id,m.member_id,s.study_id,? FROM sponsor_members m JOIN sponsor_studies s ON s.org_id=m.org_id WHERE m.org_id=? AND m.org_role='member' AND m.member_id=? AND s.study_id=? ON CONFLICT(member_id,study_id) DO UPDATE SET role=excluded.role",
             body.role,
             actor.orgId,
             member,
             study
-          ).run()
+          )
+    const [, result] = await db.batch([
+      audit.changeGrant(
+        actor.orgId,
+        actor.memberId,
+        member,
+        study,
+        body.role === 'none' ? null : body.role
+      ),
+      mutation
+    ])
     return changed(result) ? reply({ updated: true }) : hidden()
   }
   if (
@@ -329,11 +362,15 @@ export async function sponsorWorkspace(request: Request, ctx: Context): Promise<
     exact(body, 'memberId') &&
     uuid(body.memberId)
   ) {
-    const result = await query(
-      "DELETE FROM sponsor_members WHERE org_id=? AND member_id=? AND org_role='member'",
-      actor.orgId,
-      body.memberId
-    ).run()
+    const [, , result] = await db.batch([
+      audit.revokeGrants(actor.orgId, actor.memberId, body.memberId),
+      audit.revokeMember(actor.orgId, actor.memberId, body.memberId),
+      query(
+        "DELETE FROM sponsor_members WHERE org_id=? AND member_id=? AND org_role='member'",
+        actor.orgId,
+        body.memberId
+      )
+    ])
     return changed(result) ? reply({ revoked: true }) : hidden()
   }
   return malformed()
