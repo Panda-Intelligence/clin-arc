@@ -6,6 +6,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { APP } from '../../../../shared/app-config'
 import { LOCALES } from '../../../../shared/locale'
 import { AppVersionSection } from './AppVersionSection'
 import { SETTINGS_SEARCH_INDEX, SettingsGlobalSearch } from './SettingsGlobalSearch'
@@ -176,41 +177,62 @@ describe('SettingsGlobalSearch', () => {
     expect(options().map((option) => option.textContent)).toEqual(['Help CenterGeneral'])
   })
 
-  it('navigates to and focuses the real Help Center link without opening the browser', () => {
-    const onNavigate = vi.fn()
-    const click = vi.fn()
-    act(() => {
-      root.render(
-        <>
-          <SettingsGlobalSearch
-            panels={PANELS}
-            onNavigate={(panel, onNavigated) => {
-              onNavigate(panel)
-              onNavigated()
-            }}
-          />
-          <div data-slot="settings-content-scroll" data-settings-active-panel="general">
-            <AppVersionSection />
-          </div>
-        </>
-      )
+  describe('Help Center search navigation', () => {
+    const originalDocsUrl = APP.links.docs
+
+    afterEach(() => {
+      Object.assign(APP.links, { docs: originalDocsUrl })
+      vi.restoreAllMocks()
     })
-    const link = container.querySelector<HTMLAnchorElement>(
-      '[data-settings-anchor="general.help-center"]'
-    )!
-    link.addEventListener('click', click)
 
-    typeQuery('help center')
-    pressKey('Enter')
+    it.each([
+      { presentation: 'configured Help Center link', docs: 'https://docs.example/docs/' },
+      { presentation: 'unconfigured Help Center card', docs: undefined }
+    ])('focuses the $presentation without opening an external destination', ({ docs }) => {
+      Object.assign(APP.links, { docs })
+      const onNavigate = vi.fn()
+      const click = vi.fn()
+      const openWindow = vi.spyOn(window, 'open').mockReturnValue(null)
+      const locationBefore = window.location.href
+      act(() => {
+        root.render(
+          <>
+            <SettingsGlobalSearch
+              panels={PANELS}
+              onNavigate={(panel, onNavigated) => {
+                onNavigate(panel)
+                onNavigated()
+              }}
+            />
+            <div data-slot="settings-content-scroll" data-settings-active-panel="general">
+              <AppVersionSection />
+            </div>
+          </>
+        )
+      })
+      const target = container.querySelector<HTMLElement>(
+        '[data-settings-anchor="general.help-center"]'
+      )!
+      expect(target.tagName).toBe(docs ? 'A' : 'DIV')
+      expect(target.getAttribute('href')).toBe(docs ?? null)
+      expect(target.getAttribute('aria-disabled')).toBe(docs ? null : 'true')
+      expect(target.hasAttribute('tabindex')).toBe(false)
+      target.addEventListener('click', click)
 
-    expect(onNavigate).toHaveBeenCalledExactlyOnceWith('general')
-    expect(document.activeElement).toBe(link)
-    expect(link.classList.contains('settings-search-highlight')).toBe(true)
-    expect(link.hasAttribute('tabindex')).toBe(false)
-    expect(scrollIntoViewMock).toHaveBeenCalledOnce()
-    expect(click).not.toHaveBeenCalled()
-    expect(input().value).toBe('')
-    expect(container.querySelector('[role="listbox"]')).toBeNull()
+      typeQuery('help center')
+      pressKey('Enter')
+
+      expect(onNavigate).toHaveBeenCalledExactlyOnceWith('general')
+      expect(document.activeElement).toBe(target)
+      expect(target.classList.contains('settings-search-highlight')).toBe(true)
+      expect(target.getAttribute('tabindex')).toBe(docs ? null : '-1')
+      expect(scrollIntoViewMock).toHaveBeenCalledOnce()
+      expect(click).not.toHaveBeenCalled()
+      expect(openWindow).not.toHaveBeenCalled()
+      expect(window.location.href).toBe(locationBefore)
+      expect(input().value).toBe('')
+      expect(container.querySelector('[role="listbox"]')).toBeNull()
+    })
   })
 
   it('wraps ArrowUp/ArrowDown through the results and Enter navigates to the active panel', () => {
