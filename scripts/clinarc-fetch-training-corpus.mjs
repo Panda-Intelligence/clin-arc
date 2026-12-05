@@ -613,49 +613,101 @@ async function runTrackCPmcCleared(opts) {
   return checkpoint;
 }
 
+export function buildIsrctnDateWindows() {
+  const windows = [];
+  windows.push(['2028-01-01T00:00:00', '2035-01-01T00:00:00']);
+  for (let yr = 2027; yr >= 2000; yr -= 1) {
+    windows.push([`${yr}-01-01T00:00:00`, `${yr + 1}-01-01T00:00:00`]);
+  }
+  windows.push(['1900-01-01T00:00:00', '2000-01-01T00:00:00']);
+  return windows;
+}
+
+function loadExistingIsrctnIds(trackDir) {
+  const seen = new Set();
+  for (const split of ['train', 'val', 'blind-test']) {
+    const p = join(trackDir, `${split}.jsonl`);
+    if (!existsSync(p)) continue;
+    const lines = readFileSync(p, 'utf8').split('\n');
+    for (const ln of lines) {
+      if (!ln.trim()) continue;
+      try {
+        const obj = JSON.parse(ln);
+        if (obj?.isrctnId) seen.add(obj.isrctnId);
+      } catch {
+        // ignore partial trailing line if any
+      }
+    }
+  }
+  return seen;
+}
+
+function toIsrctnIsoNoZ(ms) {
+  return new Date(ms).toISOString().slice(0, 19);
+}
+
 async function runTrackDIsrctnCleared(opts) {
   const trackDir = join(opts.outDir, 'track-d-isrctn-cleared');
   mkdirSync(trackDir, { recursive: true });
 
   const checkpointPath = join(trackDir, 'isrctn-checkpoint.json');
   const checkpoint = readJsonIfExists(checkpointPath, {
-    offset: 0,
+    completedWindows: [],
     trialsWritten: 0,
     splitCounts: { train: 0, val: 0, 'blind-test': 0 },
     completed: false,
   });
+  if (!Array.isArray(checkpoint.completedWindows)) {
+    checkpoint.completedWindows = [];
+  }
 
   if (checkpoint.completed && opts.maxIsrctn === 0) {
-    console.log(`[Track D ISRCTN] Already completed (${checkpoint.trialsWritten} trials).`);
+    console.log(`[Track D ISRCTN] Already completed (${checkpoint.trialsWritten} unique trials).`);
     return checkpoint;
   }
 
+  const seenIds = loadExistingIsrctnIds(trackDir);
+  const doneWin = new Set(checkpoint.completedWindows);
   let sessionFetched = 0;
 
-  while (true) {
-    if (opts.maxIsrctn > 0 && sessionFetched >= opts.maxIsrctn) break;
-    const remaining = opts.maxIsrctn > 0 ? opts.maxIsrctn - sessionFetched : 100;
-    const limit = Math.min(100, remaining);
+  async function ingestRange(startIso, endIso) {
+    if (opts.maxIsrctn > 0 && sessionFetched >= opts.maxIsrctn) return;
+    const rangeClause = `dateApplied GE ${startIso} AND dateApplied LT ${endIso}`;
+    const q = opts.isrctnQuery ? `(${opts.isrctnQuery}) AND (${rangeClause})` : rangeClause;
+    const reqLimit =
+      opts.maxIsrctn > 0 ? Math.min(5000, Math.max(50, opts.maxIsrctn - sessionFetched)) : 5000;
 
-    const params = new URLSearchParams({
-      q: opts.isrctnQuery,
-      limit: String(limit),
-      offset: String(checkpoint.offset),
-    });
-
+    const params = new URLSearchParams({ q, limit: String(reqLimit) });
     const resp = await fetchWithRetry(`${ISRCTN_API_BASE}?${params.toString()}`, {
       accept: 'application/xml',
     });
     const xmlFeed = await resp.text();
+    const tcMatch = xmlFeed.match(/totalCount="(\d+)"/i);
+    const totalCount = tcMatch ? Number.parseInt(tcMatch[1], 10) : 0;
     const blocks = extractIsrctnTrialBlocks(xmlFeed);
-    if (blocks.length === 0) {
-      checkpoint.completed = true;
-      writeFileSync(checkpointPath, JSON.stringify(checkpoint, null, 2) + '\n');
-      break;
+
+    // If full-registry mode hits ISRCTN's per-call result ceiling, bisect the time interval recursively
+    if (opts.maxIsrctn === 0 && totalCount > blocks.length) {
+      const sMs = Date.parse(`${startIso}Z`);
+      const eMs = Date.parse(`${endIso}Z`);
+      if (Number.isFinite(sMs) && Number.isFinite(eMs) && eMs - sMs > 3600_000) {
+        const midIso = toIsrctnIsoNoZ(Math.floor((sMs + eMs) / 2));
+        if (midIso !== startIso && midIso !== endIso) {
+          await sleep(opts.delayMs);
+          await ingestRange(startIso, midIso);
+          await sleep(opts.delayMs);
+          await ingestRange(midIso, endIso);
+          return;
+        }
+      }
     }
 
     for (const block of blocks) {
+      if (opts.maxIsrctn > 0 && sessionFetched >= opts.maxIsrctn) break;
       const record = parseAndSanitizeIsrctnTrialXml(block);
+      if (seenIds.has(record.isrctnId)) continue;
+      seenIds.add(record.isrctnId);
+
       appendFileSync(join(trackDir, `${record.split}.jsonl`), JSON.stringify(record) + '\n');
       appendFileSync(
         join(trackDir, 'attribution-ledger.jsonl'),
@@ -672,20 +724,32 @@ async function runTrackDIsrctnCleared(opts) {
       checkpoint.splitCounts[record.split] = (checkpoint.splitCounts[record.split] || 0) + 1;
       sessionFetched += 1;
     }
+  }
 
-    checkpoint.offset += blocks.length;
-    if (blocks.length < limit) checkpoint.completed = true;
+  const windows = buildIsrctnDateWindows();
+  for (const [startIso, endIso] of windows) {
+    if (opts.maxIsrctn > 0 && sessionFetched >= opts.maxIsrctn) break;
+    const winKey = `${startIso}..${endIso}`;
+    if (opts.maxIsrctn === 0 && doneWin.has(winKey)) continue;
+
+    await ingestRange(startIso, endIso);
+    if (opts.maxIsrctn === 0) {
+      doneWin.add(winKey);
+      checkpoint.completedWindows = [...doneWin];
+    }
     writeFileSync(checkpointPath, JSON.stringify(checkpoint, null, 2) + '\n');
     console.log(
-      `[Track D ISRCTN] Offset=${checkpoint.offset}, total=${checkpoint.trialsWritten} ` +
+      `[Track D ISRCTN] Window=${startIso.slice(0, 10)}..${endIso.slice(0, 10)}, uniqueTotal=${checkpoint.trialsWritten} ` +
         `(train=${checkpoint.splitCounts.train}, val=${checkpoint.splitCounts.val}, ` +
         `blind-test=${checkpoint.splitCounts['blind-test']})`
     );
-
-    if (checkpoint.completed) break;
     await sleep(opts.delayMs);
   }
 
+  if (opts.maxIsrctn === 0) {
+    checkpoint.completed = true;
+    writeFileSync(checkpointPath, JSON.stringify(checkpoint, null, 2) + '\n');
+  }
   return checkpoint;
 }
 

@@ -1,0 +1,48 @@
+### Enterprise Single-GPU 10h Profile — Hostinger RTX PRO 6000 Blackwell Server (96GB GDDR7 ECC, ~84GB Host RAM)
+### Companion executable: training/clinarc-slm/data_pipeline/07_train_enterprise_qwen4_35b_a3b.py
+model_name_or_path: Qwen/Qwen4-35B-A3B
+fallback_dense_model: Qwen/Qwen3.8-27B
+output_hf_repo: PandacatAI/clinarc-slm-35b-a3b-v1
+
+### Qwen4-MoE Hardware & Memory Safety Rules
+env:
+  NGRAM_EMBEDDING_CPU_OFFLOAD: "1"      # Offloads frozen 20.5B Engram/PLE table (~38 GiB) to host RAM
+  PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+  HF_HUB_ENABLE_HF_TRANSFER: "1"
+
+### LoRA Scope (Attention-Only to avoid 256-expert loop bottleneck & fit comfortably in 96GB)
+finetuning_type: lora
+load_in_4bit: true
+lora_rank: 32
+lora_alpha: 64
+finetune_vision_layers: false
+finetune_attention_modules: true
+finetune_mlp_modules: false
+target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+  - in_proj_qkvz
+  - in_proj_ba
+  - out_proj
+
+### Data & Qwen4 Isolation Rules
+dataset_primary: PandacatAI/clinarc-training-full
+dataset_fallback: PandacatAI/clinarc-training-cleared
+max_train_rows: 30000
+extract_empty_cap_ratio: 0.12
+max_seq_length: 4096
+packing: false                          # Mandatory: prevents QSA sparse-attention & 3-token Engram bleed
+enable_thinking: false                  # Deterministic <2.0s JSON output
+response_only_loss_mask: true           # -100 on system/user tokens
+
+### 10-Hour Wall-Clock Budget & Auto-Sync
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 8
+sft_epochs: 1.2
+learning_rate: 1.0e-4
+grpo_rows: 240
+save_steps: 100
+sft_budget_hours: 5.8
+total_budget_hours: 9.2
