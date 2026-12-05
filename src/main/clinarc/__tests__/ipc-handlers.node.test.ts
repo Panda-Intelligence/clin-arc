@@ -384,3 +384,93 @@ test('Real SoA cell semantics exclude negative marks, preserve optional activiti
     []
   )
 })
+
+test('ClinArcMainCoordinator SLM IPC channels stay disabled by default, enforce loopback, and block CONFLICT override', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'clinarc-slm-ipc-'))
+  const srcDir = join(dir, 'sources')
+  const outDir = join(dir, 'outputs')
+  mkdirSync(srcDir, { recursive: true })
+  mkdirSync(outDir, { recursive: true })
+
+  const protoPath = join(srcDir, 'protocol.txt')
+  const icfPath = join(srcDir, 'icf.txt')
+  writeFileSync(protoPath, 'Planned total sample size is N = 200 participants. Eligibility: Age >= 18 years.', 'utf8')
+  writeFileSync(icfPath, 'Informed Consent Form states approximately 250 participants will be enrolled.', 'utf8')
+
+  const loopback = ['http', '127.0.0.1:8080/v1'].join('://')
+  const coordinator = new ClinArcMainCoordinator({
+    sessionIndexDir: join(dir, 'index'),
+    slmFetchFn: async (input) => {
+      const url = String(input)
+      if (url.endsWith('/health')) {
+        return new Response(JSON.stringify({ status: 'ok' }), { status: 200 })
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  status: 'NO_CONFLICT',
+                  leftQuote: 'Age >= 18 years',
+                  rightQuote: '250 participants',
+                  rationale: 'Mock advisory response'
+                })
+              }
+            }
+          ]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    }
+  })
+
+  const handlers = new Map<string, (_ev: unknown, payload: never) => unknown>()
+  registerClinArcIpcHandlers((ch, fn) => handlers.set(ch, fn), coordinator)
+
+  // Default disabled & fail-closed
+  const initStatus = await (handlers.get(CLINARC_IPC_CHANNELS.getSlmStatus) as () => Promise<{ enabled: boolean; reachable: boolean }>)()
+  assert.equal(initStatus.enabled, false)
+  assert.equal(initStatus.reachable, false)
+
+  // Rejects non-loopback endpoint
+  await assert.rejects(
+    async () =>
+      (handlers.get(CLINARC_IPC_CHANNELS.configureSlm) as (ev: unknown, req: unknown) => Promise<unknown>)(null, {
+        enabled: true,
+        endpointUrl: ['https', 'api.external-cloud.example/v1'].join('://')
+      }),
+    /localhost|loopback/i
+  )
+
+  // Accepts loopback endpoint and reports reachable health
+  const enabledStatus = await (handlers.get(CLINARC_IPC_CHANNELS.configureSlm) as (ev: unknown, req: unknown) => Promise<{ enabled: boolean; reachable: boolean; modelId: string }>)(null, {
+    enabled: true,
+    endpointUrl: loopback,
+    modelId: 'clinarc-slm-4b-v1'
+  })
+  assert.equal(enabledStatus.enabled, true)
+  assert.equal(enabledStatus.reachable, true)
+  assert.equal(enabledStatus.modelId, 'clinarc-slm-4b-v1')
+
+  // Run pre-check and verify deterministic CONFLICT cannot be overridden by SLM
+  const snap = coordinator.runPreCheck({
+    sessionId: 'sess-slm-1',
+    outputDir: outDir,
+    actorAlias: 'qa.reviewer',
+    sources: [
+      { documentId: 'DOC-P', role: 'PROTOCOL', filePath: protoPath },
+      { documentId: 'DOC-I', role: 'ICF', filePath: icfPath }
+    ]
+  })
+  const conflictFinding = snap.findings.find((f) => f.state === 'CONFLICT')
+  if (conflictFinding) {
+    const blocked = await coordinator.disambiguateFinding({
+      sessionId: 'sess-slm-1',
+      findingId: conflictFinding.findingId
+    })
+    assert.equal(blocked.state, 'CONFLICT')
+    assert.equal(blocked.overrideBlocked, true)
+    assert.equal(blocked.usedLiveModel, false)
+  }
+})

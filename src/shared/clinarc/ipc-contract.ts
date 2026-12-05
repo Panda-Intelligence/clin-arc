@@ -15,7 +15,10 @@ export const CLINARC_IPC_CHANNELS = {
   getLicenseStatus: 'clinarc:get-license-status',
   activateSeat: 'clinarc:activate-seat',
   refreshLicenseLease: 'clinarc:refresh-license-lease',
-  syncRulePackUpdate: 'clinarc:sync-rule-pack-update'
+  syncRulePackUpdate: 'clinarc:sync-rule-pack-update',
+  getSlmStatus: 'clinarc:get-slm-status',
+  configureSlm: 'clinarc:configure-slm',
+  disambiguateFinding: 'clinarc:disambiguate-finding'
 } as const
 
 export interface ClinArcSourceInputItem {
@@ -190,6 +193,37 @@ export interface ClinArcRulePackSyncOutcome {
   readonly status: ClinArcLicenseAndRuleStatus
 }
 
+
+export interface ClinArcSlmStatus {
+  readonly enabled: boolean
+  readonly backend: 'local-llama-cpp' | 'self-hosted-vllm' | 'cloudflare-workers-ai-lora'
+  readonly modelId: string
+  readonly endpointUrl: string
+  readonly reachable: boolean
+}
+
+export interface ClinArcConfigureSlmRequest {
+  readonly enabled: boolean
+  readonly endpointUrl?: string
+  readonly modelId?: string
+}
+
+export interface ClinArcSlmDisambiguationOutcome {
+  readonly findingId: string
+  readonly state: 'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION' | 'INSUFFICIENT_EVIDENCE'
+  readonly note: string
+  readonly usedLiveModel: boolean
+  readonly slmProposedStatus?:
+    | 'CONFLICT'
+    | 'NEEDS_HUMAN_VERIFICATION'
+    | 'INSUFFICIENT_EVIDENCE'
+    | 'NO_CONFLICT'
+  readonly quoteVerified: boolean
+  readonly overrideBlocked: boolean
+  readonly latencyMs?: number
+  readonly fallbackReason?: string
+}
+
 export interface ClinArcBridgeApi {
   runPreCheck: (req: ClinArcRunPreCheckRequest) => Promise<ClinArcPreCheckSnapshot>
   recordDisposition: (req: ClinArcRecordDispositionRequest) => Promise<ClinArcPreCheckSnapshot>
@@ -222,5 +256,11 @@ export interface ClinArcBridgeApi {
     controlPlaneOrigin?: string
     targetVersion?: string
   }) => Promise<ClinArcRulePackSyncOutcome>
+  getSlmStatus: () => Promise<ClinArcSlmStatus>
+  configureSlm: (req: ClinArcConfigureSlmRequest) => Promise<ClinArcSlmStatus>
+  disambiguateFinding: (req: {
+    sessionId: string
+    findingId: string
+  }) => Promise<ClinArcSlmDisambiguationOutcome>
   resolveDroppedFilePath: (file: File) => string
 }

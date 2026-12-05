@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os'
 import {
   CLINARC_IPC_CHANNELS,
   type ClinArcActivateSeatRequest,
+  type ClinArcConfigureSlmRequest,
+  type ClinArcSlmDisambiguationOutcome,
+  type ClinArcSlmStatus,
   type ClinArcDocumentPreviewModel,
   type ClinArcEvidenceVerificationOutcome,
   type ClinArcExportOutcome,
@@ -44,6 +47,8 @@ import {
   type EdcDraftMatrixCell
 } from './edc/edc-draft-and-adapters.ts'
 import type { DocumentFactIrBundle } from '../../shared/clinarc/fact-ir.ts'
+import { DEFAULT_SLM_CONFIG } from './eval/blind-eval-and-slm-gate.ts'
+import { LlamaCppOrVllmDisambiguator } from './slm/disambiguator-adapter.ts'
 
 export interface ClinArcNativeDialogPort {
   showOpenDialog: (options: {
@@ -98,6 +103,8 @@ export class ClinArcMainCoordinator {
   readonly #sessionIndexDir: string
   readonly #ocrProvider?: OfflineOcrPageProvider
   readonly #licenseManager: DesktopLicenseAndRuleUpdater
+  readonly #slmFetchFn?: typeof fetch
+  #slmDisambiguator: LlamaCppOrVllmDisambiguator
 
   constructor(
     options?:
@@ -109,6 +116,7 @@ export class ClinArcMainCoordinator {
           ocrProvider?: OfflineOcrPageProvider
           licenseManager?: DesktopLicenseAndRuleUpdater
           fetchFn?: typeof fetch
+          slmFetchFn?: typeof fetch
           pinnedPublicKeyPem?: string
           enforceActivationGate?: boolean
           clockNowSec?: () => number
@@ -121,6 +129,7 @@ export class ClinArcMainCoordinator {
         bundledRulePackPath: options
       })
     } else {
+      this.#slmFetchFn = options?.slmFetchFn
       const bundledRulePackPath =
         options?.rulePackPath ??
         join(process.cwd(), 'resources/clinarc-rules/core-consistency-v1.json')
@@ -136,6 +145,69 @@ export class ClinArcMainCoordinator {
           enforceActivationGate: options?.enforceActivationGate,
           clockNowSec: options?.clockNowSec
         })
+    }
+    this.#slmDisambiguator = new LlamaCppOrVllmDisambiguator(
+      { ...DEFAULT_SLM_CONFIG, modelId: 'clinarc-slm-4b-v1' },
+      { fetchFn: this.#slmFetchFn }
+    )
+  }
+
+
+  async getSlmStatus(): Promise<ClinArcSlmStatus> {
+    const cfg = this.#slmDisambiguator.config
+    const reachable = cfg.slmEnabled ? await this.#slmDisambiguator.checkHealth() : false
+    return {
+      enabled: cfg.slmEnabled,
+      backend: cfg.backend,
+      modelId: cfg.modelId,
+      endpointUrl: cfg.endpointUrl,
+      reachable
+    }
+  }
+
+  async configureSlm(req: ClinArcConfigureSlmRequest): Promise<ClinArcSlmStatus> {
+    const prev = this.#slmDisambiguator.config
+    this.#slmDisambiguator = new LlamaCppOrVllmDisambiguator(
+      {
+        slmEnabled: req.enabled,
+        backend: 'local-llama-cpp',
+        modelId: req.modelId?.trim() || prev.modelId,
+        endpointUrl: req.endpointUrl?.trim() || prev.endpointUrl
+      },
+      { fetchFn: this.#slmFetchFn }
+    )
+    return this.getSlmStatus()
+  }
+
+  async disambiguateFinding(req: {
+    sessionId: string
+    findingId: string
+  }): Promise<ClinArcSlmDisambiguationOutcome> {
+    const session = this.#requireSession(req.sessionId)
+    const finding = session.findingsMap.get(req.findingId)
+    if (!finding) {
+      throw new Error(`Unknown ClinArc finding: ${req.findingId}`)
+    }
+    if (finding.state !== 'NEEDS_HUMAN_VERIFICATION') {
+      return {
+        findingId: finding.findingId,
+        state: finding.state,
+        note: `SLM override blocked: deterministic ${finding.state} cannot be altered by SLM.`,
+        usedLiveModel: false,
+        quoteVerified: false,
+        overrideBlocked: true
+      }
+    }
+    const leftText = finding.verbatimQuotes[0] || finding.summary
+    const rightText = finding.verbatimQuotes[1] || finding.remediationGuidance || finding.summary
+    const res = await this.#slmDisambiguator.disambiguateAsync({
+      leftText,
+      rightText,
+      contextCategory: finding.ruleId
+    })
+    return {
+      findingId: finding.findingId,
+      ...res
     }
   }
 
@@ -693,6 +765,14 @@ export function registerClinArcIpcHandlers(
     CLINARC_IPC_CHANNELS.syncRulePackUpdate,
     (_ev, req?: { controlPlaneOrigin?: string; targetVersion?: string }) =>
       coordinator.syncRulePackUpdate(req)
+  )
+  handle(CLINARC_IPC_CHANNELS.getSlmStatus, () => coordinator.getSlmStatus())
+  handle(CLINARC_IPC_CHANNELS.configureSlm, (_ev, req: ClinArcConfigureSlmRequest) =>
+    coordinator.configureSlm(req)
+  )
+  handle(
+    CLINARC_IPC_CHANNELS.disambiguateFinding,
+    (_ev, req: { sessionId: string; findingId: string }) => coordinator.disambiguateFinding(req)
   )
   handle(
     CLINARC_IPC_CHANNELS.pickClinicalFile,
