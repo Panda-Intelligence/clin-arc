@@ -79,6 +79,16 @@ def redact_inline_emails(text: str) -> str:
     return clean_clinical_text(text)
 
 
+
+def inject_pdf_layout_noise(study_id: str, text: str) -> str:
+    """Injects realistic multi-page PDF headers/footers/line-numbers on 50% of excerpts to eliminate clean-vs-PDF drift."""
+    if not text or deterministic_bucket(f"pdfnoise:{study_id}", 2) == 0:
+        return text
+    pg = 12 + deterministic_bucket(f"pg:{study_id}", 70)
+    header = f"[PAGE {pg}]\nCONFIDENTIAL — Clinical Study Protocol {study_id} (Amendment 2) | Page {pg} of 124\n"
+    footer = f"\nProperty of Sponsor — Do Not Distribute Without Permission | {study_id}\n[PAGE {pg + 1}]"
+    return f"{header}{text}{footer}"
+
 def deterministic_bucket(key: str, mod: int = 100) -> int:
     return hashlib.sha256(key.encode("utf-8")).digest()[0] % mod
 
@@ -201,7 +211,8 @@ def build_eligibility_samples(study_id: str, eligibility_text: str) -> list[dict
     bucket = deterministic_bucket(f"elig:{study_id}", 10)
 
     use_noisy_context = deterministic_bucket(f"noisy:{study_id}", 10) < 6
-    right_context = eligibility_text[:1800] if (use_noisy_context and first["sourceQuote"] in eligibility_text[:1800]) else first["sourceQuote"]
+    raw_rc = eligibility_text[:1800] if (use_noisy_context and first["sourceQuote"] in eligibility_text[:1800]) else first["sourceQuote"]
+    right_context = inject_pdf_layout_noise(study_id, raw_rc)
 
     # Task 2a: Synthetic single-fault operator mismatch (CONFLICT — both strict-boundary and opposite-direction flips)
     if bucket < 5:
@@ -521,9 +532,15 @@ def build_visit_window_samples(study_id: str, text: str) -> list[dict[str, Any]]
         status, severity = "CONFLICT", "CRITICAL"
         rationale = f"Visit window mismatch: Protocol states ±{win} {wunit} while SoA states ±{alt_win} {wunit}."
     elif bucket < 8:
-        soa_quote = f"Schedule of Activities lists {quote} for this study visit."
+        num_val = int(m.group("num"))
+        if "week" in quote.lower() and deterministic_bucket(f"unitvw:{study_id}", 2) == 0:
+            day_eq = num_val * 7
+            soa_quote = f"Schedule of Activities lists Day {day_eq} (±{win} {wunit}) for this visit (equivalent to Week {num_val})."
+            rationale = f"Week {num_val} equals Day {day_eq} with identical ±{win} {wunit} window; no conflict."
+        else:
+            soa_quote = f"Schedule of Activities lists {quote} for this study visit."
+            rationale = f"Protocol and SoA agree on the visit window ({quote})."
         status, severity = "NO_CONFLICT", "INFO"
-        rationale = f"Protocol and SoA agree on the visit window ({quote})."
     else:
         soa_quote = "Schedule of Activities states visit should occur within approximately one week without an explicit anchor event."
         status, severity = "NEEDS_HUMAN_VERIFICATION", "MEDIUM"
@@ -574,7 +591,7 @@ def build_dosing_samples(study_id: str, text: str) -> list[dict[str, Any]]:
         status, severity = "CONFLICT", "CRITICAL"
         rationale = f"Dosing mismatch: Protocol states {dose:g} {dunit} while ICF states {alt_dose:g} {dunit}."
     elif bucket < 8:
-        freq_map = {"qd": "once daily", "bid": "twice daily", "tid": "three times daily", "once daily": "QD", "twice daily": "BID"}
+        freq_map = {"qd": "once daily", "bid": "twice daily", "tid": "three times daily", "once daily": "QD", "twice daily": "BID", "q2w": "every 14 days", "q3w": "every 21 days", "q4w": "every 28 days", "every 3 weeks": "every 21 days (Q3W)", "every 2 weeks": "every 14 days (Q2W)"}
         syn_freq = freq_map.get(freq.lower(), freq)
         icf_quote = f"Informed Consent Form describes study drug administration as {dose:g} {dunit} {syn_freq}."
         status, severity = "NO_CONFLICT", "INFO"
@@ -1065,15 +1082,63 @@ def process_split(corpus_dir: Path, out_dir: Path, split: str) -> int:
     return written
 
 
+
+def rebalance_split_records(records: list[dict[str, Any]], split: str, max_per_rule: int = 3500) -> list[dict[str, Any]]:
+    """Stratifies all 8 canonical rules so high-frequency rules never drown SoA/ICF rules, and caps EXTRACT_EMPTY at <=12% of EXTRACT."""
+    import random
+    by_rule: dict[str, list[dict[str, Any]]] = {}
+    ext_pos: list[dict[str, Any]] = []
+    ext_empty: list[dict[str, Any]] = []
+
+    for r in records:
+        t = r.get("task", "")
+        if t == "CA-ELIGIBILITY-005_EXTRACT":
+            ext_pos.append(r)
+        elif t == "CA-ELIGIBILITY-005_EXTRACT_EMPTY":
+            ext_empty.append(r)
+        else:
+            rule_prefix = t.split("_")[0]
+            by_rule.setdefault(rule_prefix, []).append(r)
+
+    rng = random.Random(f"v6-balance-{split}")
+    balanced: list[dict[str, Any]] = []
+    cap = max_per_rule if split == "train" else max(400, max_per_rule // 5)
+
+    for rule_prefix, items in sorted(by_rule.items()):
+        rng.shuffle(items)
+        balanced.extend(items[:cap])
+
+    rng.shuffle(ext_pos)
+    kept_pos = ext_pos[:cap]
+    balanced.extend(kept_pos)
+
+    # Strictly cap EXTRACT_EMPTY at 12% of positive EXTRACT so model never collapses to empty arrays!
+    empty_cap = max(1, int(len(kept_pos) * 0.12)) if kept_pos else min(20, len(ext_empty))
+    rng.shuffle(ext_empty)
+    balanced.extend(ext_empty[:empty_cap])
+
+    rng.shuffle(balanced)
+    return balanced
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build ClinArc-SLM Fact IR SFT JSONL datasets (v2 balanced tri-state)")
+    parser = argparse.ArgumentParser(description="Build ClinArc-SLM Fact IR SFT JSONL datasets (v6 production-balanced 8-rule)")
     parser.add_argument("--corpus", type=Path, required=True, help="Input directory from clinarc-fetch-training-corpus.mjs")
     parser.add_argument("--out", type=Path, required=True, help="Output directory for sft_*.jsonl")
+    parser.add_argument("--balance-rules", action="store_true", default=True, help="Stratify all 8 rules and cap EXTRACT_EMPTY at 12%%")
+    parser.add_argument("--max-per-rule", type=int, default=3500, help="Max train samples per rule family when balancing")
     args = parser.parse_args()
 
     for split in ("train", "val", "blind-test"):
         count = process_split(args.corpus, args.out, split)
-        print(f"[SFT Builder v2] split={split}: wrote {count} samples -> {args.out}")
+        if args.balance_rules and count > 0:
+            out_path = args.out / f"sft_{split.replace('-', '_')}.jsonl"
+            raw_records = [json.loads(line) for line in out_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+            balanced = rebalance_split_records(raw_records, split, max_per_rule=args.max_per_rule)
+            with out_path.open("w", encoding="utf-8") as fout:
+                for rec in balanced:
+                    fout.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            count = len(balanced)
+        print(f"[SFT Builder v6] split={split}: wrote {count} balanced samples -> {args.out}")
 
 
 if __name__ == "__main__":

@@ -1,34 +1,46 @@
-# ClinArc 本地临床方案解读模型（ClinArc-SLM）训练框架与执行计划（v2.0 · 第一性原理版）
+# ClinArc 本地临床方案解读模型（ClinArc-SLM）v6–v8 生产级训练总蓝图
 
-日期：2026-12-04  
-状态：Engineering Blueprint v2.0（严格遵守 `docs/clinarc/license-ledger.json` 版权隔离门禁）
+日期：2026-12-05  
+状态：Production Readiness Plan（v1–v5 实战复盘 + v6–v8 商业上线路线，严格遵守 `docs/clinarc/license-ledger.json`）
 
-## 1. 第一性原理核心结论：先诊断误差，再最小化模型职责
+## 1. v1–v5 实战演进复盘（已验证的工程铁律）
 
-ClinArc 的目标不是通用医学百科，而是**单研究内 `Protocol ↔ SoA ↔ ICF` 跨文档一致性审计**。
-1. **砍掉全量 60 万条 CPT**：基座模型已掌握通用临床术语，对 60.4 万条重复度极高的注册摘要做续训 ROI 极低；改为把 CT.gov + ISRCTN + PMC OA 当作**难例挖掘池**，只保留现有规则引擎搞不定的 2%–5% 边界难例（1–3 万条高密度样本）。
-2. **模型只做 2 个原子微任务（2k–4k 局部窗口）**：
-   - `FactIR-Extractor`：将非标长句/条件脚注抽取为严格 `FactIR` JSON + 原文逐字 `sourceQuote`。
-   - `Semantic-Verifier`：仅对确定性引擎无法通过数值/词表直接裁决的 `(左证据, 右证据)` 输出四分类蕴含判定（`ENTAILS` / `CONTRADICTS` / `CONDITIONAL_MISMATCH` / `INSUFFICIENT_EVIDENCE`）。
-   - 所有数值比较（`±2d` vs `±3d`、`≥18` vs `>18`、采血量求和）全部交回确定性 `tristate-engine.ts`。
-3. **先在真实申办方 PDF 上做误差归因**：区分 `PARSE_ERROR`（版面/跨页 SoA 表格解析失败）、`EXTRACTION_ERROR` 与 `SEMANTIC_ERROR`，避免用文本 LLM 去硬解 PDF 表格解析问题。
+| 版本 | 核心动作 | 2026 盲测（60条） | 20 份真实申办方 PDF 压测 | 关键发现与修复 |
+| :--- | :--- | :--- | :--- | :--- |
+| **v1** | 2 规则纯冲突 SFT（`Q4_K_M`） | 100%（单类） | `NO_CONFLICT` 100% 误报、`PARSE_FAILURE` 漂移 | 缺少 `NO_CONFLICT` 正样本必然全误报；4B 必须直出 **`q8_0`** |
+| **v2** | 5 规则四态平衡 SFT（`q8_0`） | 100% / 0 FP | 提取 17/17 幻觉（`age \>= 18`、`ast 2`），长文冲突 0/2 | 抓出 CT.gov Markdown 转义污染、正则漏 `\b`、短句 vs 长文漂移 |
+| **v3** | Markdown 反转义 + `\b` + 空负样本 + 1.8k 带噪长文 | 100% / 0 FP | **幻觉清零、真实长文冲突 3/3、误报 0/3、延迟 1.17s** | 发现正负提取提示词不一致导致空数组捷径（PR #9 已对齐） |
+| **v4** | 扩至全量 8 条核心规则 + PMC JATS 表格 | 100% / 0 FP | Schema 26/26，但新短模板稀释长文冲突（回退 0/3） | 高频短模板会淹没长文难例；`EXTRACT_EMPTY` 比例过高会保守塌缩 |
+| **v5** | 在 `v4 ckpt-1000` 上跑 160 条定向长文 GRPO | 运行中 | 运行中（重罚长文漏检 `-5.0` 与偷懒吐 `[]` `-5.0`） | 用可验证奖励直接打破 SFT 保守塌缩，免重训 SFT |
 
-## 2. 模型尺寸选型矩阵（按客户硬件与部署形态分级）
+## 2. v6 -> v7 -> v8（MVP 生产级 RC）闭环路线
 
-| 规格档位 | 推荐基座 | Q4 体积 / 内存占用 | 适用场景与定位 |
-| :--- | :--- | :--- | :--- |
-| **桌面默认档（主力推荐）** | **4B**（`Qwen3-4B`） | ~2.5 GB / 4–5 GB RAM | **16 GB 内存企业 Windows 笔记本（无独显）与 MacBook 默认内置**；4k 局部窗口下 JSON 与引用精度极稳，单段 < 1 秒 |
-| **桌面高配档（可选）** | **8B**（`Qwen3-8B`） | ~5.0 GB / 7–8 GB RAM | 32 GB+ Apple Silicon Mac 或带独显工作站；适合复杂多条件脚注语义对齐 |
-| **内网服务器 / 蒸馏教师档** | **14B – 27B / 30B-A3B MoE** | 9–17 GB / 12–24 GB RAM | **严禁作为 16 GB 企业笔记本默认模型（必然 OOM 或 1–2 tok/s 不可用）**；用于离线合成蒸馏教师模型，或部署于药企/CRO 内网 GPU / 64 GB Mac Studio 服务器 |
+### Stage v6：8 规则分层均衡 + 回复掩码 SFT + 跨单位等价 + 页眉页脚抗噪（立即可跑）
+1. **语料扩容（Colab -> R2 + HF Private）**：
+   - Track C（PMC Open Access CC0/CC-BY 完整 Study Protocol XML + `<table-wrap>`）从 `500` 扩至 **`3,000` 篇**；
+   - Track A（CT.gov Phase 2/3 干预性试验）扩至 **`50,000` 条**，Track D（英国 ISRCTN）扩至 **`10,000` 条**。
+2. **`03_build_sft_fact_ir.py` v6 数据治理（已落地）**：
+   - **8 规则分层均衡（`rebalance_split_records`）**：每条规范规则上限 `3,500` 条，防止高频规则淹没 SoA 脚注（`003`）与有创风险（`004`）；
+   - **`EXTRACT_EMPTY` 严格封顶 `12%`**：既防无中生有幻觉，又杜绝空数组保守塌缩；
+   - **真实 PDF 版面噪音注入（`inject_pdf_layout_noise`）**：50% 样本注入真实跨页页眉/页脚/保密声明/页码（`[PAGE 42] CONFIDENTIAL — Amendment 2`）；
+   - **跨单位与临床缩写等价正样本**：内置 `Week N <-> Day 7N`、`Q2W/Q3W/Q4W <-> every 14/21/28 days`、`QD/BID <-> once/twice daily`。
+3. **训练算子升级（`06_train_v6_production.py`）**：
+   - 启用 **`train_on_responses_only`（纯 Assistant JSON 回复算 loss）**：彻底消除长段英文方案提示词带来的 loss 波动（0.45–0.69），让 100% 梯度聚焦 JSON 字段、原文引用与四态边界；
+   - SFT（`1,200` 步，覆盖完整分层集）+ **Stage 2 定向双任务 GRPO（`240` 条）** -> 直出 **`clinarc-slm-4b-v6-q8_0.gguf`**。
 
-## 3. 物理隔离的数据架构
+### Stage v7：100 份真实申办方 PDF 全 8 规则错题挖掘（Hard-Example Mining）
+1. 在 R2 隔离桶的 `500` 份真实申办方 PDF 中抽取 **100 份（涵盖肿瘤、心血管、免疫、罕见病及多页跨页 SoA）** 跑全自动误差归因（严格 `EVAL_ONLY`，绝不把 Track B 原文写入训练集）：
+   - 统计每一类失败的**结构模式**（如双栏断行、上下标剂量 `mg/m²`、复杂周期 `C1D1/C1D8/C1D15`、脚注多级引用 `a,b`）。
+2. 在 **合法清权 Track C（PMC CC0/CC-BY）与 Track S（合成 ICH M11）** 上定向复刻上述结构难例（`2,000` 条高密度对抗样本），增量微调 + GRPO 产出 **`v7`**。
 
-- **训练区（商业清权权重唯一来源）**：Track A（CT.gov 结构化 JSON 难例）、Track C（PMC OA 机器校验 `CC0`/`CC BY 4.0` 完整 Study Protocol）、Track D（英国 ISRCTN `CC BY 4.0`/`CC0`）、Track S（ICH M11 三文档合成 + 单点可控矛盾扰动）。
-- **仅评测防火墙（`NEVER_IN_WEIGHTS`）**：Track B（抽样 50–500 份 CT.gov 申办方 `Prot_000.pdf` / `ICF_000.pdf` 与 EU CTIS PDF）+ 外部脱敏盲测集，仅用于解析器压测、误差归因与上线门禁验收。
-
-## 4. 三周极简落地路径（跳过 CPT，总 GPU 预算 < $100）
-
-1. **Step 1（Day 1–3，\$0 GPU）**：拉取 20–50 份 Track B 真实申办方 PDF 跑现有本地解析器与 8 类规则，量化 `PARSE_ERROR` / `EXTRACTION_ERROR` / `SEMANTIC_ERROR` 占比；若 `PARSE_ERROR > 50%`，先升级确定性 PDF/SoA 表格解析器。
-2. **Step 2（Day 4–7）**：用 `27B/32B` 教师模型 + 确定性规则从 Track A/C/D 挖掘 1–3 万条高密度边界难例，构造 `FactIR-Extractor` 与 `Semantic-Verifier` 训练集（2k–4k 上下文）。
-3. **Step 3（Week 2，单卡 H100 < \$80）**：直接对 **`Qwen3-4B`**（及备选 `Qwen3-8B`）执行多任务 SFT + 端到端 GRPO（奖励由 `clinarc_reward_oracle.py` + `tristate-engine.ts` 联合裁决）。
-4. **Step 4（Week 3）**：在 Track B 真实申办方留出集与 `scripts/clinarc-run-blind-eval.mjs` 上验证硬门禁（Critical 召回 ≥ 95%、逐字引用精确命中 ≥ 99.5%、`PARSE_DEGRADED` 误放行 = 0.0%、16 GB 笔记本延迟 ≤ 1.5s），达标后量化 GGUF/MLX 并签名交付。
+### Stage v8（MVP Production RC）：端侧确定性引擎联调与商业上线签发
+1. **模型与确定性引擎严格分工（架构红线）**：
+   - 数值不等式、访视窗加减、采血体积求和 **100% 由 `tristate-engine.ts` 确定性裁决**；
+   - `ClinArc-SLM-4B`（`q8_0`，本地 `127.0.0.1:8080` `llama-server`）仅对非结构化长句提取 `FactIR` 锚点并对 `NEEDS_HUMAN_VERIFICATION` 提供带逐字引用的辅助说明，且受 `enforceSlmOutputAuthority()` 硬锁死（**绝不降级 `CONFLICT`、绝不自主放行 `PASS`、引用失配自动 fail-closed**）。
+2. **MVP 生产准入六大硬门禁（Release Gate）**：
+   - **G1 致命冲突召回率（Fatal Conflict Recall）**：在 30–50 份真实脱敏盲测集（MVP-11）上 **≥ 95.0%**；
+   - **G2 干净方案误报率（False Positive Rate）**：同文档无冲突及跨单位等价方案误报 **≤ 5.0%**；
+   - **G3 逐字原文引用命中率（Verbatim Grounding）**：非空提取与对比引用 **≥ 99.5%**（未命中由适配器 100% 拦截）；
+   - **G4 退化/扫描页零误放行（Degraded Page Gate）**：`PARSE_DEGRADED` 误放行 **= 0**；
+   - **G5 端侧性能门禁（16 GB Laptop SLA）**：`q8_0` GGUF 内存常驻 **≤ 5.2 GB**，单条消歧延迟 **≤ 1.8s**，全程 **0 外网/DNS 套接字**；
+   - **G6 双轨齐备**：桌面端默认内置 `Qwen3.5-4B` v8（`q8_0`），企业私有集群同步交付同源数据训练的 `Qwen4-35B-A3B`。
