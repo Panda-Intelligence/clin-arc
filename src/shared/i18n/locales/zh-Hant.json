@@ -9262,6 +9262,8 @@
     "Recheck CRF links after endpoint or visit changes.": "評估指標或訪視變更後，請重新檢查關聯的 CRF 欄位。",
     "Repeating form": "可重複表單",
     "Import CRF dictionary": "匯入 CRF 字典",
-    "The CRF dictionary is invalid.": "CRF 字典無效。"
+    "The CRF dictionary is invalid.": "CRF 字典無效。",
+    "Could not open this reference. Copy the URL to open it in your browser.": "無法開啟此參考資料。請複製網址並在瀏覽器中開啟。",
+    "Reference URL": "參考網址"
   }
 }

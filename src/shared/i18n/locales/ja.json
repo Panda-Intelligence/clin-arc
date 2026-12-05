@@ -9262,6 +9262,8 @@
     "Recheck CRF links after endpoint or visit changes.": "評価項目や来院予定を変更したら CRF の関連付けを再確認してください。",
     "Repeating form": "繰り返しフォーム",
     "Import CRF dictionary": "CRF 辞書を取り込む",
-    "The CRF dictionary is invalid.": "CRF 辞書が無効です。"
+    "The CRF dictionary is invalid.": "CRF 辞書が無効です。",
+    "Could not open this reference. Copy the URL to open it in your browser.": "この参照資料を開けませんでした。URLをコピーしてブラウザーで開いてください。",
+    "Reference URL": "参照URL"
   }
 }

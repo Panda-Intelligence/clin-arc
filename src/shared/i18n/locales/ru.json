@@ -9789,6 +9789,8 @@
     "Recheck CRF links after endpoint or visit changes.": "Перепроверьте связи CRF после изменения конечных точек или визитов.",
     "Repeating form": "Повторяемая форма",
     "Import CRF dictionary": "Импортировать словарь CRF",
-    "The CRF dictionary is invalid.": "Словарь CRF недействителен."
+    "The CRF dictionary is invalid.": "Словарь CRF недействителен.",
+    "Could not open this reference. Copy the URL to open it in your browser.": "Не удалось открыть источник. Скопируйте URL и откройте его в браузере.",
+    "Reference URL": "URL источника"
   }
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { StudyReference } from './study-reference.ts'
 import { ecoaCatalogEntry } from './ecoa-catalog.ts'
 import type { RegistrySearchRequest, RegistrySearchResult } from './registry-search.ts'
 
@@ -135,6 +136,7 @@ export const saveDesign = z
 export const readDesign = z.object({ id: projectId, revision: revision.positive() }).strict()
 export const exportDesign = readDesign.extend({ format: z.enum(['markdown', 'csv']) }).strict()
 export interface SponsorDesignBridge {
+  openStudyReference: (reference: StudyReference) => Promise<void>
   suggestSummary: (req: z.infer<typeof readDesign>) => Promise<PublicSummary>
   searchRegistry: (req: RegistrySearchRequest) => Promise<RegistrySearchResult>
   list: () => Promise<DesignRevision[]>

@@ -9440,6 +9440,8 @@
     "Recheck CRF links after endpoint or visit changes.": "Prüfen Sie nach Änderungen an Endpunkten oder Visiten die CRF-Verknüpfungen.",
     "Repeating form": "Wiederholbares Formular",
     "Import CRF dictionary": "CRF-Wörterbuch importieren",
-    "The CRF dictionary is invalid.": "Das CRF-Wörterbuch ist ungültig."
+    "The CRF dictionary is invalid.": "Das CRF-Wörterbuch ist ungültig.",
+    "Could not open this reference. Copy the URL to open it in your browser.": "Diese Referenz konnte nicht geöffnet werden. Kopieren Sie die URL und öffnen Sie sie in Ihrem Browser.",
+    "Reference URL": "Referenz-URL"
   }
 }

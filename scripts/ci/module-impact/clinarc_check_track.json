@@ -134,7 +134,11 @@
     "src/shared/clinarc/sponsor-revision-diff.ts",
     "cloud-control-plane/migrations/0009_sponsor_access_audit.sql",
     "cloud-control-plane/src/sponsor-access-audit.ts",
-    "scripts/clinarc-public-model-smoke.mjs"
+    "scripts/clinarc-public-model-smoke.mjs",
+    "scripts/clinarc-installed-reference-smoke.mjs",
+    "src/renderer/src/pages/clinarc/StudyReferenceLink.test.tsx",
+    "src/renderer/src/pages/clinarc/StudyReferenceLink.tsx",
+    "src/shared/clinarc/study-reference.ts"
   ],
   "interfacePaths": [
     "cloud-control-plane/src/control-plane-core.ts",
@@ -195,7 +199,8 @@
     "src/shared/clinarc/sponsor-design.ts",
     "src/main/clinarc/sponsor/design-dictionary-and-diff.node.test.ts",
     "src/shared/clinarc/sponsor-field-csv.ts",
-    "src/shared/clinarc/sponsor-revision-diff.ts"
+    "src/shared/clinarc/sponsor-revision-diff.ts",
+    "src/shared/clinarc/study-reference.ts"
   ],
   "consumerModules": [
     "desktop_composition",
@@ -211,7 +216,8 @@
       "src/renderer/src/pages/clinarc/EcoaCatalogPicker.test.tsx",
       "src/renderer/src/pages/clinarc/RegistryTrialSearch.test.tsx",
       "src/renderer/src/pages/clinarc/SponsorDesignWorkbench.test.tsx",
-      "src/main/clinarc/sponsor/design-ipc.test.ts"
+      "src/main/clinarc/sponsor/design-ipc.test.ts",
+      "src/renderer/src/pages/clinarc/StudyReferenceLink.test.tsx"
     ],
     "contract": [],
     "consumer": []

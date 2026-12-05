@@ -123,3 +123,4 @@ jobs:
           codesign --verify --deep --strict "$app"
           node scripts/clinarc-installed-smoke.mjs "$app/Contents/MacOS/ClinArc"
           node scripts/clinarc-installed-sponsor-smoke.mjs "$app/Contents/MacOS/ClinArc"
+          node scripts/clinarc-installed-reference-smoke.mjs "$app/Contents/MacOS/ClinArc"

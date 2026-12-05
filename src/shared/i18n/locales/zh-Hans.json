@@ -9262,6 +9262,8 @@
     "Recheck CRF links after endpoint or visit changes.": "终点或访视变更后，请复核关联的 CRF 字段。",
     "Repeating form": "可重复表单",
     "Import CRF dictionary": "导入 CRF 字典",
-    "The CRF dictionary is invalid.": "CRF 字典无效。"
+    "The CRF dictionary is invalid.": "CRF 字典无效。",
+    "Could not open this reference. Copy the URL to open it in your browser.": "无法打开此参考资料。请复制网址并在浏览器中打开。",
+    "Reference URL": "参考网址"
   }
 }

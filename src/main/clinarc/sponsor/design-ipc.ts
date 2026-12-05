@@ -1,4 +1,5 @@
-import { safeStorage, dialog } from 'electron'
+import { safeStorage, dialog, shell } from 'electron'
+import { resolveStudyReference } from '../../../shared/clinarc/study-reference.ts'
 import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { writeFile, rename, rm } from 'node:fs/promises'
@@ -33,6 +34,9 @@ export function registerSponsorDesign(
       requireSecureStorage()
       return safeStorage.decryptString(bytes)
     }
+  })
+  handle(designChannels.openStudyReference, async (_event, request) => {
+    await shell.openExternal(resolveStudyReference(request))
   })
   handle(designChannels.searchRegistry, (_event, request) => {
     if (isReadOnly()) throw new Error('DESIGN_READ_ONLY')

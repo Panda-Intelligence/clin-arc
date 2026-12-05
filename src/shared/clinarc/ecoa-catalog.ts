@@ -15,6 +15,12 @@ const optionalText = z
 const httpsLink = z
   .string()
   .max(700)
+  .refine((value) =>
+    [...value].every(
+      (character) =>
+        character.charCodeAt(0) > 32 && character.charCodeAt(0) !== 127 && character !== '\\'
+    )
+  )
   .url()
   .refine((v) => {
     const url = new URL(v)

@@ -1,8 +1,14 @@
 import { ipcRenderer, webUtils } from 'electron'
-import { CLINARC_IPC_CHANNELS, designChannels, type ClinArcBridgeApi } from '../shared/clinarc/ipc-contract'
+import {
+  CLINARC_IPC_CHANNELS,
+  designChannels,
+  type ClinArcBridgeApi
+} from '../shared/clinarc/ipc-contract'
 
 export const clinarcBridge: ClinArcBridgeApi = {
   sponsorDesign: {
+    openStudyReference: (reference) =>
+      ipcRenderer.invoke(designChannels.openStudyReference, reference),
     list: () => ipcRenderer.invoke(designChannels.list),
     read: (req) => ipcRenderer.invoke(designChannels.read, req),
     save: (req) => ipcRenderer.invoke(designChannels.save, req),

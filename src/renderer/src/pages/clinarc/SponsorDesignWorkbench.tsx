@@ -1,4 +1,5 @@
 import { decodeFieldDictionary } from '../../../../shared/clinarc/sponsor-field-csv'
+import { StudyReferenceLink } from './StudyReferenceLink'
 import { StudyRevisionChanges } from './StudyRevisionChanges'
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -462,7 +463,10 @@ export function SponsorDesignWorkbench({
                 {project.trials.map((x) => (
                   <article className={cardStyle} key={x.id}>
                     <h2 className="font-medium">
-                      {x.id} · {x.title}
+                      <StudyReferenceLink reference={{ kind: 'trial', nctId: x.id }}>
+                        {x.id}
+                      </StudyReferenceLink>{' '}
+                      · {x.title}
                     </h2>
                     <p className="text-sm">
                       {[x.sponsor, x.phase, x.date, ...x.primaryEndpoints]

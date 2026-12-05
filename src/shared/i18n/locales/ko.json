@@ -9260,6 +9260,8 @@
     "Recheck CRF links after endpoint or visit changes.": "평가변수 또는 방문 일정이 바뀌면 CRF 연결을 다시 확인하세요.",
     "Repeating form": "반복 양식",
     "Import CRF dictionary": "CRF 사전 가져오기",
-    "The CRF dictionary is invalid.": "CRF 사전이 잘못되었습니다."
+    "The CRF dictionary is invalid.": "CRF 사전이 잘못되었습니다.",
+    "Could not open this reference. Copy the URL to open it in your browser.": "이 참고 자료를 열 수 없습니다. URL을 복사하여 브라우저에서 여세요.",
+    "Reference URL": "참고 URL"
   }
 }

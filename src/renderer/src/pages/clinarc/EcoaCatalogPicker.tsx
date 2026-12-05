@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { StudyReferenceLink } from './StudyReferenceLink'
 import { Button } from '@/components/ui/button'
 import { ErrorNotice } from '@/components/error-notice'
 import { Input } from '@/components/ui/input'
@@ -135,13 +136,15 @@ export function EcoaCatalogPicker({ entries, onEntriesChange, onAdd }: Props): R
                 .join(' · ')}
             </div>
             <div className="text-sm">
-              <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer">
+              <StudyReferenceLink reference={{ kind: 'instrument', entry: item, link: 'source' }}>
                 {t('Instrument source')}
-              </a>
+              </StudyReferenceLink>
               {' · '}
-              <a href={item.permissionUrl} target="_blank" rel="noopener noreferrer">
+              <StudyReferenceLink
+                reference={{ kind: 'instrument', entry: item, link: 'permission' }}
+              >
                 {t('Permission contact')}
-              </a>
+              </StudyReferenceLink>
               {item.rightsReference && ' · ' + item.rightsReference}
             </div>
             <label>

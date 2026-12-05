@@ -39,6 +39,7 @@ describe('Sponsor design revisions', () => {
       ),
       save: vi.fn(),
       searchRegistry: vi.fn(),
+      openStudyReference: vi.fn(),
       suggestSummary: vi.fn(),
       export: vi.fn().mockResolvedValue(true)
     }
@@ -117,6 +118,7 @@ describe('Sponsor design revisions', () => {
         .mockImplementation(async (r) => ({ ...record, revision: 5, project: r.project })),
       export: vi.fn(),
       searchRegistry: vi.fn(),
+      openStudyReference: vi.fn(),
       suggestSummary: vi.fn().mockResolvedValue(proposal)
     }
     window.clinarc = { ...old, sponsorDesign: bridge }

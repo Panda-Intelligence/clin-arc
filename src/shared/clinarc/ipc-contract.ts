@@ -3,6 +3,7 @@ import type { AnchorQuoteEvidence } from './fact-ir.ts'
 // Shared IPC contract between Electron main process, preload bridge, and ClinArc Review Workbench UI.
 
 export const designChannels = {
+  openStudyReference: 'clinarc:design-open-reference',
   list: 'clinarc:design-list',
   read: 'clinarc:design-read',
   save: 'clinarc:design-save',
