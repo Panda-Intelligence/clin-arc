@@ -166,7 +166,8 @@ def build_eligibility_samples(study_id: str, eligibility_text: str) -> list[dict
                     "role": "user",
                     "content": (
                         f"Extract numeric eligibility thresholds and inequality operators with verbatim "
-                        f"sourceQuote anchors from {study_id}:\n\n{eligibility_text[:4000]}"
+                        f"sourceQuote anchors from {study_id}. If none are present, return an empty thresholds array:\n\n"
+                        f"{eligibility_text[:4000]}"
                     ),
                 },
                 {
