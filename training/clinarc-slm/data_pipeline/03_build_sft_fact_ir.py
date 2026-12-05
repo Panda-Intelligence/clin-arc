@@ -28,11 +28,12 @@ SYSTEM_PROMPT = (
 )
 
 INLINE_EMAIL_RE = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE)
+MD_ESCAPE_RE = re.compile(r"\\([<>=*_\[\]()])")
 XML_TAG_RE = re.compile(r"<[^>]+>")
 WS_RE = re.compile(r"\s+")
 
 THRESHOLD_RE = re.compile(
-    r"(?P<quote>(?:age|aged|anc|hemoglobin|haemoglobin|egfr|creatinine|platelets|bmi|ecog|alt|ast)"
+    r"(?P<quote>\b(?:age|aged|anc|hemoglobin|haemoglobin|egfr|creatinine|platelets|bmi|ecog|alt|ast)\b"
     r"[^.\n;]{0,40}?(?P<op>>=|<=|>|<|≥|≤|at least|greater than or equal to|more than|less than)"
     r"\s*(?P<val>\d+(?:\.\d+)?)\s*(?P<unit>years?|yrs?|mg/dl|g/dl|ml/min|kg/m2|x10\^9/l|%|uln)?)",
     re.IGNORECASE,
@@ -56,10 +57,15 @@ PMC_SAMPLE_SIZE_RE = re.compile(
 )
 
 
-def redact_inline_emails(text: str) -> str:
+def clean_clinical_text(text: str) -> str:
     if not text:
         return ""
+    text = MD_ESCAPE_RE.sub(r"\1", text)
     return INLINE_EMAIL_RE.sub("[REDACTED_EMAIL]", text)
+
+
+def redact_inline_emails(text: str) -> str:
+    return clean_clinical_text(text)
 
 
 def deterministic_bucket(key: str, mod: int = 100) -> int:
@@ -101,6 +107,36 @@ def build_eligibility_samples(study_id: str, eligibility_text: str) -> list[dict
 
     matches = list(THRESHOLD_RE.finditer(eligibility_text))[:3]
     if not matches:
+        # Negative sample: teach the model to return [] honestly instead of hallucinating "age >= 18"
+        if deterministic_bucket(f"empty:{study_id}", 10) < 4 and len(eligibility_text.strip()) >= 80:
+            samples.append(
+                {
+                    "task": "CA-ELIGIBILITY-005_EXTRACT_EMPTY",
+                    "studyId": study_id,
+                    "messages": [
+                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {
+                            "role": "user",
+                            "content": (
+                                f"Extract numeric eligibility thresholds and inequality operators with verbatim "
+                                f"sourceQuote anchors from {study_id}. If none are present, return an empty thresholds array:\n\n"
+                                f"{eligibility_text[:3000]}"
+                            ),
+                        },
+                        {
+                            "role": "assistant",
+                            "content": json.dumps(
+                                {
+                                    "ruleId": "CA-ELIGIBILITY-005",
+                                    "studyId": study_id,
+                                    "thresholds": [],
+                                },
+                                ensure_ascii=False,
+                            ),
+                        },
+                    ],
+                }
+            )
         return samples
 
     extracted = []
@@ -152,9 +188,16 @@ def build_eligibility_samples(study_id: str, eligibility_text: str) -> list[dict
     unit_suffix = f" {first['unit']}" if first["unit"] else ""
     bucket = deterministic_bucket(f"elig:{study_id}", 10)
 
-    # Task 2a: Synthetic single-fault operator mismatch (CONFLICT)
+    use_noisy_context = deterministic_bucket(f"noisy:{study_id}", 10) < 6
+    right_context = eligibility_text[:1800] if (use_noisy_context and first["sourceQuote"] in eligibility_text[:1800]) else first["sourceQuote"]
+
+    # Task 2a: Synthetic single-fault operator mismatch (CONFLICT — both strict-boundary and opposite-direction flips)
     if bucket < 5:
-        flipped_op = flip_strict_operator(first["operator"])
+        if deterministic_bucket(f"opp:{study_id}", 2) == 0:
+            opp_map = {">=": "<", ">": "<=", "<=": ">", "<": ">="}
+            flipped_op = opp_map.get(first["operator"], "<")
+        else:
+            flipped_op = flip_strict_operator(first["operator"])
         synopsis_quote = f"Synopsis summary requires threshold {flipped_op} {first['value']:g}{unit_suffix}"
         samples.append(
             {
@@ -168,7 +211,7 @@ def build_eligibility_samples(study_id: str, eligibility_text: str) -> list[dict
                             f"Compare Protocol Synopsis vs Eligibility Criteria for {study_id} under "
                             f"CA-ELIGIBILITY-005 and return tri-state JSON.\n\n"
                             f"[PROTOCOL_SYNOPSIS]\n{synopsis_quote}\n\n"
-                            f"[ELIGIBILITY_CRITERIA]\n{first['sourceQuote']}"
+                            f"[ELIGIBILITY_CRITERIA]\n{right_context}"
                         ),
                     },
                     {
@@ -209,7 +252,7 @@ def build_eligibility_samples(study_id: str, eligibility_text: str) -> list[dict
                             f"Compare Protocol Synopsis vs Eligibility Criteria for {study_id} under "
                             f"CA-ELIGIBILITY-005 and return tri-state JSON.\n\n"
                             f"[PROTOCOL_SYNOPSIS]\n{synopsis_quote}\n\n"
-                            f"[ELIGIBILITY_CRITERIA]\n{first['sourceQuote']}"
+                            f"[ELIGIBILITY_CRITERIA]\n{right_context}"
                         ),
                     },
                     {
@@ -249,7 +292,7 @@ def build_eligibility_samples(study_id: str, eligibility_text: str) -> list[dict
                             f"Compare Protocol Synopsis vs Eligibility Criteria for {study_id} under "
                             f"CA-ELIGIBILITY-005 and return tri-state JSON.\n\n"
                             f"[PROTOCOL_SYNOPSIS]\n{synopsis_quote}\n\n"
-                            f"[ELIGIBILITY_CRITERIA]\n{first['sourceQuote']}"
+                            f"[ELIGIBILITY_CRITERIA]\n{right_context}"
                         ),
                     },
                     {
@@ -659,6 +702,17 @@ def process_split(corpus_dir: Path, out_dir: Path, split: str) -> int:
 
                     for sample in build_eligibility_samples(nct_id, elig):
                         fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
+                        written += 1
+                    if summary and len(summary) >= 100 and not THRESHOLD_RE.search(summary) and deterministic_bucket(f"sumempty:{nct_id}", 10) < 2:
+                        fout.write(json.dumps({
+                            "task": "CA-ELIGIBILITY-005_EXTRACT_EMPTY",
+                            "studyId": nct_id,
+                            "messages": [
+                                {"role": "system", "content": SYSTEM_PROMPT},
+                                {"role": "user", "content": f"Extract numeric eligibility thresholds and inequality operators with verbatim sourceQuote anchors from {nct_id}. If none are present, return an empty thresholds array:\n\n{summary[:2500]}"},
+                                {"role": "assistant", "content": json.dumps({"ruleId": "CA-ELIGIBILITY-005", "studyId": nct_id, "thresholds": []}, ensure_ascii=False)},
+                            ],
+                        }, ensure_ascii=False) + "\n")
                         written += 1
                     for sample in build_sample_size_samples(nct_id, enrollment, len(arms), summary):
                         fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
