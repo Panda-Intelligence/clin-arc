@@ -200,12 +200,24 @@ export interface ClinArcSlmStatus {
   readonly modelId: string
   readonly endpointUrl: string
   readonly reachable: boolean
+  readonly autoManaged?: boolean
+  readonly managedProcessState?: 'STOPPED' | 'STARTING' | 'RUNNING' | 'IDLE_EVICTED' | 'ERROR'
+  readonly pid?: number | null
+  readonly weightsVerified?: boolean
+  readonly verifiedModelSha256?: string | null
+  readonly lastError?: string | null
 }
 
 export interface ClinArcConfigureSlmRequest {
   readonly enabled: boolean
   readonly endpointUrl?: string
   readonly modelId?: string
+  readonly autoManageProcess?: boolean
+  readonly binaryPath?: string
+  readonly ggufPath?: string
+  readonly expectedSha256?: string
+  readonly port?: number
+  readonly idleTimeoutMs?: number
 }
 
 export interface ClinArcSlmDisambiguationOutcome {
