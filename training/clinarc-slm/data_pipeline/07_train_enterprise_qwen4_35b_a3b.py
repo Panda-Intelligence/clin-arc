@@ -3,8 +3,11 @@
 ClinArc-SLM Stage 7: Enterprise Qwen/Qwen4-35B-A3B Single-GPU Trainer (Hostinger RTX PRO 6000 96GB / A100 / H100)
 
 Reviewed & Hardened for Zero Wasted GPU Minutes + Multi-Tier Non-Blocking Backups:
-  1. Smart Engram Placement: Keeps frozen 20.5B Engram inside 96 GB VRAM when Host RAM < 64 GB (`NGRAM_EMBEDDING_CPU_OFFLOAD=0`
-     on Hostinger's 32 GB RAM plan) to eliminate NVMe swap thrash; offloads to CPU RAM on >=64 GB servers.
+  1. Smart Single-GPU Engram Placement (`_build_qwen4_single_gpu_device_map`):
+     - Bypasses upstream `transformers/integrations/accelerate.py:867` single-GPU `next_device in gpus` bug so all
+       40 Transformer/MoE layers + `lm_head` (~65.2 GiB BF16 or ~35.2 GiB FP8) reside natively on `cuda:0` with ZERO
+       `meta` tensors and ZERO `AlignDevicesHook`s, while the frozen 38.2 GiB `Qwen4MoeTextNGramEmbedding` table stays
+       pinned in Host RAM on >=64 GB RAM servers (or on GPU when Host RAM < 64 GB + 96 GB VRAM).
   2. Instant Boot via Pre-Tokenized Pack + 16-Core Parallel Fallback: Pulls `pretokenized/` from HF in ~3s if prepared
      offline by `07a_prepack_qwen4_dataset_zero_gpu.py`; otherwise parallel-tokenizes across all CPU cores BEFORE model load.
   3. Non-Blocking Async Multi-Slot Checkpoints (`AsyncCheckpointBackupManager`):
@@ -297,10 +300,6 @@ def try_fetch_pretokenized_pack(
     work_dir: pathlib.Path,
     expected_max_seq: int,
 ) -> tuple[pathlib.Path, list[dict[str, Any]], list[dict[str, Any]]] | None:
-    """
-    Checks if `07a_prepack_qwen4_dataset_zero_gpu.py` already uploaded `pretokenized/` to HF.
-    If found and matching `max_seq_length`, downloads & decompresses in ~3 seconds (zero CPU prep delay!).
-    """
     try:
         from huggingface_hub import snapshot_download
         import zstandard as zstd
@@ -461,14 +460,6 @@ def prepare_tokenized_splits_on_disk(
 
 
 class AsyncCheckpointBackupManager:
-    """
-    Stages checkpoints via instant hard-links (<50ms) and uploads them in a single background worker thread
-    so the 96GB GPU NEVER stalls waiting on network I/O, while maintaining 3 isolated recovery tiers:
-      1. `latest-checkpoint/` (full resumable trainer state on milestone steps, fast adapter on intermediate steps)
-      2. `best-loss-checkpoint/` (NaN-guarded lowest training loss adapter — immune to late gradient spikes)
-      3. `milestones/step-XXXXX/` (immutable every-`milestone_steps` archive + optional Cloudflare R2 `.tar.zst` mirror)
-    """
-
     def __init__(
         self,
         api: Any,
@@ -489,7 +480,7 @@ class AsyncCheckpointBackupManager:
         self.r2_bucket = os.environ.get("R2_BUCKET", "clinarc-eval-archive-eu").strip()
         self.r2_enabled = bool(
             self.r2_endpoint
-            and os.environ.get("AWS_ACCESS_KEY_ID") or os.environ.get("R2_ACCESS_KEY_ID")
+            and (os.environ.get("AWS_ACCESS_KEY_ID") or os.environ.get("R2_ACCESS_KEY_ID"))
         )
 
     def _stage_directory(self, src_dir: pathlib.Path, dst_dir: pathlib.Path, full_state: bool) -> None:
@@ -567,7 +558,6 @@ class AsyncCheckpointBackupManager:
 
         (ckpt_dir / "training_heartbeat.json").write_text(json.dumps(heartbeat, indent=2), encoding="utf-8")
         stage_dir = self.staging_root / f"{phase.lower()}-step-{step:05d}-{int(time.time())}"
-        # Instant hard-link snapshot (<50ms) before returning control to GPU loop
         self._stage_directory(ckpt_dir, stage_dir, full_state=is_milestone)
 
         def _bg_upload() -> None:
@@ -624,10 +614,6 @@ def try_pull_remote_checkpoint_for_resume(
     hf_token: str,
     sft_out: pathlib.Path,
 ) -> str | None:
-    """
-    If local `sft/checkpoint-*` does not exist on a fresh VPS/Colab boot, checks HF `latest-checkpoint/`
-    and pulls full resumable trainer state (`trainer_state.json` + `optimizer.pt` + adapter) if available.
-    """
     try:
         from huggingface_hub import snapshot_download
 
@@ -658,6 +644,75 @@ def try_pull_remote_checkpoint_for_resume(
     except Exception as exc:
         log(f"No remote full-state checkpoint to pull ({exc}).")
         return None
+
+
+def _build_qwen4_single_gpu_device_map(
+    cls: Any,
+    cfg: Any,
+    offload_ngram_to_cpu: bool,
+) -> dict[str, int | str] | str:
+    """
+    Bypasses upstream `transformers/integrations/accelerate.py:867` (`next_device in gpus` is always False on 1-GPU VMs):
+      - Maps all 40 decoder layers + `lm_head` to `0` (`set(dm.values()) == {0}` -> ZERO `meta` tensors & ZERO `AlignDevicesHook`s).
+      - Deliberately omits `_no_placement_params` (`ple.ple_embedding.ngram_embedding.weight`, 38.2 GiB) so `expand_device_map`
+        loads the frozen PLE N-gram shards directly into Host RAM (`cpu`), where `Qwen4MoeTextNGramEmbedding.forward` indexes natively.
+    """
+    if not offload_ngram_to_cpu:
+        return {"": 0}
+    try:
+        import accelerate
+
+        with accelerate.init_empty_weights():
+            empty_m = cls.from_config(cfg)
+        no_place = set(getattr(empty_m, "_no_placement_params", None) or [])
+        if not no_place or not hasattr(empty_m, "model") or not hasattr(empty_m.model, "language_model"):
+            return "auto"
+
+        dm: dict[str, int | str] = {}
+        for top_name, top_mod in empty_m.named_children():
+            if top_name == "model":
+                for m_child_name, m_child in top_mod.named_children():
+                    if m_child_name == "language_model":
+                        for lm_name, lm_child in m_child.named_children():
+                            if lm_name == "layers":
+                                for idx, layer in enumerate(lm_child):
+                                    l_prefix = f"model.language_model.layers.{idx}"
+                                    if any(pn in no_place for pn, _ in layer.named_parameters()):
+                                        for c_name, c_mod in layer.named_children():
+                                            if c_name == "ple":
+                                                for ple_name, ple_child in c_mod.named_children():
+                                                    if ple_name == "ple_embedding":
+                                                        for pn, _ in ple_child.named_parameters():
+                                                            if f"ple.ple_embedding.{pn}" not in no_place:
+                                                                dm[f"{l_prefix}.ple.ple_embedding.{pn}"] = 0
+                                                        for bn, _ in ple_child.named_buffers():
+                                                            if f"ple.ple_embedding.{bn}" not in no_place:
+                                                                dm[f"{l_prefix}.ple.ple_embedding.{bn}"] = 0
+                                                    else:
+                                                        dm[f"{l_prefix}.ple.{ple_name}"] = 0
+                                            else:
+                                                dm[f"{l_prefix}.{c_name}"] = 0
+                                    else:
+                                        for c_name, _ in layer.named_children():
+                                            dm[f"{l_prefix}.{c_name}"] = 0
+                                    for pn, _ in layer.named_parameters(recurse=False):
+                                        dm[f"{l_prefix}.{pn}"] = 0
+                                    for bn, _ in layer.named_buffers(recurse=False):
+                                        dm[f"{l_prefix}.{bn}"] = 0
+                            else:
+                                dm[f"model.language_model.{lm_name}"] = 0
+                        for pn, _ in m_child.named_parameters(recurse=False):
+                            dm[f"model.language_model.{pn}"] = 0
+                        for bn, _ in m_child.named_buffers(recurse=False):
+                            dm[f"model.language_model.{bn}"] = 0
+                    else:
+                        dm[f"model.{m_child_name}"] = 0
+            else:
+                dm[top_name] = 0
+        return dm
+    except Exception as exc:
+        log(f"Custom Qwen4 single-GPU device_map fallback ({exc}); using 'auto'")
+        return "auto"
 
 
 def load_qwen4_lora_model(
@@ -700,7 +755,8 @@ def load_qwen4_lora_model(
     except Exception as unsloth_exc:
         log(f"Unsloth FastModel unavailable or incompatible ({unsloth_exc}); activating native Transformers+PEFT path...")
 
-    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+    from accelerate.hooks import remove_hook_from_module
+    from peft import LoraConfig, get_peft_model
     from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
     tok = AutoTokenizer.from_pretrained(base_model, trust_remote_code=True, token=hf_token)
@@ -709,23 +765,7 @@ def load_qwen4_lora_model(
 
     vram_gib = torch.cuda.get_device_properties(0).total_memory / (1024**3)
     gpu_cap_gib = max(24, int(vram_gib - 4))
-    model_kwargs: dict[str, Any] = {
-        "trust_remote_code": True,
-        "token": hf_token,
-        "device_map": "auto",
-        "max_memory": {0: f"{gpu_cap_gib}GiB", "cpu": "140GiB"},
-        "low_cpu_mem_usage": True,
-        "dtype": torch.bfloat16,
-    }
-    if load_in_4bit and "FP8" not in base_model.upper():
-        model_kwargs["quantization_config"] = BitsAndBytesConfig(
-            load_in_4bit=True,
-            bnb_4bit_quant_type="nf4",
-            bnb_4bit_use_double_quant=True,
-            bnb_4bit_compute_dtype=torch.bfloat16,
-            llm_int8_enable_fp32_cpu_offload=True,
-            llm_int8_skip_modules=["lm_head", "visual", "vision_tower", "engram", "ple_embedding", "ngram_embedding", "mtp"],
-        )
+    offload_ngram = os.environ.get("NGRAM_EMBEDDING_CPU_OFFLOAD", "1") == "1"
 
     cfg = AutoConfig.from_pretrained(base_model, trust_remote_code=True, token=hf_token)
     model = None
@@ -737,8 +777,34 @@ def load_qwen4_lora_model(
         if cls is None:
             continue
         try:
+            dm = (
+                "auto"
+                if (load_in_4bit and "FP8" not in base_model.upper())
+                else _build_qwen4_single_gpu_device_map(cls, cfg, offload_ngram_to_cpu=offload_ngram)
+            )
+            model_kwargs: dict[str, Any] = {
+                "trust_remote_code": True,
+                "token": hf_token,
+                "device_map": dm,
+                "low_cpu_mem_usage": True,
+                "dtype": torch.bfloat16,
+            }
+            if isinstance(dm, str):
+                model_kwargs["max_memory"] = {0: f"{gpu_cap_gib}GiB", "cpu": "145GiB"}
+            if load_in_4bit and "FP8" not in base_model.upper():
+                model_kwargs["quantization_config"] = BitsAndBytesConfig(
+                    load_in_4bit=True,
+                    bnb_4bit_quant_type="nf4",
+                    bnb_4bit_use_double_quant=True,
+                    bnb_4bit_compute_dtype=torch.bfloat16,
+                    llm_int8_enable_fp32_cpu_offload=True,
+                    llm_int8_skip_modules=["lm_head", "visual", "vision_tower", "engram", "ple_embedding", "ngram_embedding", "mtp"],
+                )
             model = cls.from_pretrained(base_model, config=cfg, **model_kwargs)
-            log(f"Loaded {base_model} with {cls_name} (load_in_4bit={load_in_4bit}, gpu_cap={gpu_cap_gib}GiB)")
+            log(
+                f"Loaded {base_model} with {cls_name} (load_in_4bit={load_in_4bit}, "
+                f"dm_entries={len(dm) if isinstance(dm, dict) else dm}, offload_ngram={offload_ngram})"
+            )
             break
         except Exception as load_err:
             last_load_err = load_err
@@ -747,16 +813,37 @@ def load_qwen4_lora_model(
     if model is None:
         if last_load_err is not None:
             raise last_load_err
-        model = AutoModelForCausalLM.from_pretrained(base_model, **model_kwargs)
+        model = AutoModelForCausalLM.from_pretrained(base_model, trust_remote_code=True, token=hf_token, device_map="auto")
 
-    # Free unused vision encoder & ensure all frozen 38.2 GiB PLE N-gram tables reside in Host RAM when offloaded
+    # Free unused 0.83 GiB vision tower to CPU and lock `_apply` so Trainer/PEFT `.to('cuda')` cannot pull it back
     if hasattr(model, "model") and hasattr(model.model, "visual"):
+        remove_hook_from_module(model.model.visual, recurse=True)
         model.model.visual = model.model.visual.to("cpu")
-    if os.environ.get("NGRAM_EMBEDDING_CPU_OFFLOAD", "1") == "1":
+        _vis = model.model.visual
+        _vis._apply = lambda fn, recurse=True, _v=_vis: _v  # type: ignore[method-assign]
+        if hasattr(model, "hf_device_map") and isinstance(model.hf_device_map, dict):
+            model.hf_device_map["model.visual"] = "cpu"
+
+    # Pin frozen 38.2 GiB PLE N-gram table in Host RAM without Accelerate hooks while keeping tiny hash buffers on GPU 0
+    if offload_ngram:
         for mod in model.modules():
             if mod.__class__.__name__ == "Qwen4MoeTextNGramEmbedding" and hasattr(mod, "ngram_embedding"):
+                remove_hook_from_module(mod, recurse=True)
+                for bname, buf in list(mod.named_buffers(recurse=False)):
+                    setattr(mod, bname, buf.to("cuda:0"))
                 mod.ngram_embedding = mod.ngram_embedding.to("cpu")
+                _emb = mod.ngram_embedding
+                _emb._apply = lambda fn, recurse=True, _e=_emb: _e  # type: ignore[method-assign]
+
     torch.cuda.empty_cache()
+    meta_params = [n for n, p in model.named_parameters() if p.device.type == "meta"]
+    vram_used_gib = torch.cuda.memory_allocated(0) / (1024**3)
+    log(
+        f"Post-dispatch verification: cuda:0 allocated={vram_used_gib:.2f} GiB | "
+        f"lm_head_device={model.lm_head.weight.device} | meta_params={len(meta_params)}"
+    )
+    if meta_params:
+        raise RuntimeError(f"Unexpected meta tensors remained after Qwen4 dispatch: {meta_params[:5]}")
 
     model.config.use_cache = False
     # Never call prepare_model_for_kbit_training on Qwen4 MoE: it upcasts 60 GiB of BF16 3D expert tensors to 120 GiB FP32!
@@ -1158,7 +1245,6 @@ def main() -> None:
                 control.should_training_stop = True
                 return control
 
-            # Time-based backup trigger (protects slow long-sequence bursts even between 100-step marks)
             if mins_since_save >= args.backup_interval_minutes:
                 log(f"[{self.phase}] {mins_since_save:.1f} min elapsed since last backup -> triggering timed checkpoint.")
                 control.should_save = True
