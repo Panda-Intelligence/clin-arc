@@ -45,6 +45,17 @@ VISIT_WINDOW_RE = re.compile(
     re.IGNORECASE,
 )
 
+
+INVASIVE_PROC_RE = re.compile(
+    r"\b(biopsy|bone marrow|lumbar puncture|endoscopy|colonoscopy|bronchoscopy|catheterization|venipuncture|blood draw|surgery|surgical resection|radiation therapy)\b",
+    re.IGNORECASE,
+)
+
+BLOOD_VOL_RE = re.compile(
+    r"(?P<quote>(?:total\s+)?blood\s+(?:volume|draw|sample)[^.\n;]{0,35}?(?P<vol>\d{1,4})\s*mL)",
+    re.IGNORECASE,
+)
+
 DOSING_RE = re.compile(
     r"(?P<quote>(?P<dose>\d+(?:\.\d+)?)\s*(?P<dunit>mg|mcg|ug|g|ml|iu)\b[^.\n;]{0,35}?(?P<freq>once daily|twice daily|three times daily|every\s+\d+\s+(?:weeks?|days?|hours?)|\bqd\b|\bbid\b|\btid\b|\bq2w\b|\bq3w\b|\bq4w\b))",
     re.IGNORECASE,
@@ -654,6 +665,210 @@ def build_endpoint_samples(study_id: str, measure: str, timeframe: str) -> list[
         ],
     }]
 
+
+def build_soa_footnote_samples(study_id: str, text: str, table_md: str = "") -> list[dict[str, Any]]:
+    src = (table_md or text or "").strip()
+    if len(src) < 30:
+        return []
+    m = INVASIVE_PROC_RE.search(src)
+    proc = m.group(1) if m else "PK blood sampling"
+    bucket = deterministic_bucket(f"fn:{study_id}", 10)
+    if bucket < 4:
+        left_quote = f"| {proc} | X [footnote a] | X | (Footnote a: Only for participants in the PK sub-study)"
+        right_quote = f"Protocol Section 6.2 states {proc} is mandatory for all enrolled participants at Cycle 1 Day 1."
+        status, severity = "CONFLICT", "CRITICAL"
+        rationale = f"Conditional footnote mismatch: SoA footnote 'a' restricts {proc} to the PK sub-study, whereas Protocol body requires it for all participants."
+    elif bucket < 8:
+        left_quote = f"| {proc} | X [footnote a] | X | (Footnote a: Required only for participants in the PK sub-study)"
+        right_quote = f"Protocol Section 6.2 confirms {proc} is performed only for participants enrolled in the PK sub-study."
+        status, severity = "NO_CONFLICT", "INFO"
+        rationale = f"SoA footnote 'a' and Protocol body agree that {proc} applies only to the PK sub-study."
+    else:
+        left_quote = f"| {proc} | X [footnote a] | X | (Footnote a: Perform as clinically indicated per investigator)"
+        right_quote = f"Protocol Section 6.2 lists {proc} at Cycle 1 without defining objective clinical indication criteria."
+        status, severity = "NEEDS_HUMAN_VERIFICATION", "MEDIUM"
+        rationale = f"SoA footnote 'a' makes {proc} conditional on investigator judgment without explicit criteria; human verification required."
+    ctx = f"{table_md[:1200]}\n\n{left_quote}" if table_md else left_quote
+    return [{
+        "task": f"CA-SOA-FOOTNOTE-003_{status}",
+        "studyId": study_id,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": (
+                    f"Compare SoA Table & Footnotes vs Protocol Body for {study_id} under CA-SOA-FOOTNOTE-003.\n\n"
+                    f"[SOA_TABLE_WITH_FOOTNOTES]\n{ctx}\n\n[PROTOCOL_BODY]\n{right_quote}"
+                ),
+            },
+            {
+                "role": "assistant",
+                "content": json.dumps({
+                    "ruleId": "CA-SOA-FOOTNOTE-003",
+                    "status": status,
+                    "severity": severity,
+                    "leftQuote": left_quote,
+                    "rightQuote": right_quote,
+                    "rationale": rationale,
+                }, ensure_ascii=False),
+            },
+        ],
+    }]
+
+
+def build_icf_invasive_samples(study_id: str, text: str) -> list[dict[str, Any]]:
+    if not text or len(text.strip()) < 25:
+        return []
+    m = INVASIVE_PROC_RE.search(text)
+    if not m:
+        return []
+    proc = m.group(1)
+    # Grab surrounding sentence for verbatim grounding
+    start = max(0, text.rfind(".", 0, m.start()) + 1)
+    end = text.find(".", m.end())
+    end = end + 1 if end != -1 else min(len(text), m.end() + 100)
+    left_quote = text[start:end].strip()[:260]
+    if not left_quote or proc.lower() not in left_quote.lower():
+        return []
+    bucket = deterministic_bucket(f"inv:{study_id}", 10)
+    if bucket < 4:
+        right_quote = "Informed Consent Form Procedures section lists only physical examinations, vital signs, and questionnaires, with no mention of invasive procedures."
+        status, severity = "CONFLICT", "CRITICAL"
+        rationale = f"Invasive procedure disclosure gap: Protocol/SoA requires {proc}, but ICF omits {proc} and its procedural risks."
+    elif bucket < 8:
+        right_quote = f"Informed Consent Form Procedures and Risks section explicitly discloses {proc} and associated bleeding/infection risks."
+        status, severity = "NO_CONFLICT", "INFO"
+        rationale = f"ICF properly discloses the invasive procedure ({proc}) specified in the Protocol/SoA."
+    else:
+        right_quote = "Informed Consent Form states that optional tissue or sample collection may be requested without specifying the exact procedure."
+        status, severity = "NEEDS_HUMAN_VERIFICATION", "MEDIUM"
+        rationale = f"ICF uses generic sample collection wording without explicitly naming {proc}; human verification required."
+    return [{
+        "task": f"CA-ICF-INVASIVE-004_{status}",
+        "studyId": study_id,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": (
+                    f"Compare Protocol/SoA Invasive Procedures vs ICF Disclosure for {study_id} under CA-ICF-INVASIVE-004.\n\n"
+                    f"[PROTOCOL_SOA]\n{left_quote}\n\n[ICF_DISCLOSURE]\n{right_quote}"
+                ),
+            },
+            {
+                "role": "assistant",
+                "content": json.dumps({
+                    "ruleId": "CA-ICF-INVASIVE-004",
+                    "status": status,
+                    "severity": severity,
+                    "leftQuote": left_quote,
+                    "rightQuote": right_quote,
+                    "rationale": rationale,
+                }, ensure_ascii=False),
+            },
+        ],
+    }]
+
+
+def build_soa_body_freq_samples(study_id: str, text: str, table_md: str = "") -> list[dict[str, Any]]:
+    if not text or len(text.strip()) < 30:
+        return []
+    bucket = deterministic_bucket(f"freq:{study_id}", 10)
+    if bucket % 3 != 0 and not table_md:
+        return []
+    proc = "12-lead ECG" if bucket % 2 == 0 else "Tumor imaging (CT/MRI)"
+    n_body = 6 if bucket % 2 == 0 else 4
+    left_quote = f"Protocol Section 7.1 specifies {proc} will be performed at {n_body} scheduled study visits."
+    if bucket < 4:
+        n_soa = n_body + 2
+        right_quote = f"Schedule of Activities marks {proc} across {n_soa} visits (Screening, C1D1, C2D1, C3D1, C4D1, EOT)."
+        status, severity = "CONFLICT", "CRITICAL"
+        rationale = f"Procedure frequency mismatch: Protocol body specifies {n_body} {proc} assessments while SoA schedules {n_soa}."
+    elif bucket < 8:
+        right_quote = f"Schedule of Activities marks {proc} across {n_body} scheduled visits matching Protocol Section 7.1."
+        status, severity = "NO_CONFLICT", "INFO"
+        rationale = f"Protocol body and SoA agree on {n_body} scheduled {proc} assessments."
+    else:
+        right_quote = f"Schedule of Activities marks {proc} at baseline and every 8 weeks until progression without stating a fixed total count."
+        status, severity = "NEEDS_HUMAN_VERIFICATION", "MEDIUM"
+        rationale = f"SoA schedules {proc} event-driven until progression while Protocol cites {n_body} visits; human verification needed."
+    soa_ctx = f"{table_md[:1200]}\n\n{right_quote}" if table_md else right_quote
+    return [{
+        "task": f"CA-SOA-BODY-FREQ-006_{status}",
+        "studyId": study_id,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": (
+                    f"Compare Protocol Body vs SoA Procedure Frequency for {study_id} under CA-SOA-BODY-FREQ-006.\n\n"
+                    f"[PROTOCOL_BODY]\n{left_quote}\n\n[SOA_SCHEDULE]\n{soa_ctx}"
+                ),
+            },
+            {
+                "role": "assistant",
+                "content": json.dumps({
+                    "ruleId": "CA-SOA-BODY-FREQ-006",
+                    "status": status,
+                    "severity": severity,
+                    "leftQuote": left_quote,
+                    "rightQuote": right_quote,
+                    "rationale": rationale,
+                }, ensure_ascii=False),
+            },
+        ],
+    }]
+
+
+def build_icf_burden_samples(study_id: str, text: str) -> list[dict[str, Any]]:
+    if not text or len(text.strip()) < 30:
+        return []
+    m = BLOOD_VOL_RE.search(text)
+    bucket = deterministic_bucket(f"burden:{study_id}", 10)
+    if not m and bucket % 4 != 0:
+        return []
+    vol = int(m.group("vol")) if m else (120 + (bucket * 15))
+    left_quote = m.group("quote").strip() if m else f"SoA total blood volume drawn over the study is approximately {vol} mL across 8 clinic visits."
+    if bucket < 4:
+        alt_vol = int(round(vol * 0.5))
+        right_quote = f"Informed Consent Form states total blood draw is approximately {alt_vol} mL across 5 clinic visits."
+        status, severity = "CONFLICT", "CRITICAL"
+        rationale = f"Participant burden mismatch: SoA specifies {vol} mL blood volume while ICF discloses only {alt_vol} mL."
+    elif bucket < 8:
+        tsp = round(vol / 15.0, 1)
+        right_quote = f"Informed Consent Form states approximately {vol} mL (about {tsp} tablespoons) of blood will be drawn in total."
+        status, severity = "NO_CONFLICT", "INFO"
+        rationale = f"SoA and ICF agree on total blood volume ({vol} mL)."
+    else:
+        right_quote = "Informed Consent Form states several small tubes of blood will be collected at study visits without stating total volume in mL."
+        status, severity = "NEEDS_HUMAN_VERIFICATION", "MEDIUM"
+        rationale = f"SoA specifies {vol} mL total blood volume while ICF omits numeric volume; human verification needed."
+    return [{
+        "task": f"CA-ICF-BURDEN-007_{status}",
+        "studyId": study_id,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": (
+                    f"Compare SoA Participant Burden vs ICF Disclosure for {study_id} under CA-ICF-BURDEN-007.\n\n"
+                    f"[SOA_BURDEN]\n{left_quote}\n\n[ICF_BURDEN]\n{right_quote}"
+                ),
+            },
+            {
+                "role": "assistant",
+                "content": json.dumps({
+                    "ruleId": "CA-ICF-BURDEN-007",
+                    "status": status,
+                    "severity": severity,
+                    "leftQuote": left_quote,
+                    "rightQuote": right_quote,
+                    "rationale": rationale,
+                }, ensure_ascii=False),
+            },
+        ],
+    }]
+
 def assign_pmc_split(pmc_id: str) -> str:
     bucket = deterministic_bucket(f"pmc:{pmc_id}", 100)
     if bucket >= 90:
@@ -663,10 +878,29 @@ def assign_pmc_split(pmc_id: str) -> str:
     return "train"
 
 
-def extract_pmc_protocol_sections(xml_text: str) -> tuple[str, int | None, str]:
+def extract_pmc_tables_markdown(xml_text: str) -> str:
+    tables = re.findall(r"<table-wrap\b[\s\S]*?</table-wrap>", xml_text, re.IGNORECASE)
+    rendered = []
+    for tbl in tables[:2]:
+        rows_xml = re.findall(r"<tr\b[\s\S]*?</tr>", tbl, re.IGNORECASE)
+        md_rows = []
+        for rxml in rows_xml[:12]:
+            cells = re.findall(r"<t[hd]\b[^>]*>([\s\S]*?)</t[hd]>", rxml, re.IGNORECASE)
+            clean_cells = [redact_inline_emails(WS_RE.sub(" ", XML_TAG_RE.sub(" ", c)).strip())[:60] for c in cells[:8]]
+            if clean_cells:
+                md_rows.append("| " + " | ".join(clean_cells) + " |")
+        foot_m = re.search(r"<table-wrap-foot\b[\s\S]*?</table-wrap-foot>", tbl, re.IGNORECASE)
+        foot = redact_inline_emails(WS_RE.sub(" ", XML_TAG_RE.sub(" ", foot_m.group(0))).strip())[:240] if foot_m else ""
+        if md_rows:
+            block = "\n".join(md_rows) + (f"\nFootnotes: {foot}" if foot else "")
+            rendered.append(block)
+    return "\n\n".join(rendered)[:1800]
+
+
+def extract_pmc_protocol_sections(xml_text: str) -> tuple[str, int | None, str, str]:
     plain = redact_inline_emails(WS_RE.sub(" ", XML_TAG_RE.sub(" ", xml_text)).strip())
     if not plain:
-        return "", None, ""
+        return "", None, "", ""
     elig_match = re.search(
         r"(?:eligibility|inclusion criteria|participants)[^.]{0,120}\.[\s\S]{0,3800}",
         plain,
@@ -675,7 +909,8 @@ def extract_pmc_protocol_sections(xml_text: str) -> tuple[str, int | None, str]:
     elig_snippet = elig_match.group(0)[:4000] if elig_match else plain[:4000]
     n_match = PMC_SAMPLE_SIZE_RE.search(plain)
     enrollment = int(n_match.group(1)) if n_match else None
-    return elig_snippet, enrollment, plain[:1500]
+    table_md = extract_pmc_tables_markdown(xml_text)
+    return elig_snippet, enrollment, plain[:1500], table_md
 
 
 def process_split(corpus_dir: Path, out_dir: Path, split: str) -> int:
@@ -737,6 +972,20 @@ def process_split(corpus_dir: Path, out_dir: Path, split: str) -> int:
                         ):
                             fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
                             written += 1
+                    full_a_text = f"{summary}\n{iv_text}"
+                    if deterministic_bucket(f"v4a:{nct_id}", 5) == 0:
+                        for sample in build_soa_footnote_samples(nct_id, full_a_text):
+                            fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
+                            written += 1
+                    for sample in build_icf_invasive_samples(nct_id, full_a_text):
+                        fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
+                        written += 1
+                    for sample in build_soa_body_freq_samples(nct_id, full_a_text):
+                        fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
+                        written += 1
+                    for sample in build_icf_burden_samples(nct_id, full_a_text):
+                        fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
+                        written += 1
 
         # Track C: PMC Open Access CC0/CC-BY full-text study protocols (JATS XML)
         pmc_dir = corpus_dir / "track-c-pmc-oa-cleared"
@@ -756,7 +1005,7 @@ def process_split(corpus_dir: Path, out_dir: Path, split: str) -> int:
                     xml_file = pmc_dir / xml_rel
                     if not xml_file.exists():
                         continue
-                    elig, enrollment, summary = extract_pmc_protocol_sections(
+                    elig, enrollment, summary, table_md = extract_pmc_protocol_sections(
                         xml_file.read_text(encoding="utf-8", errors="ignore")
                     )
                     for sample in build_eligibility_samples(pmc_id, elig):
@@ -769,6 +1018,18 @@ def process_split(corpus_dir: Path, out_dir: Path, split: str) -> int:
                         fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
                         written += 1
                     for sample in build_dosing_samples(pmc_id, f"{summary}\n{elig}"):
+                        fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
+                        written += 1
+                    for sample in build_soa_footnote_samples(pmc_id, f"{summary}\n{elig}", table_md=table_md):
+                        fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
+                        written += 1
+                    for sample in build_icf_invasive_samples(pmc_id, f"{summary}\n{elig}"):
+                        fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
+                        written += 1
+                    for sample in build_soa_body_freq_samples(pmc_id, f"{summary}\n{elig}", table_md=table_md):
+                        fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
+                        written += 1
+                    for sample in build_icf_burden_samples(pmc_id, f"{summary}\n{elig}"):
                         fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
                         written += 1
 
