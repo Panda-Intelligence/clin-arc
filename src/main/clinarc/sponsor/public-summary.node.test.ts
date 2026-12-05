@@ -23,6 +23,18 @@ test('controlled model selections resolve to exact recorded facts and source IDs
         assert.equal(String(url), 'http://127.0.0.1:11434/api/chat')
         assert.equal(init?.redirect, 'error')
         const sent = JSON.parse(String(init?.body))
+        const facts = JSON.parse(sent.messages[1].content) as { index: number }[]
+        assert.deepEqual(
+          facts.map((fact) => fact.index),
+          [0, 1, 2, 3, 4]
+        )
+        assert.deepEqual(sent.format.properties.selected, {
+          type: 'array',
+          minItems: 1,
+          maxItems: facts.length,
+          uniqueItems: true,
+          items: { type: 'integer', enum: [0, 1, 2, 3, 4] }
+        })
         assert.doesNotMatch(
           sent.messages[1].content,
           /Private sponsor note|Excluded trial|rationale/
