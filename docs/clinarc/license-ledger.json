@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "updatedAt": "2026-12-03",
+  "updatedAt": "2026-12-04",
   "entries": [
     {
       "source": "ClinicalTrials.gov API v2 Study Metadata & Public Protocol PDFs",
@@ -12,6 +12,17 @@
       "canTrain": "PENDING_COUNSEL_REVIEW",
       "canRedistribute": "PROHIBITED",
       "signingRequirementsAndEvidence": "NLM metadata is public domain, while sponsor-uploaded SAP/Protocol PDFs retain sponsor copyright; cleared for internal rule evaluation only until explicit license clearance."
+    },
+    {
+      "source": "UK ISRCTN Registry (Public XML API — CC BY 4.0 / CC0)",
+      "rightsHolder": "ISRCTN / BioMed Central (Springer Nature) & Study Researchers",
+      "version": "ISRCTN-XML-2026",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PERMITTED",
+      "canTrain": "PERMITTED",
+      "canRedistribute": "PERMITTED",
+      "signingRequirementsAndEvidence": "ISRCTN Open Access Licence to Post grants CC BY 4.0 for narrative fields and CC0 for metadata submitted on/after 2019-01-01, explicitly permitting commercial use and derivative works with researcher attribution and PII/contact stripping."
     },
     {
       "source": "EU Clinical Trials Information System (CTIS) Public Portal",
