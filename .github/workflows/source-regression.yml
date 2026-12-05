@@ -342,7 +342,7 @@ jobs:
         run: node scripts/ci/npm-ci.mjs
       - name: Install ClinArc control-plane dependencies
         if: ${{ matrix.scope == 'host' }}
-        run: npm ci --prefix cloud-control-plane --no-audit --no-fund
+        run: node scripts/ci/npm-ci.mjs --prefix cloud-control-plane --no-audit --no-fund
       - name: Test complete portable shard
         run: >-
           npm test -- --coverage --coverage.reporter=text-summary --testTimeout=30000
