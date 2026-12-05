@@ -707,12 +707,15 @@ def load_qwen4_lora_model(
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
 
+    vram_gib = torch.cuda.get_device_properties(0).total_memory / (1024**3)
+    gpu_cap_gib = max(24, int(vram_gib - 4))
     model_kwargs: dict[str, Any] = {
         "trust_remote_code": True,
         "token": hf_token,
         "device_map": "auto",
+        "max_memory": {0: f"{gpu_cap_gib}GiB", "cpu": "140GiB"},
         "low_cpu_mem_usage": True,
-        "torch_dtype": torch.bfloat16,
+        "dtype": torch.bfloat16,
     }
     if load_in_4bit and "FP8" not in base_model.upper():
         model_kwargs["quantization_config"] = BitsAndBytesConfig(
@@ -720,11 +723,13 @@ def load_qwen4_lora_model(
             bnb_4bit_quant_type="nf4",
             bnb_4bit_use_double_quant=True,
             bnb_4bit_compute_dtype=torch.bfloat16,
-            llm_int8_skip_modules=["lm_head", "visual", "vision_tower", "engram", "ple_embedding", "mtp"],
+            llm_int8_enable_fp32_cpu_offload=True,
+            llm_int8_skip_modules=["lm_head", "visual", "vision_tower", "engram", "ple_embedding", "ngram_embedding", "mtp"],
         )
 
     cfg = AutoConfig.from_pretrained(base_model, trust_remote_code=True, token=hf_token)
     model = None
+    last_load_err: Exception | None = None
     for cls_name in ("AutoModelForImageTextToText", "AutoModelForMultimodalLM", "AutoModelForCausalLM"):
         import transformers as tf_mod
 
@@ -733,16 +738,35 @@ def load_qwen4_lora_model(
             continue
         try:
             model = cls.from_pretrained(base_model, config=cfg, **model_kwargs)
-            log(f"Loaded {base_model} with {cls_name}")
+            log(f"Loaded {base_model} with {cls_name} (load_in_4bit={load_in_4bit}, gpu_cap={gpu_cap_gib}GiB)")
             break
-        except Exception:
+        except Exception as load_err:
+            last_load_err = load_err
+            log(f"{cls_name}.from_pretrained skipped: {load_err}")
             continue
     if model is None:
+        if last_load_err is not None:
+            raise last_load_err
         model = AutoModelForCausalLM.from_pretrained(base_model, **model_kwargs)
 
-    if load_in_4bit and "FP8" not in base_model.upper():
-        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
-    else:
+    # Free unused vision encoder & ensure all frozen 38.2 GiB PLE N-gram tables reside in Host RAM when offloaded
+    if hasattr(model, "model") and hasattr(model.model, "visual"):
+        model.model.visual = model.model.visual.to("cpu")
+    if os.environ.get("NGRAM_EMBEDDING_CPU_OFFLOAD", "1") == "1":
+        for mod in model.modules():
+            if mod.__class__.__name__ == "Qwen4MoeTextNGramEmbedding" and hasattr(mod, "ngram_embedding"):
+                mod.ngram_embedding = mod.ngram_embedding.to("cpu")
+    torch.cuda.empty_cache()
+
+    model.config.use_cache = False
+    # Never call prepare_model_for_kbit_training on Qwen4 MoE: it upcasts 60 GiB of BF16 3D expert tensors to 120 GiB FP32!
+    for param in model.parameters():
+        param.requires_grad = False
+    if hasattr(model, "enable_input_require_grads"):
+        model.enable_input_require_grads()
+    try:
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    except TypeError:
         model.gradient_checkpointing_enable()
 
     present_targets: set[str] = set()

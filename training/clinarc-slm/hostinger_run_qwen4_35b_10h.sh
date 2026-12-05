@@ -112,7 +112,7 @@ uv pip install --upgrade \
   "datasets>=3.3.0" \
   "huggingface_hub>=0.29.0" \
   "qwen_vl_utils>=0.0.14" \
-  tiktoken xgrammar pyarrow zstandard hf_transfer unsloth
+  tiktoken xgrammar pyarrow zstandard hf_transfer flash-linear-attention unsloth
 
 # Install awscli in isolated uv tool env so awscli's PyYAML<6.1 pin never conflicts with ML packages
 uv tool install awscli >/dev/null 2>&1 || uv pip install awscli >/dev/null 2>&1 || true
