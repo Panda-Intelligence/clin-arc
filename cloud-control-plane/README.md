@@ -18,6 +18,14 @@ The Worker implements OpenID Connect authorization code flow with PKCE. It verif
 
 The administrator identity records are additional operational personal data. They are distinct from clinical documents; the Worker still does not accept clinical document bodies, verbatim quotes or workstation paths. Expired transaction/session rows are removed when another login starts. An operator can also schedule retention cleanup using the indexed expiry columns.
 
+## Sponsor workspace
+
+The separate `/sponsor/` entry point shares only structured public registry references (NCT ID and study phase). Apply `0008_sponsor_workspace.sql` before enabling it. In ClinArc Admin, open **Sponsor workspaces**, create an organization, and deliver the owner invitation privately. The owner adds studies and issues study-specific editor or viewer invitations. The owner can change study access, revoke a member, or issue a replacement link; an operator can reset owner access, ending active sessions and replacing the owner invitation. Organization and member IDs are opaque. Keep a private mapping to your team's identities; the pilot does not store an email address or confirm an IdP identity on redemption.
+
+An invitation is a bearer credential valid for 30 minutes and consumed once. Replacement cancels an outstanding link to the same member. Redemption sets a separate eight-hour sponsor cookie. Returning after expiry or sign-out requires a new link. Keep invitation fragments out of support messages and logs. Member removal ends that member's sessions and invitations. Read and write authorization are enforced per organization and study. Editors submit the last read revision; a collision requires reloading and reviewing the current phase. The study history retains each revision, phase, registry ID, timestamp and editor ID.
+
+Run `npm run test:sponsor-browser` in `cloud-control-plane` after installing the root Playwright dependency and its Chromium browser. Set `CLINARC_TEST_BROWSER_CHANNEL=chrome` to use installed Google Chrome. The check starts its own loopback preview using synthetic public references.
+
 ## Configuration
 
 Choose the HTTPS origin that will serve both the dashboard and API. This origin determines redirect URIs and CSRF checks; forwarded host/protocol headers cannot select it.
@@ -31,7 +39,7 @@ Choose the HTTPS origin that will serve both the dashboard and API. This origin 
 | `MICROSOFT_OAUTH_CLIENT_ID`     | Microsoft application/client ID                                                         |
 | `MICROSOFT_OAUTH_CLIENT_SECRET` | Microsoft client secret; store as a Worker secret                                       |
 | `MICROSOFT_OAUTH_TENANT_ID`     | One Entra tenant UUID, or explicit `consumers`                                          |
-| `CONTROL_PLANE_DB`              | D1 binding with migrations through `0007` applied                                       |
+| `CONTROL_PLANE_DB`              | D1 binding with migrations through `0008` applied                                       |
 | `CONTROL_PLANE_ADMIN_TOKEN`     | Existing automation bearer token, optional for browser OAuth                            |
 | `ED25519_PRIVATE_KEY_PEM`       | Existing pinned license/rule signing secret                                             |
 | `REQUIRE_PINNED_ED25519`        | Set to `1` in a deployed environment                                                    |
@@ -57,7 +65,7 @@ Obtain the Google subject through a trusted, verified OIDC sign-in for that acco
 Create a Google OAuth **Web application** client and configure the appropriate consent audience/test users. Register this exact authorized redirect URI:
 
 ```text
-https://YOUR_ADMIN_ORIGIN/v1/auth/callback/google
+https://app.clinarc.io/v1/auth/callback/google
 ```
 
 Set the Google client ID and secret in the Worker environment. ClinArc requests `openid profile` for authentication and the display name; it requests no clinical-data, Drive, Gmail or offline access scopes.
@@ -67,7 +75,7 @@ Set the Google client ID and secret in the Worker environment. ClinArc requests 
 Register a Microsoft application with a **Web** redirect URI:
 
 ```text
-https://YOUR_ADMIN_ORIGIN/v1/auth/callback/microsoft
+https://app.clinarc.io/v1/auth/callback/microsoft
 ```
 
 Choose the supported account type consistent with the pinned tenant or `consumers` setting. Configure the client secret and approved tenant/object-ID pairs. The redirect URI is a server-side Web callback, not an SPA callback. No Graph access or refresh-token persistence is needed.
@@ -112,6 +120,10 @@ The OIDC tests exercise complete code-exchange and callback paths with real RSA-
 
 These checks do not claim live provider consent, real Cloudflare deployment or real payment processing. Those require configured provider applications and a deployed HTTPS environment.
 
+### Local workerd binding check
+
+Run `npm exec --yes --package=wrangler@4.171.0 -- npm run test:workerd` from this directory, or set `CLINARC_WRANGLER` to an installed Wrangler executable before invoking `npm run test:workerd`. The test uses the staging compatibility date and asset routing. It applies every migration to temporary local D1, serves the sponsor portal over loopback HTTPS, verifies tenant access and revocation, and compares a signed R2 package with its D1 manifest before and after restarting workerd. It generates its own credentials and clears the temporary bindings on exit.
+
 ## Primary references
 
 - [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect)
@@ -121,3 +133,5 @@ These checks do not claim live provider consent, real Cloudflare deployment or r
 - [Cloudflare Worker asset routing](https://developers.cloudflare.com/workers/static-assets/binding/)
 - [Cloudflare Node.js compatibility](https://developers.cloudflare.com/workers/runtime-apis/nodejs/)
 - [Stripe Event object](https://docs.stripe.com/api/events/object)
+
+The designated staging host is `https://app.clinarc.io`. See the [staging deployment and recovery procedure](docs/staging.md).

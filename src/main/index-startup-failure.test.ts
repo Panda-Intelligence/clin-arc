@@ -55,6 +55,7 @@ const f = vi.hoisted(() => {
 })
 vi.mock('electron', () => ({
   app: f.app,
+  safeStorage: {},
   dialog: f.dialog,
   protocol: f.protocol,
   BrowserWindow: class {
@@ -369,6 +370,9 @@ it('acquires ClinArc state and IPC exactly once after authenticated backend admi
   await vi.waitFor(() => expect(f.completedStartup).toHaveBeenCalledOnce())
   expect(f.clinarcConstruct).toHaveBeenCalledOnce()
   expect(f.clinarcConstruct).toHaveBeenCalledWith({
+    sessionKeyProtector: {},
+    appVersion: 'test',
+    enforceActivationGate: false,
     sessionIndexDir: join('/test/profile', 'clinarc-sessions'),
     rulePackPath: join('/test/app', 'resources', 'clinarc-rules', 'core-consistency-v1.json')
   })

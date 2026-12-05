@@ -401,9 +401,27 @@ export class ClinArcMainCoordinator {
   #legacySummaries(): ClinArcSavedSessionSummary[] {
     const path = join(this.#sessionIndexDir, 'sessions-index.json')
     if (!existsSync(path)) return []
-    const items: unknown = JSON.parse(readFileSync(path, 'utf8'))
-    if (!Array.isArray(items)) throw new Error('Invalid legacy ClinArc session registry.')
-    return items.filter((item) => typeof item?.stateFilePath === 'string' && existsSync(item.stateFilePath))
+    const contents = readFileSync(path, 'utf8')
+    let items: unknown
+    try {
+      items = JSON.parse(contents)
+    } catch (error) {
+      if (error instanceof SyntaxError) return []
+      throw error
+    }
+    if (!Array.isArray(items)) return []
+    // A damaged legacy entry must never prevent opening a verified modern checkpoint.
+    return items.filter((item) =>
+      typeof item?.sessionId === 'string' &&
+      typeof item.outputDir === 'string' &&
+      typeof item.stateFilePath === 'string' &&
+      typeof item.updatedAtIso === 'string' &&
+      typeof item.latestEventHash === 'string' &&
+      Number.isInteger(item.findingCount) &&
+      Number.isInteger(item.pendingCount) &&
+      Array.isArray(item.roles) &&
+      item.roles.every((role: unknown) => role === 'PROTOCOL' || role === 'SOA' || role === 'ICF') &&
+      existsSync(item.stateFilePath))
   }
 
   listSessions(): readonly ClinArcSavedSessionSummary[] {
@@ -412,7 +430,6 @@ export class ClinArcMainCoordinator {
     return [...saved, ...this.#legacySummaries().filter((item) =>
       !migrated.has(this.#store.legacyPath(item.stateFilePath)))]
       .sort((a, b) => b.updatedAtIso.localeCompare(a.updatedAtIso))
-      .slice(0, 30)
   }
 
   loadSession(req: { stateFilePath: string }): ClinArcPreCheckSnapshot {

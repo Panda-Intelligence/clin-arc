@@ -8,6 +8,8 @@
     "dev": "node scripts/dev-preview.mjs",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
+    "test:workerd": "npm run build && node --test test/workerd-bindings.mjs",
+    "test:sponsor-browser": "npm run build && node --test test/sponsor-workspace.browser.mjs",
     "test": "node --test test/*.node.test.ts",
     "pr:all": "node scripts/push-prs-to-clinarc-main.mjs"
   },
@@ -23,6 +25,7 @@
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.1",
+    "playwright": "1.62.1",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.9.3",
     "vite": "^7.0.0"

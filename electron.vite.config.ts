@@ -1,4 +1,5 @@
 import { buildMacosServiceLauncher } from './scripts/build-macos-service-launcher.mjs'
+import { resolveClinArcBuildLicensePolicy } from './src/main/clinarc/product-profile'
 import { windowsSigningBuildDefines } from './scripts/windows-signing-policy.mjs'
 import { createRequire } from 'node:module'
 import { resolve } from 'path'
@@ -31,6 +32,7 @@ export default defineConfig(({ command }) => ({
       }
     ],
     define: {
+      __CLINARC_BUILD_LICENSE_POLICY__: JSON.stringify(resolveClinArcBuildLicensePolicy(process.env)),
       __OPEN_SCIENCE_NATIVE_LOCALE_DIRECTORY__: JSON.stringify('native-locales'),
       ...windowsSigningBuildDefines(process.env),
       ...wsl2BuildDefines(process.platform, command === 'serve', process.env)

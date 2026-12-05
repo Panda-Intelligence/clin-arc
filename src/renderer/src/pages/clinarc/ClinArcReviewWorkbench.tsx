@@ -16,9 +16,9 @@ import {
   SlidersHorizontal,
   Upload
 } from 'lucide-react'
+import { SponsorDesignWorkbench } from './SponsorDesignWorkbench'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { useNavigationStore } from '@/stores/navigation-store'
 import type {
   ClinArcDocumentPreviewModel,
   ClinArcEvidenceVerificationOutcome,
@@ -32,10 +32,10 @@ import type {
 type FilterState = 'ALL' | 'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION' | 'INSUFFICIENT_EVIDENCE'
 type DocRole = 'PROTOCOL' | 'SOA' | 'ICF'
 
-export const ClinArcReviewWorkbench = (): React.JSX.Element => {
+export const ClinArcReviewWorkbench = ({ onGoHome }: { onGoHome?: () => void } = {}): React.JSX.Element => {
   const { t } = useTranslation()
-  const goHome = useNavigationStore((state) => state.goHome)
 
+  const [showStudyDesign, setShowStudyDesign] = useState(false)
   const [protocolPath, setProtocolPath] = useState('')
   const [soaPath, setSoaPath] = useState('')
   const [icfPath, setIcfPath] = useState('')
@@ -434,21 +434,24 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
 
   const isReadOnlyDegraded = Boolean(licenseStatus?.readOnlyDegraded)
 
+  if (showStudyDesign) return <SponsorDesignWorkbench readOnly={licenseStatus?.readOnlyDegraded ?? true} onBack={() => setShowStudyDesign(false)} />
+
   return (
     <main className="flex h-svh flex-col overflow-hidden bg-bg-10 text-text-000">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-3.5">
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button
+          {onGoHome && (<Button
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => goHome('user')}
+            onClick={onGoHome}
             aria-label={t('Back to Home')}
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
             <span>{t('Back to Home')}</span>
-          </Button>
+          </Button>)}
           <span className="font-serif text-lg font-medium">ClinArc</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => setShowStudyDesign(true)}>{t('Study design workspace')}</Button>
           <span className="rounded-md bg-bg-300 px-2 py-0.5 text-xs text-text-100">
             {t('Local consistency pre-check')}
           </span>
@@ -699,10 +702,10 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold">{t('Source files')}</h2>
             {savedSessions.length > 0 ? (
-              <div className="flex items-center gap-1.5 text-xs">
+              <div className="flex max-h-28 flex-wrap items-center gap-1.5 overflow-y-auto text-xs">
                 <History className="size-3.5 text-text-100" aria-hidden="true" />
                 <span className="text-text-100">{t('Saved review sessions')}:</span>
-                {savedSessions.slice(0, 2).map((sess) => (
+                {savedSessions.map((sess) => (
                   <Button
                     key={sess.stateFilePath}
                     type="button"
@@ -710,7 +713,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
                     size="sm"
                     className="h-6 px-2 text-[11px]"
                     onClick={() => void handleResumeSavedSession(sess.stateFilePath)}
-                    title={sess.outputDir}
+                    title={[sess.outputDir, sess.stateFilePath].join('\n')}
                   >
                     {t('Resume session')} ({sess.sessionId})
                   </Button>

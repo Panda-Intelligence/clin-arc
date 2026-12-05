@@ -1,6 +1,6 @@
 # ClinArc Paid-Pilot Evidence Status
 
-Updated: 2026-12-04.
+Updated 2026-12-05.
 
 ## Decision: HOLD pending independent clinical and delivery validation
 
@@ -8,13 +8,20 @@ The previous **GO FOR SCOPED PAID PILOT V1** decision is withdrawn. It relied on
 
 This correction does not discard the implemented local review workflow. It changes what the available evidence can support. Engineering tests and synthetic demonstrations remain useful for development; they do not establish clinical accuracy or customer readiness.
 
+## December engineering update
+
+- The installed Apple Silicon development app completed import, human disposition, QA export, evidence verification and a cold reopen. Source SHA-256 values matched. The process-level network test covers the exercised local review path. Windows, Linux and signed distribution have separate acceptance requirements.
+- A private Worker, dedicated EU D1 and EU R2 were provisioned for staging. Migrations 0001 through 0008 were applied. The assigned origin is `https://app.clinarc.io`. Existing DNS was preserved. The staging Worker has no custom-domain route, workers.dev hostname or preview URLs. Live Google and Microsoft callback and payment-provider tests are pending.
+- The clinical evaluator now compares finding states and anchors, verifies corpus permissions and frozen hashes, and reports undefined ratios explicitly. The independent clinical evaluation is scheduled after feature completion.
+- Sponsor users can select public comparator evidence, develop and version the synopsis and CRF, shortlist eCOA metadata, and export approved reports. Private design data remains local. The optional evidence-ranking model accepts only public registry fields.
+
 ## Evidence checkpoints
 
 | Area | Current evidence and remaining requirement |
 | --- | --- |
 | Clinical accuracy | The 36-case W4 report demonstrates evaluator arithmetic only. The external corpus runner invokes the document pipeline, but its built-in five-case demo is also synthetic. A licensed, independently annotated corpus and its frozen run results are required. |
 | Error attribution and SLM | The W4 error proportions are fixture values, not observed clinical error rates. Keep SLM disabled until actual evaluation supports a separate decision about model use and source rights. |
-| Local input authority and network behavior | Focused coordinator tests exercise local input and export boundaries. Whole-installation Electron, inherited backend and process-level network behavior require W12B evidence. A product-profile value or isolated guard test is not whole-runtime verification. |
+| Local input authority and network behavior | Focused coordinator tests exercise local input and export boundaries. The dedicated macOS clinical package completed an installed local review. Repeat equivalent process-level checks for other release platforms and the signed candidate. A product-profile value or isolated guard test is not whole-runtime verification. |
 | Data and software rights | The license ledger records source and dependency decisions. Evaluation, training and redistribution permissions must be assessed for the actual corpus and intended use; a passing ledger check is not a legal clearance. |
 | EDC exports | Generic output is a draft specification. Vendor integrations require target-specific, verifiable acceptance; receipt-shaped strings and status labels alone do not establish production compatibility. |
 | Delivery and administration | Installed resource paths, complete review reports, identity authorization, billing event recovery and Cloudflare staging must be validated on the implementation intended for the pilot. |

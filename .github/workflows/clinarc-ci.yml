@@ -38,6 +38,9 @@ jobs:
       - name: Run all ClinArc desktop & shared unit suites
         run: find src -name "*.node.test.ts" -print0 | xargs -0 node --test
 
+      - name: Verify sponsor design, trial search, eCOA and review workbench
+        run: ./node_modules/.bin/vitest run src/renderer/src/pages/clinarc
+
       - name: Run runtime zero-egress socket/DNS interceptor & packaging hygiene audit
         run: node scripts/clinarc-offline-and-package-audit.mjs
 
@@ -65,12 +68,44 @@ jobs:
         run: npm --prefix cloud-control-plane test
 
       - name: Typecheck control-plane & Kumo dashboard
-        run: npm --prefix cloud-control-plane exec tsc -- --noEmit
+        run: npm --prefix cloud-control-plane run typecheck
 
       - name: Build Kumo control-plane dashboard static assets
         run: npm --prefix cloud-control-plane run build
+
+      - name: Install browser for sponsor invitation and role checks
+        working-directory: cloud-control-plane
+        run: npx playwright install --with-deps chromium
+
+      - name: Verify sponsor invitation, study updates and revocation in Chromium
+        run: npm --prefix cloud-control-plane run test:sponsor-browser
+        env:
+          CI: 'true'
 
       - name: Verify Electron Preload & ClinArc Review Workbench TSX compilation
         run: |
           ./cloud-control-plane/node_modules/.bin/esbuild src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.tsx --loader:.tsx=tsx --jsx=automatic --outfile=/tmp/clinarc-workbench.js
           ./cloud-control-plane/node_modules/.bin/esbuild src/preload/index.ts --loader:.ts=ts --outfile=/tmp/clinarc-preload.js
+
+  packaged-clinical-desktop:
+    name: Installed ClinArc desktop round trip (macOS)
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: ./node_modules/.bin/install-electron
+      - run: ./node_modules/.bin/electron-vite build --config electron.clinarc.vite.config.ts
+      - run: ./node_modules/.bin/electron-builder --config electron-builder.clinarc.yml --mac --dir
+      - name: Verify packaged import, decision, export and cold reopen
+        shell: bash
+        run: |
+          app=$(find dist-clinarc -name ClinArc.app -type d -print -quit)
+          test -n "$app"
+          node scripts/clinarc-installed-smoke.mjs "$app/Contents/MacOS/ClinArc"

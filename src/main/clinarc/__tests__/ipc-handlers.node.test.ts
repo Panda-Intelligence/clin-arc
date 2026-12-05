@@ -547,3 +547,32 @@ test('desktop checkpoints require an unlocked credential store and reopen with i
   assert.throws(() => open().loadSession({ stateFilePath: saved.stateFilePath }), /key is missing/)
   assert.equal(existsSync(join(keys, 'desktop.key')), false)
 })
+
+test('malformed legacy registry data never hides current rounds or rewrites the old file', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'clinarc-corrupt-registry-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const profile = join(root, 'profile')
+  mkdirSync(join(root, 'sources'))
+  const source = join(root, 'sources', 'Protocol.txt')
+  writeFileSync(source, 'Age >= 18 years')
+  const open = () => new ClinArcMainCoordinator({ sessionIndexDir: profile })
+  const snapshot = open().runPreCheck({
+    sessionId: 'protected',
+    actorAlias: 'reviewer',
+    outputDir: join(root, 'out'),
+    sources: [{ documentId: 'P1', role: 'PROTOCOL', filePath: source }]
+  })
+  const [saved] = open().listSessions()
+  const registry = join(profile, 'sessions-index.json')
+  const validLegacy = { ...saved, sessionId: 'registered', stateFilePath: source }
+  for (const damaged of ['{truncated', '{}', JSON.stringify([null, { stateFilePath: source }])]) {
+    writeFileSync(registry, damaged)
+    const reopened = open()
+    assert.deepEqual(reopened.listSessions().map((item) => item.sessionId), [snapshot.sessionId])
+    assert.equal(reopened.loadSession({ stateFilePath: saved.stateFilePath }).sessionId, snapshot.sessionId)
+    assert.throws(() => reopened.loadSession({ stateFilePath: source }), /Unregistered/)
+    assert.equal(readFileSync(registry, 'utf8'), damaged)
+  }
+  writeFileSync(registry, JSON.stringify([validLegacy, { stateFilePath: source }]))
+  assert.equal(open().listSessions().length, 2)
+})

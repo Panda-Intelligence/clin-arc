@@ -42,7 +42,8 @@ const staticAssetFetcher = {
     const relPath = reqUrl.pathname === '/' ? 'index.html' : reqUrl.pathname.replace(/^\/+/, '')
     const safeRel = normalize(relPath).replace(/^(\.\.(\/|\\|$))+/, '')
     let candidatePath = join(distDir, safeRel)
-    if (!existsSync(candidatePath) || statSync(candidatePath).isDirectory()) {
+    if (existsSync(candidatePath) && statSync(candidatePath).isDirectory()) candidatePath = join(candidatePath, 'index.html')
+    if (!existsSync(candidatePath)) {
       candidatePath = join(distDir, 'index.html')
     }
     if (!existsSync(candidatePath)) {
@@ -64,8 +65,10 @@ const server = createServer(async (req, res) => {
     const configuredOrigin = process.env.ADMIN_PUBLIC_ORIGIN
     // Canonicalize transport only. Forward the original setting below so OIDC
     // still rejects paths, query strings, fragments, credentials and non-HTTPS.
+    const address = server.address()
+    const boundPort = address && typeof address !== 'string' ? address.port : port
     const requestOrigin =
-      configuredOrigin === undefined ? `http://${host}:${port}` : new URL(configuredOrigin).origin
+      configuredOrigin === undefined ? `http://${host}:${boundPort}` : new URL(configuredOrigin).origin
     const fullUrl = `${requestOrigin}${req.url ?? '/'}`
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)

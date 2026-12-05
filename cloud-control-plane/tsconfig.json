@@ -13,5 +13,12 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "dashboard/**/*.ts", "dashboard/**/*.tsx", "test/**/*.ts", "vite.config.ts"]
+  "include": [
+    "src/**/*.ts",
+    "dashboard/**/*.ts",
+    "dashboard/**/*.tsx",
+    "sponsor/**/*.tsx",
+    "test/**/*.ts",
+    "vite.config.ts"
+  ]
 }

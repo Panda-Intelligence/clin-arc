@@ -1,3 +1,4 @@
+import { useNavigationStore } from '@/stores/navigation-store'
 import {
   InterruptedUpdateOpenNotice,
   RuntimeUpdateOutcomeNotice
@@ -44,6 +45,8 @@ const WorkspacePage = lazy(() =>
     default: WorkspacePage
   }))
 )
+const returnFromClinicalReview = (): void => useNavigationStore.getState().goHome('user')
+
 const ClinArcReviewWorkbench = memo(
   lazy(() =>
     import('@/pages/clinarc/ClinArcReviewWorkbench').then(({ ClinArcReviewWorkbench }) => ({
@@ -419,7 +422,7 @@ const ApplicationPresentationContent = ({
                     onOpenGlobalSearch={events.globalSearch.open}
                   />
                 ) : events.navigation.view === 'clinarc-review' ? (
-                  <ClinArcReviewWorkbench />
+                  <ClinArcReviewWorkbench onGoHome={returnFromClinicalReview} />
                 ) : (
                   <WorkspacePage
                     isSessionPersistenceHydrated={sessions.isHydrated}
