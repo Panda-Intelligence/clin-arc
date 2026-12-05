@@ -49,6 +49,10 @@ import {
 import type { DocumentFactIrBundle } from '../../shared/clinarc/fact-ir.ts'
 import { DEFAULT_SLM_CONFIG } from './eval/blind-eval-and-slm-gate.ts'
 import { LlamaCppOrVllmDisambiguator } from './slm/disambiguator-adapter.ts'
+import {
+  LlamaServerLifecycleOwner,
+  type LlamaServerLifecycleOptions
+} from './slm/llama-server-lifecycle-owner.ts'
 
 export interface ClinArcNativeDialogPort {
   showOpenDialog: (options: {
@@ -104,6 +108,8 @@ export class ClinArcMainCoordinator {
   readonly #ocrProvider?: OfflineOcrPageProvider
   readonly #licenseManager: DesktopLicenseAndRuleUpdater
   readonly #slmFetchFn?: typeof fetch
+  readonly #slmLifecycle: LlamaServerLifecycleOwner
+  #slmAutoManaged = false
   #slmDisambiguator: LlamaCppOrVllmDisambiguator
 
   constructor(
@@ -117,6 +123,7 @@ export class ClinArcMainCoordinator {
           licenseManager?: DesktopLicenseAndRuleUpdater
           fetchFn?: typeof fetch
           slmFetchFn?: typeof fetch
+          slmLifecycleOptions?: Partial<LlamaServerLifecycleOptions>
           pinnedPublicKeyPem?: string
           enforceActivationGate?: boolean
           clockNowSec?: () => number
@@ -146,8 +153,29 @@ export class ClinArcMainCoordinator {
           clockNowSec: options?.clockNowSec
         })
     }
+    const slmOpts = typeof options === 'object' && options !== null ? options.slmLifecycleOptions : undefined
+    this.#slmLifecycle = new LlamaServerLifecycleOwner({
+      storageDir: slmOpts?.storageDir ?? join(this.#sessionIndexDir, 'slm-runtime'),
+      binaryPath: slmOpts?.binaryPath,
+      ggufPath: slmOpts?.ggufPath,
+      expectedSha256: slmOpts?.expectedSha256,
+      port: slmOpts?.port ?? 8080,
+      contextSize: slmOpts?.contextSize ?? 4096,
+      threads: slmOpts?.threads,
+      idleTimeoutMs: slmOpts?.idleTimeoutMs,
+      gracefulStopTimeoutMs: slmOpts?.gracefulStopTimeoutMs,
+      healthPollIntervalMs: slmOpts?.healthPollIntervalMs,
+      fetchFn: slmOpts?.fetchFn ?? this.#slmFetchFn,
+      spawnFn: slmOpts?.spawnFn,
+      inspectPidCommandFn: slmOpts?.inspectPidCommandFn
+    })
+    this.#slmAutoManaged = this.#slmLifecycle.isConfiguredForManagedSpawn
     this.#slmDisambiguator = new LlamaCppOrVllmDisambiguator(
-      { ...DEFAULT_SLM_CONFIG, modelId: 'clinarc-slm-4b-v1' },
+      {
+        ...DEFAULT_SLM_CONFIG,
+        modelId: 'clinarc-slm-4b-mvp-rc',
+        endpointUrl: this.#slmLifecycle.endpointUrl
+      },
       { fetchFn: this.#slmFetchFn }
     )
   }
@@ -155,24 +183,62 @@ export class ClinArcMainCoordinator {
 
   async getSlmStatus(): Promise<ClinArcSlmStatus> {
     const cfg = this.#slmDisambiguator.config
+    const snap = this.#slmLifecycle.getSnapshot()
     const reachable = cfg.slmEnabled ? await this.#slmDisambiguator.checkHealth() : false
     return {
       enabled: cfg.slmEnabled,
       backend: cfg.backend,
       modelId: cfg.modelId,
       endpointUrl: cfg.endpointUrl,
-      reachable
+      reachable,
+      autoManaged: this.#slmAutoManaged,
+      managedProcessState: snap.state,
+      pid: snap.pid,
+      weightsVerified: snap.weightsVerified,
+      verifiedModelSha256: snap.verifiedSha256,
+      lastError: snap.lastError
     }
   }
 
   async configureSlm(req: ClinArcConfigureSlmRequest): Promise<ClinArcSlmStatus> {
     const prev = this.#slmDisambiguator.config
+    if (
+      req.binaryPath !== undefined ||
+      req.ggufPath !== undefined ||
+      req.expectedSha256 !== undefined ||
+      req.port !== undefined ||
+      req.idleTimeoutMs !== undefined
+    ) {
+      this.#slmLifecycle.configure({
+        binaryPath: req.binaryPath,
+        ggufPath: req.ggufPath,
+        expectedSha256: req.expectedSha256,
+        port: req.port,
+        idleTimeoutMs: req.idleTimeoutMs
+      })
+    }
+    if (req.autoManageProcess !== undefined) {
+      this.#slmAutoManaged = req.autoManageProcess
+    } else if (this.#slmLifecycle.isConfiguredForManagedSpawn && !req.endpointUrl) {
+      this.#slmAutoManaged = true
+    }
+
+    if (!req.enabled) {
+      await this.#slmLifecycle.stop('STOPPED')
+    } else if (this.#slmAutoManaged) {
+      await this.#slmLifecycle.ensureRunning()
+    }
+
+    const resolvedEndpoint = this.#slmAutoManaged
+      ? this.#slmLifecycle.endpointUrl
+      : req.endpointUrl?.trim() || prev.endpointUrl
+
     this.#slmDisambiguator = new LlamaCppOrVllmDisambiguator(
       {
         slmEnabled: req.enabled,
         backend: 'local-llama-cpp',
         modelId: req.modelId?.trim() || prev.modelId,
-        endpointUrl: req.endpointUrl?.trim() || prev.endpointUrl
+        endpointUrl: resolvedEndpoint
       },
       { fetchFn: this.#slmFetchFn }
     )
@@ -198,6 +264,10 @@ export class ClinArcMainCoordinator {
         overrideBlocked: true
       }
     }
+    if (this.#slmDisambiguator.isEnabled && this.#slmAutoManaged) {
+      await this.#slmLifecycle.ensureRunning()
+      this.#slmLifecycle.touchActivity()
+    }
     const leftText = finding.verbatimQuotes[0] || finding.summary
     const rightText = finding.verbatimQuotes[1] || finding.remediationGuidance || finding.summary
     const res = await this.#slmDisambiguator.disambiguateAsync({
@@ -209,6 +279,10 @@ export class ClinArcMainCoordinator {
       findingId: finding.findingId,
       ...res
     }
+  }
+
+  async dispose(): Promise<void> {
+    await this.#slmLifecycle.dispose()
   }
 
   getLicenseStatus(): ClinArcLicenseAndRuleStatus {
