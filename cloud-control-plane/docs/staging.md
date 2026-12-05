@@ -1,5 +1,7 @@
 # ClinArc staging at app.clinarc.io
 
+The domain is hosted at Hostinger. The current deployment uses the existing DNS hosting and a private staging Worker. The designated application origin is `https://app.clinarc.io`.
+
 Use a dedicated Cloudflare staging account or explicitly identified staging resources and EU jurisdiction. Configure the custom domain only in the account authorized to serve app.clinarc.io. Check the public DNS zone and existing services before attaching it. Cloudflare's Worker Custom Domains require an active Cloudflare zone. Do not migrate the parent zone as part of a Worker deployment.
 
 1. Create or identify the staging D1 database `clinarc-staging` with `--jurisdiction eu` and the R2 bucket `clinarc-signed-rules-staging` in the EU jurisdiction. Set the D1 UUID as `CLINARC_STAGING_D1_ID` in the operator environment.

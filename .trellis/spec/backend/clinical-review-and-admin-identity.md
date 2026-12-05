@@ -4,6 +4,12 @@
 
 ClinArc local review, draft export and report provenance; the control-plane administrator identity and billing boundary. The desktop review workflow remains local IPC, with no new research CLI/MCP capability. Authenticated administrator HTTP APIs are the operations automation interface.
 
+## Shared development environment
+
+The domain `clinarc.io` is hosted at Hostinger. The current staging deployment uses the existing DNS hosting, with `app.clinarc.io` as the assigned application origin.
+
+Preserve the operator’s foreground application and keyboard focus throughout desktop verification on the shared Mac. Run installed-app acceptance on isolated CI runners. Local verification can use command-line builds, unit tests, static analysis and log inspection. A future local UI harness must establish background operation before window creation and retain it through shutdown. The current Playwright packaged-app launcher creates its window before returning control, so hiding a window after launch is insufficient for this constraint.
+
 ## Clinical review invariants
 
 - A definite threshold conflict requires clean parsing, comparable units, and explicitly identical inclusion scope. Conjoin only standalone criteria in that scope. Different cohorts, versions, sections or unstructured population qualifiers require human verification.
