@@ -101,6 +101,8 @@ jobs:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -109,6 +111,9 @@ jobs:
       - run: ./node_modules/.bin/install-electron
       - run: ./node_modules/.bin/electron-vite build --config electron.clinarc.vite.config.ts
       - name: Package with an ad-hoc identity for the internal smoke
+        # The isolated runner uses only the explicit ad-hoc identity. No signing credentials are supplied.
+        env:
+          CSC_FOR_PULL_REQUEST: 'true'
         run: ./node_modules/.bin/electron-builder --config electron-builder.clinarc.yml --mac --dir --config.mac.identity=- --config.mac.hardenedRuntime=false
       - name: Verify packaged import, decision, export and cold reopen
         shell: bash
