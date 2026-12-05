@@ -281,7 +281,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
     activeSnapshotRef.current = res
     setSnapshot(res)
     setSessionIdInput(res.sessionId)
-    setOutputDir(res.outputDir)
+    setOutputDir(res.selectedOutputDir ?? res.outputDir)
     setProtocolPath(res.sources?.find((source) => source.role === 'PROTOCOL')?.filePath ?? '')
     setSoaPath(res.sources?.find((source) => source.role === 'SOA')?.filePath ?? '')
     setIcfPath(res.sources?.find((source) => source.role === 'ICF')?.filePath ?? '')

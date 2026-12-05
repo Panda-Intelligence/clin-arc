@@ -98,6 +98,7 @@ export interface ClinArcDocumentPreviewModel {
 }
 
 export interface ClinArcPreCheckSnapshot {
+  readonly selectedOutputDir?: string
   readonly sessionId: string
   readonly outputDir: string
   readonly rulePackVersion: string

@@ -10,6 +10,9 @@ import {
   rmSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
+import { spawnSync } from 'node:child_process'
+import { ClinArcSessionStore } from '../review/session-store.ts'
 import { join } from 'node:path'
 import {
   CLINARC_IPC_CHANNELS,
@@ -152,13 +155,14 @@ test('registerClinArcIpcHandlers supports native file dialogs, anchor previews, 
   assert.equal(restored.findings[0].disposition, 'ACCEPT_CONFLICT')
   assert.equal(restored.eventCount, 3)
 
-  // 5. Tampering with persisted event hash chain on disk must fail closed on loadSession
-  const stateJson = JSON.parse(readFileSync(savedList[0].stateFilePath, 'utf8'))
-  stateJson.reviewOwner.events[1].actorAlias = 'tampered.actor'
-  writeFileSync(savedList[0].stateFilePath, JSON.stringify(stateJson, null, 2), 'utf8')
-  assert.throws(() => {
-    coordinator2.loadSession({ stateFilePath: savedList[0].stateFilePath })
-  }, /Tampered review event chain/)
+  // Corruption is detected before untrusted checkpoint bytes reach the review UI.
+  const database = new DatabaseSync(savedList[0].stateFilePath)
+  database.exec('UPDATE checkpoint SET state=zeroblob(length(state))')
+  database.close()
+  assert.throws(
+    () => coordinator2.loadSession({ stateFilePath: savedList[0].stateFilePath }),
+    /authenticated/
+  )
 
   const edcOut = registered.get(CLINARC_IPC_CHANNELS.exportEdcDraft)!(null, {
     sessionId: 'sess-durable-01',
@@ -207,7 +211,7 @@ test('EDC export refuses missing, empty, incomplete, or non-schedule SoA without
     const coordinator = new ClinArcMainCoordinator({
       sessionIndexDir: join(root, item.name, 'index')
     })
-    coordinator.runPreCheck({
+    const run = coordinator.runPreCheck({
       sessionId: item.name,
       outputDir: out,
       actorAlias: 'reviewer',
@@ -218,7 +222,7 @@ test('EDC export refuses missing, empty, incomplete, or non-schedule SoA without
       item.expected
     )
     assert.deepEqual(
-      readdirSync(out).filter((file) => file.endsWith('.csv')),
+      readdirSync(run.outputDir).filter((file) => file.endsWith('.csv')),
       []
     )
   }
@@ -257,7 +261,7 @@ test('Source-backed EDC export preserves unknown timing and does not invent CRF 
   })
   const result = coordinator.exportEdcDraft({ sessionId: 'source-backed', studyOid: 'STUDY-1' })
   assert.equal(result.exportedFiles.length, 4)
-  const rows = readFileSync(join(out, 'Visits.csv'), 'utf8')
+  const rows = readFileSync(join(result.outputDir, 'Visits.csv'), 'utf8')
     .trim()
     .split(/\r?\n/)
     .slice(2)
@@ -269,9 +273,14 @@ test('Source-backed EDC export preserves unknown timing and does not invent CRF 
   assert.deepEqual(visit('Day 0 (±0 days)').slice(3, 6), ['0', '0', '0'])
   assert.deepEqual(visit('Days -28 to -1').slice(3, 6), ['', '', ''])
   for (const row of rows) assert.match(row[7], /^S1:sha256:[a-f0-9]{64}:P1:.*:R1C[2-6]:S1-F-/)
-  const fieldLines = readFileSync(join(out, 'Fields.csv'), 'utf8').trim().split(/\r?\n/)
+  const fieldLines = readFileSync(join(result.outputDir, 'Fields.csv'), 'utf8')
+    .trim()
+    .split(/\r?\n/)
   assert.equal(fieldLines.length, 2, 'SoA does not establish CRF questions or field types')
-  const form = readFileSync(join(out, 'Forms.csv'), 'utf8').trim().split(/\r?\n/)[2].split(',')
+  const form = readFileSync(join(result.outputDir, 'Forms.csv'), 'utf8')
+    .trim()
+    .split(/\r?\n/)[2]
+    .split(',')
   assert.equal(form[3], '', 'A repeating-form setting must not be invented')
 })
 
@@ -299,8 +308,8 @@ test('One-sided windows remain in source text instead of being mirrored into opp
     actorAlias: 'reviewer',
     sources: [{ documentId: 'S1', role: 'SOA', filePath: soa }]
   })
-  coordinator.exportEdcDraft({ sessionId: 'signed-window', studyOid: 'STUDY-1' })
-  const rows = readFileSync(join(out, 'Visits.csv'), 'utf8')
+  const result = coordinator.exportEdcDraft({ sessionId: 'signed-window', studyOid: 'STUDY-1' })
+  const rows = readFileSync(join(result.outputDir, 'Visits.csv'), 'utf8')
     .trim()
     .split(/\r?\n/)
     .slice(2)
@@ -341,13 +350,13 @@ test('Real SoA cell semantics exclude negative marks, preserve optional activiti
     sources: [{ documentId: 'S1', role: 'SOA', filePath: soa }]
   })
   assert.equal(snapshot.parseBlindSpots.length, 0)
-  coordinator.exportEdcDraft({ sessionId: 'cells', studyOid: 'STUDY-1' })
-  const forms = readFileSync(join(out, 'Forms.csv'), 'utf8')
+  const result = coordinator.exportEdcDraft({ sessionId: 'cells', studyOid: 'STUDY-1' })
+  const forms = readFileSync(join(result.outputDir, 'Forms.csv'), 'utf8')
   assert.ok(forms.includes('Vital Signs'))
   assert.ok(forms.includes('Optional ECG'))
   for (const excluded of ['No biopsy', 'N/A procedure', 'Unscheduled procedure'])
     assert.ok(!forms.includes(excluded))
-  const matrixRows = readFileSync(join(out, 'Matrix.csv'), 'utf8')
+  const matrixRows = readFileSync(join(result.outputDir, 'Matrix.csv'), 'utf8')
     .trim()
     .split(/\r?\n/)
     .slice(2)
@@ -380,7 +389,161 @@ test('Real SoA cell semantics exclude negative marks, preserve optional activiti
     /EDC_SOA_PARSE_INCOMPLETE/
   )
   assert.deepEqual(
-    readdirSync(unknownOut).filter((file) => file.endsWith('.csv')),
+    readdirSync(unknownSnapshot.outputDir).filter((file) => file.endsWith('.csv')),
     []
   )
+})
+
+test('rounds sharing an output folder retain distinct immutable inputs, reports and encrypted checkpoints', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'clinarc-review-rounds-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const profile = join(root, 'profile')
+  const outputDir = join(root, 'out')
+  const coordinator = new ClinArcMainCoordinator({ sessionIndexDir: profile })
+  const run = (name: string) => {
+    const src = join(root, name)
+    mkdirSync(src)
+    const filePath = join(src, 'Protocol.txt')
+    writeFileSync(filePath, 'Age >= 18 years. Sensitive project ' + name)
+    return coordinator.runPreCheck({
+      sessionId: 'Study A',
+      outputDir,
+      actorAlias: 'writer',
+      sources: [{ documentId: 'P1', role: 'PROTOCOL', filePath }]
+    })
+  }
+  const first = run('A1')
+  const qa = coordinator.exportQaReport({ sessionId: first.sessionId, actorAlias: 'writer' })
+  const bytes = readFileSync(qa.exportedFiles[0])
+  const second = run('A2')
+  coordinator.exportQaReport({ sessionId: second.sessionId, actorAlias: 'writer' })
+  assert.notEqual(first.sessionId, second.sessionId)
+  assert.notEqual(first.outputDir, second.outputDir)
+  assert.equal(first.selectedOutputDir, second.selectedOutputDir)
+  assert.deepEqual(readFileSync(qa.exportedFiles[0]), bytes)
+  assert.equal(existsSync(join(outputDir, 'ClinArc_Session_State.json')), false)
+  const cold = new ClinArcMainCoordinator({ sessionIndexDir: profile })
+  const sessions = cold.listSessions()
+  assert.equal(sessions.length, 2)
+  for (const session of sessions) {
+    const raw = readFileSync(session.stateFilePath)
+    assert.equal(raw.includes(Buffer.from('Sensitive project')), false)
+    assert.equal(raw.includes(Buffer.from(root)), false)
+    assert.equal(
+      cold.loadSession({ stateFilePath: session.stateFilePath }).sessionId,
+      session.sessionId
+    )
+  }
+  const stored = sessions.find((entry) => entry.sessionId === first.sessionId)!
+  // Simulate a process dying with an uncommitted update. The previous checkpoint must survive.
+  const child = spawnSync(process.execPath, [
+    '-e',
+    `
+    const {DatabaseSync}=require('node:sqlite')
+    const db=new DatabaseSync(process.argv[1])
+    db.exec('BEGIN IMMEDIATE; UPDATE checkpoint SET state=zeroblob(length(state))')
+    process.exit(17)
+  `,
+    stored.stateFilePath
+  ])
+  assert.equal(child.status, 17)
+  assert.equal(cold.loadSession({ stateFilePath: stored.stateFilePath }).eventCount, 2)
+  cold.exportQaReport({ sessionId: first.sessionId, actorAlias: 'second operator' })
+  assert.throws(
+    () => coordinator.exportQaReport({ sessionId: first.sessionId, actorAlias: 'stale operator' }),
+    /Session changed/
+  )
+  assert.equal(coordinator.loadSession({ stateFilePath: stored.stateFilePath }).eventCount, 3)
+})
+
+test('a registered v1 session is integrity-checked before protecting its recovery file', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'clinarc-legacy-round-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const profile = join(root, 'profile')
+  const src = join(root, 'src')
+  mkdirSync(src)
+  const filePath = join(src, 'Protocol.txt')
+  writeFileSync(filePath, 'Age >= 18 years')
+  const coordinator = new ClinArcMainCoordinator({ sessionIndexDir: profile })
+  const snapshot = coordinator.runPreCheck({
+    sessionId: 'legacy',
+    actorAlias: 'writer',
+    outputDir: join(root, 'out'),
+    sources: [{ documentId: 'P1', role: 'PROTOCOL', filePath }]
+  })
+  const [item] = coordinator.listSessions()
+  const store = new ClinArcSessionStore<{ reviewOwner: { events: { actorAlias: string }[] } }>(
+    profile
+  )
+  const original = store.read(item.stateFilePath).state
+  const legacyFile = join(snapshot.outputDir, 'ClinArc_Session_State.json')
+  rmSync(item.stateFilePath)
+  writeFileSync(
+    join(profile, 'sessions-index.json'),
+    JSON.stringify([{ ...item, stateFilePath: legacyFile }])
+  )
+  const modified = structuredClone(original)
+  modified.reviewOwner.events[0].actorAlias = 'changed'
+  writeFileSync(legacyFile, JSON.stringify(modified))
+  const cold = new ClinArcMainCoordinator({ sessionIndexDir: profile })
+  assert.throws(
+    () => cold.loadSession({ stateFilePath: legacyFile }),
+    /Tampered review event chain/
+  )
+  writeFileSync(legacyFile, JSON.stringify(original))
+  assert.equal(cold.loadSession({ stateFilePath: legacyFile }).sessionId, snapshot.sessionId)
+  assert.deepEqual(JSON.parse(readFileSync(legacyFile, 'utf8')), {
+    schemaVersion: 2,
+    migratedToProfile: true
+  })
+  const migrated = cold.listSessions()
+  assert.equal(migrated.length, 1)
+  assert.notEqual(migrated[0].stateFilePath, legacyFile)
+  assert.equal(cold.loadSession({ stateFilePath: legacyFile }).sessionId, snapshot.sessionId)
+})
+
+test('desktop checkpoints require an unlocked credential store and reopen with its wrapped key', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'clinarc-desktop-key-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const profile = join(root, 'profile')
+  const src = join(root, 'src')
+  mkdirSync(src)
+  const filePath = join(src, 'Protocol.txt')
+  writeFileSync(filePath, 'Private clinical source')
+  let available = true
+  let protectedKey: string | undefined
+  const sessionKeyProtector = {
+    isEncryptionAvailable: () => available,
+    encryptString(value: string) {
+      protectedKey = value
+      return Buffer.from('OS-KEY-HANDLE')
+    },
+    decryptString(value: Buffer) {
+      assert.equal(value.toString(), 'OS-KEY-HANDLE')
+      assert.ok(protectedKey)
+      return protectedKey
+    }
+  }
+  const open = () => new ClinArcMainCoordinator({ sessionIndexDir: profile, sessionKeyProtector })
+  const coordinator = open()
+  const snapshot = coordinator.runPreCheck({
+    sessionId: 'os-protected',
+    actorAlias: 'writer',
+    outputDir: join(root, 'out'),
+    sources: [{ documentId: 'P1', role: 'PROTOCOL', filePath }]
+  })
+  const [saved] = coordinator.listSessions()
+  const keys = join(profile, 'review-rounds')
+  assert.equal(readFileSync(join(keys, 'desktop.key'), 'utf8'), 'OS-KEY-HANDLE')
+  assert.equal(existsSync(join(keys, 'headless.key')), false)
+  available = false
+  assert.throws(() => open().loadSession({ stateFilePath: saved.stateFilePath }), /Unlock/)
+  available = true
+  assert.equal(
+    open().loadSession({ stateFilePath: saved.stateFilePath }).sessionId,
+    snapshot.sessionId
+  )
+  rmSync(join(keys, 'desktop.key'))
+  assert.throws(() => open().loadSession({ stateFilePath: saved.stateFilePath }), /key is missing/)
+  assert.equal(existsSync(join(keys, 'desktop.key')), false)
 })

@@ -6,9 +6,10 @@ import {
   statSync,
   realpathSync,
   mkdirSync,
+  mkdtempSync,
   existsSync
 } from 'node:fs'
-import { basename, dirname, resolve, sep } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 
 export interface ImmutableSourceLease {
   readonly documentId: string
@@ -84,6 +85,14 @@ export class ImmutableInputAuthority {
     })
     this.#leases.set(documentId, lease)
     return lease
+  }
+
+  createReviewRound(): ImmutableInputAuthority {
+    const root = mkdtempSync(join(this.#outputRoot, 'ClinArc-Review-'))
+    const round = new ImmutableInputAuthority(root)
+    for (const source of this.#sourceRoots) round.#sourceRoots.add(source)
+    for (const [id, lease] of this.#leases) round.#leases.set(id, lease)
+    return round
   }
 
   assertWriteTargetAllowed(candidateWritePath: string): string {
