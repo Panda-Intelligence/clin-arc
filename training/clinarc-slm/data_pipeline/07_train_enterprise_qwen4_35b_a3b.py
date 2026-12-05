@@ -67,6 +67,50 @@ from typing import Any  # noqa: E402
 VALID_TRISTATES = {"CONFLICT", "NEEDS_HUMAN_VERIFICATION", "INSUFFICIENT_EVIDENCE", "NO_CONFLICT"}
 RULE_ID_RE = re.compile(r"^CA-[A-Z0-9_-]{2,48}$")
 
+try:
+    from pathlib import Path as _Path
+    import sys as _sys
+    _ver_dir = str(_Path(__file__).resolve().parents[1] / "verifiers")
+    if _ver_dir not in _sys.path:
+        _sys.path.insert(0, _ver_dir)
+    from clinarc_reward_oracle import is_verbatim_pdf_quote
+except Exception:
+    import unicodedata as _unicodedata
+
+    def _norm_pdf_q(text: str, dehyp: bool = False) -> str:
+        if not text:
+            return ""
+        s = text.replace("\u00ad", "")
+        s = re.sub(r"[\u200b-\u200d\ufeff]", "", s)
+        s = re.sub(r"\[PAGE\s+\d+\]", " ", s, flags=re.IGNORECASE)
+        if dehyp:
+            s = re.sub(r"([A-Za-z])-\s*\r?\n\s*([a-z])", r"\1\2", s)
+        s = _unicodedata.normalize("NFKC", s)
+        for a, b in (("\u2018", "'"), ("\u2019", "'"), ("\u2032", "'"), ("\u201c", '"'), ("\u201d", '"'),
+                     ("\u2010", "-"), ("\u2011", "-"), ("\u2012", "-"), ("\u2013", "-"), ("\u2014", "-"),
+                     ("\u2212", "-"), ("≥", ">="), ("≤", "<=")):
+            s = s.replace(a, b)
+        return re.sub(r"\s+", " ", s).strip()
+
+    def is_verbatim_pdf_quote(quote: str, source: str):  # type: ignore[misc]
+        if not isinstance(quote, str) or not isinstance(source, str):
+            return False, "unmatched"
+        qr = quote.strip()
+        if len(qr) < 2:
+            return False, "unmatched"
+        if qr in source:
+            return True, "raw"
+        qn = _norm_pdf_q(qr, False)
+        if len(qn) < 4:
+            return False, "unmatched"
+        if qn in _norm_pdf_q(source, False):
+            return True, "pdf_ws_norm"
+        qd = _norm_pdf_q(qr, True)
+        if len(qd) >= 4 and qd in _norm_pdf_q(source, True):
+            return True, "pdf_dehyphen_norm"
+        return False, "unmatched"
+
+
 QWEN4_ATTENTION_TARGETS = [
     "q_proj",
     "k_proj",
@@ -750,8 +794,7 @@ def enterprise_reward(completions, source_text, mode, expected_status, is_degrad
                 continue
             ok = all(
                 isinstance(t, dict)
-                and isinstance(t.get("sourceQuote"), str)
-                and t["sourceQuote"].strip() in src
+                and is_verbatim_pdf_quote(t.get("sourceQuote", ""), src)[0]
                 for t in ths
             )
             rewards.append(5.0 if ok else -4.0)
@@ -766,7 +809,7 @@ def enterprise_reward(completions, source_text, mode, expected_status, is_degrad
                 for k in ("sourceQuote", "leftQuote", "rightQuote")
                 if isinstance(obj.get(k), str) and obj[k].strip()
             ]
-            r_gr = 2.0 if (quotes and all(q in src for q in quotes)) else -3.0
+            r_gr = 2.0 if (quotes and all(is_verbatim_pdf_quote(q, src)[0] for q in quotes)) else -3.0
             if st == exp:
                 r_st = 3.5
             elif deg_flag and st != "INSUFFICIENT_EVIDENCE":
@@ -861,7 +904,7 @@ def run_blind_eval(
             )
         if quotes:
             grounded_total += 1
-            if all(q in src for q in quotes):
+            if all(is_verbatim_pdf_quote(q, src)[0] for q in quotes):
                 grounded_ok += 1
 
         pred_status = pred.get("status")

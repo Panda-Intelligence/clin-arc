@@ -5,6 +5,7 @@ import {
   validateSlmBackendConfig,
   type SlmBackendConfig
 } from '../eval/blind-eval-and-slm-gate.ts'
+import { verifyVerbatimPdfQuote, type QuoteMatchKind } from './pdf-quote-verifier.ts'
 
 const SLM_SYSTEM_PROMPT =
   'You are ClinArc-SLM, a local-first deterministic clinical document Fact IR extractor and ' +
@@ -19,6 +20,8 @@ export interface SlmDisambiguationResult {
   readonly usedLiveModel: boolean
   readonly slmProposedStatus?: 'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION' | 'INSUFFICIENT_EVIDENCE' | 'NO_CONFLICT'
   readonly quoteVerified: boolean
+  readonly leftQuoteMatchKind?: QuoteMatchKind
+  readonly rightQuoteMatchKind?: QuoteMatchKind
   readonly overrideBlocked: boolean
   readonly latencyMs?: number
   readonly fallbackReason?: string
@@ -183,11 +186,9 @@ export class LlamaCppOrVllmDisambiguator implements SemanticDisambiguatorPort {
       const rightQuote = typeof parsed.rightQuote === 'string' ? parsed.rightQuote.trim() : ''
       const rationale = typeof parsed.rationale === 'string' ? parsed.rationale.trim() : ''
 
-      const quoteVerified =
-        leftQuote.length > 0 &&
-        rightQuote.length > 0 &&
-        input.leftText.includes(leftQuote) &&
-        input.rightText.includes(rightQuote)
+      const leftCheck = verifyVerbatimPdfQuote(leftQuote, input.leftText)
+      const rightCheck = verifyVerbatimPdfQuote(rightQuote, input.rightText)
+      const quoteVerified = leftCheck.verified && rightCheck.verified
 
       const mappedAuthorityProposal =
         slmProposedStatus === 'NO_CONFLICT'
@@ -210,6 +211,8 @@ export class LlamaCppOrVllmDisambiguator implements SemanticDisambiguatorPort {
         usedLiveModel: true,
         slmProposedStatus,
         quoteVerified,
+        leftQuoteMatchKind: leftCheck.matchKind,
+        rightQuoteMatchKind: rightCheck.matchKind,
         overrideBlocked: guarded.overrideBlocked,
         latencyMs,
         fallbackReason: quoteVerified ? undefined : 'UNVERIFIED_QUOTE'
