@@ -180,3 +180,112 @@ test('EdcAdapterRegistry enforces license-ledger.json sandbox gate and LlamaCppO
     'NEEDS_HUMAN_VERIFICATION'
   )
 })
+
+test('LlamaCppOrVllmDisambiguator disambiguateAsync calls loopback llama-server, verifies verbatim quotes, blocks PASS override, and fails closed on errors', async () => {
+  const endpointUrl = ['http', '127.0.0.1:8080/v1'].join('://')
+
+  // 1. Valid JSON + verbatim quotes + NO_CONFLICT proposal must still block autonomous PASS
+  let capturedUrl = ''
+  const slm = new LlamaCppOrVllmDisambiguator(
+    {
+      slmEnabled: true,
+      backend: 'local-llama-cpp',
+      modelId: 'clinarc-slm-4b-v1',
+      endpointUrl
+    },
+    {
+      fetchFn: async (input) => {
+        capturedUrl = String(input)
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    status: 'NO_CONFLICT',
+                    leftQuote: 'N = 120 participants',
+                    rightQuote: '120 participants will be enrolled',
+                    rationale: 'Total enrollment matches N=120.'
+                  })
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      }
+    }
+  )
+
+  const okRes = await slm.disambiguateAsync({
+    leftText: 'Planned total sample size is N = 120 participants.',
+    rightText: 'ICF states 120 participants will be enrolled in this study.',
+    contextCategory: 'SAMPLE_SIZE_AND_ARMS'
+  })
+  assert.equal(capturedUrl, `${endpointUrl}/chat/completions`)
+  assert.equal(okRes.state, 'NEEDS_HUMAN_VERIFICATION')
+  assert.equal(okRes.usedLiveModel, true)
+  assert.equal(okRes.quoteVerified, true)
+  assert.equal(okRes.overrideBlocked, true)
+  assert.equal(okRes.slmProposedStatus, 'NO_CONFLICT')
+
+  // 2. Hallucinated quote must fail-closed with UNVERIFIED_QUOTE
+  const hallucinatingSlm = new LlamaCppOrVllmDisambiguator(
+    {
+      slmEnabled: true,
+      backend: 'local-llama-cpp',
+      modelId: 'clinarc-slm-4b-v1',
+      endpointUrl
+    },
+    {
+      fetchFn: async () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    status: 'CONFLICT',
+                    leftQuote: 'Fabricated text not in excerpt',
+                    rightQuote: '120 participants',
+                    rationale: 'Hallucinated'
+                  })
+                }
+              }
+            ]
+          }),
+          { status: 200 }
+        )
+    }
+  )
+  const halRes = await hallucinatingSlm.disambiguateAsync({
+    leftText: 'Planned total sample size is N = 120 participants.',
+    rightText: 'ICF states 120 participants will be enrolled.',
+    contextCategory: 'SAMPLE_SIZE_AND_ARMS'
+  })
+  assert.equal(halRes.state, 'NEEDS_HUMAN_VERIFICATION')
+  assert.equal(halRes.quoteVerified, false)
+  assert.equal(halRes.fallbackReason, 'UNVERIFIED_QUOTE')
+
+  // 3. Unreachable llama-server must fail-closed without throwing
+  const offlineSlm = new LlamaCppOrVllmDisambiguator(
+    {
+      slmEnabled: true,
+      backend: 'local-llama-cpp',
+      modelId: 'clinarc-slm-4b-v1',
+      endpointUrl
+    },
+    {
+      fetchFn: async () => {
+        throw new Error('ECONNREFUSED')
+      }
+    }
+  )
+  const offRes = await offlineSlm.disambiguateAsync({
+    leftText: 'Day 1',
+    rightText: 'C1D1',
+    contextCategory: 'VISIT_WINDOW_CONSISTENCY'
+  })
+  assert.equal(offRes.state, 'NEEDS_HUMAN_VERIFICATION')
+  assert.equal(offRes.usedLiveModel, false)
+})
