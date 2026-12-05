@@ -1,0 +1,52 @@
+name: ClinArc public evidence model smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'clinarc/**'
+    paths:
+      - '.github/workflows/clinarc-public-model-smoke.yml'
+      - 'scripts/clinarc-public-model-smoke.mjs'
+      - 'src/main/clinarc/sponsor/public-summary.ts'
+
+permissions:
+  contents: read
+
+jobs:
+  local-ollama-selection:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      ollama:
+        # Official Ollama 0.40.21, pinned to the Linux amd64 manifest.
+        image: ollama/ollama:0.40.21@sha256:0d86bde2e2f8bb0fd4798d233811601dead1f662d72164283f77e73ba1530fae
+        ports:
+          - "127.0.0.1:11434:11434"
+        env:
+          OLLAMA_NO_CLOUD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Fetch the public Qwen weights into the ephemeral service
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --retry 12 --retry-connrefused \
+            --retry-delay 2 http://127.0.0.1:11434/api/version
+          curl --fail --silent --show-error --max-time 600 \
+            -H 'Content-Type: application/json' \
+            --data '{"model":"qwen2.5:0.5b","stream":false}' \
+            http://127.0.0.1:11434/api/pull | jq -e '.status == "success"'
+
+      - name: Verify real inference, grounded citations and fallback
+        run: node scripts/clinarc-public-model-smoke.mjs | tee public-evidence-model-smoke.json
+        shell: bash
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-evidence-model-smoke
+          path: public-evidence-model-smoke.json
+          retention-days: 14

@@ -40,7 +40,7 @@ extraResources:
 
 mac:
   category: public.app-category.medical
-  icon: build/icon.icon
+  icon: build/icon.icns
   darkModeSupport: true
   minimumSystemVersion: '12.0.0'
   hardenedRuntime: true
@@ -50,7 +50,8 @@ mac:
     - dmg
     - zip
   artifactName: ClinArc-${version}-mac-${arch}.${ext}
-  entitlementsInherit: build/entitlements.mac.plist
+  entitlements: build/entitlements.clinarc.plist
+  entitlementsInherit: build/entitlements.clinarc.plist
   extendInfo:
     CFBundleName: ClinArc
     CFBundleDisplayName: ClinArc

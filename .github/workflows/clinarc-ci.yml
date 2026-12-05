@@ -61,6 +61,9 @@ jobs:
           cache: npm
           cache-dependency-path: cloud-control-plane/package-lock.json
 
+      - name: Install locked dashboard test types and runner
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Install isolated control-plane dependencies
         run: npm --prefix cloud-control-plane ci
 
@@ -72,6 +75,9 @@ jobs:
 
       - name: Build Kumo control-plane dashboard static assets
         run: npm --prefix cloud-control-plane run build
+
+      - name: Verify admin identity and operations in the dashboard
+        run: ./node_modules/.bin/vitest run cloud-control-plane/dashboard
 
       - name: Install browser for sponsor invitation and role checks
         working-directory: cloud-control-plane
@@ -102,10 +108,13 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: ./node_modules/.bin/install-electron
       - run: ./node_modules/.bin/electron-vite build --config electron.clinarc.vite.config.ts
-      - run: ./node_modules/.bin/electron-builder --config electron-builder.clinarc.yml --mac --dir
+      - name: Package with an ad-hoc identity for the internal smoke
+        run: ./node_modules/.bin/electron-builder --config electron-builder.clinarc.yml --mac --dir --config.mac.identity=- --config.mac.hardenedRuntime=false
       - name: Verify packaged import, decision, export and cold reopen
         shell: bash
         run: |
           app=$(find dist-clinarc -name ClinArc.app -type d -print -quit)
           test -n "$app"
+          codesign --verify --deep --strict "$app"
           node scripts/clinarc-installed-smoke.mjs "$app/Contents/MacOS/ClinArc"
+          node scripts/clinarc-installed-sponsor-smoke.mjs "$app/Contents/MacOS/ClinArc"
