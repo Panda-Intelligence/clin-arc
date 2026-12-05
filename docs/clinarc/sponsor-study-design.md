@@ -1,0 +1,22 @@
+# ClinArc sponsor study design workspace
+
+Open **Study design workspace** in the ClinArc review workbench. Create a study, enter a title, and save a revision. Each successful save creates another revision. Use the saved-revisions selector to inspect or export an earlier version. Editing a stale revision cannot overwrite a newer one.
+
+## Run a design review
+
+1. Write the protocol synopsis. Record the study objective, population, eligibility criteria, endpoints, visit schedule and the rationale for design choices. Use registry IDs when explaining precedents. The medical writer owns the proposed design.
+2. In **Comparator studies**, run an explicit public search or import a ClinicalTrials.gov API v2 JSON snapshot. Local file import accepts one study or a response containing `studies`, up to 100 studies and 8 MB per file. Select or exclude each record and record why. The archive retains the selected source fields, study ID, source date where available, decisions and the imported file's SHA-256 or online retrieval metadata. A newer registry record clears its previous decision and requires review.
+3. Save the comparators before requesting a summary. Only included public registry facts are eligible. The result identifies its mode and NCT references. A reviewer can explicitly accept the suggestion to save it in a new revision. Changing the comparator set clears the saved interpretation. Review earlier revisions for its original evidence and rationale.
+4. In **CRF fields**, define each question, form, visit, linked endpoint, type, unit, allowed codes, display conditions, repeating/required status and validation notes. Record a source or a human design decision. A coded field needs an explicit value list. Repeated forms and repeated fields are distinct. A CRF CSV can be imported again; matching field IDs update the draft. Accepted older dictionaries default the newly added properties. Compare a saved revision with its predecessor, or an edited draft with its saved base, to review changed endpoints, visits, fields and instrument decisions before approval.
+5. In **eCOA selection**, import a metadata directory supplied by your organization, or enter instrument metadata locally. Compare the measured concept, population, language, recall period, completion burden and documented reference. Record the candidate decision and rationale. A selected instrument needs a recorded permission scope; the entry is a user's assertion and requires independent verification for actual instrument use. The workspace stores descriptive metadata and selection decisions. It does not deliver questionnaires to patients.
+6. Enter the reviewer's name and approve the revision. Open the approved revision to export an English-language Markdown design report or CSV CRF dictionary. **Edit next revision** starts a draft based on the selected revision, subject to the revision conflict check.
+
+## File, account and scope boundaries
+
+Project revisions are written under the application's local sponsor-study profile with OS secure storage. New revisions use atomic publication and refuse stale writes. Staging and production builds must verify keychain availability for the target operating system. On Linux the basic-text key store is rejected. Explicit report exports are readable files in the user-selected destination. The saved reviewer name identifies a local editorial decision and is not an identity-provider or electronic signature.
+
+Public registry search is user initiated and transmits public filters to ClinicalTrials.gov. It can be skipped entirely by using local registry exports. Optional model summarization uses the configured local model endpoint on eligible public fields. The project draft, unpublished documents, reviewer notes and measurement instrument texts are outside the model input.
+
+This workflow is a local, single-writer design review with conflict detection. It does not add sponsor cloud tenancy, multi-user authorization, clinical study report authoring, or vendor EDC imports. The user selects public queries and reviews decisions at a desktop workstation. No new research CLI or MCP endpoint is exposed.
+
+When a paid seat is unavailable or the offline grace period expires, previously saved versions remain readable. An already approved report or dictionary can be exported. New registry requests, model requests, edits and approvals require an active entitlement. The demo follows its explicitly configured activation policy.

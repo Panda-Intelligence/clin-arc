@@ -33,6 +33,8 @@ type NotificationOpenIntent = {
   userNavigationRevision: number
 }
 
+const goHome = (): void => useNavigationStore.getState().goHome('user')
+
 const PENDING_NOTIFICATION_HANDLER_RETRY_MS = 100
 
 const isNotificationRuntimeClosing = (error: unknown): boolean =>
@@ -73,6 +75,7 @@ type ApplicationEventProjection = Readonly<{
   allowsArchiveUndoShortcut: () => boolean
   navigation: Readonly<{
     view: NavigationView
+    goHome: () => void
     openSession: (projectId: string, sessionId: string) => void
   }>
   globalSearch: Readonly<{
@@ -541,6 +544,7 @@ const useApplicationEventBindings = ({
     allowsArchiveUndoShortcut,
     navigation: {
       view,
+      goHome,
       openSession: (projectId, sessionId) => {
         useNavigationStore.getState().openSession(projectId, sessionId, 'user')
       }

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { sponsorWorkspace } from './sponsor-workspace.ts'
 import {
   AdminOidcService,
   adminIdentityAuditLabel,
@@ -192,6 +193,18 @@ export function createControlPlaneWorker(
               { status: 403, headers: { 'cache-control': 'no-store' } }
             )
           }
+        }
+
+        if (url.pathname.startsWith('/v1/sponsor/') || url.pathname.startsWith('/v1/admin/sponsor/')) {
+          const origin = env.ADMIN_PUBLIC_ORIGIN || (localPreview ? url.origin : undefined)
+          if (!origin || !env.CONTROL_PLANE_DB) {
+            return Response.json({ error: 'SPONSOR_WORKSPACE_UNCONFIGURED' }, {status:503,headers:{'cache-control':'no-store'}})
+          }
+          return await sponsorWorkspace(request, {
+            db: env.CONTROL_PLANE_DB, now:nowSec, origin,
+            auditActor: adminSession ? adminIdentityAuditLabel(adminSession.identity) : env.CONTROL_PLANE_ADMIN_TOKEN ? 'service:control-plane-admin' : 'service:local-preview',
+            readBody: readBoundedJson
+          })
         }
 
         if (request.method === 'GET' && url.pathname === '/healthz') {

@@ -81,7 +81,7 @@ test('captures the live native translator through the source preload with an arb
           buttons: ['Отмена', 'Выйти'],
           detail:
             'При выходе незавершённые задачи будут прерваны. Сохранённые диалоги и файлы останутся.',
-          message: 'Выйти из Open-Science?'
+          message: 'Выйти из ClinArc?'
         }
       ],
       [
@@ -90,7 +90,7 @@ test('captures the live native translator through the source preload with an arb
           buttons: ['Abbrechen', 'Beenden'],
           detail:
             'Beim Beenden werden nicht abgeschlossene Aufgaben unterbrochen. Ihre gespeicherten Konversationen und Dateien bleiben erhalten.',
-          message: 'Open-Science beenden?'
+          message: 'ClinArc beenden?'
         }
       ]
     ] as const) {

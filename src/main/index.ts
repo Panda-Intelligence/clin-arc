@@ -1,6 +1,7 @@
 import { netFetchStandard } from './network-fetch-electron'
+import { registerSponsorDesign } from './clinarc/sponsor/design-ipc.ts'
 import { ClinArcMainCoordinator, registerClinArcIpcHandlers } from './clinarc/ipc-handlers.ts'
-import { resolveClinArcBundledRulePackPath } from './clinarc/product-profile.ts'
+import { compiledClinArcLicensePolicy, resolveClinArcBundledRulePackPath } from './clinarc/product-profile.ts'
 import { isRuntimeProcessAlive } from './runtime-stop-confirmation'
 import { readServiceLifetime } from './local-service-lifetime'
 import { assertDesktopRuntimeRestartAllowed } from './desktop-runtime-recovery'
@@ -55,6 +56,7 @@ import {
   net,
   powerMonitor,
   protocol,
+  safeStorage,
   session,
   shell
 } from 'electron'
@@ -1686,19 +1688,23 @@ async function startDesktop(): Promise<void> {
     return
   }
   // 仅在后台连接准入成功后建立本地 ClinArc 状态；失败仍由既有启动清理负责。
+  const clinArcCoordinator = new ClinArcMainCoordinator({
+    sessionIndexDir: join(profilePath, 'clinarc-sessions'),
+    sessionKeyProtector: safeStorage,
+    appVersion: app.getVersion(),
+    ...compiledClinArcLicensePolicy(),
+    rulePackPath: resolveClinArcBundledRulePackPath({
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      appPath: app.getAppPath()
+    })
+  })
   registerClinArcIpcHandlers(
     ipcMainHandle as (
       channel: string,
       listener: (_event: unknown, payload: never) => unknown
     ) => void,
-    new ClinArcMainCoordinator({
-      sessionIndexDir: join(profilePath, 'clinarc-sessions'),
-      rulePackPath: resolveClinArcBundledRulePackPath({
-        isPackaged: app.isPackaged,
-        resourcesPath: process.resourcesPath,
-        appPath: app.getAppPath()
-      })
-    }),
+    clinArcCoordinator,
     {
       showOpenDialog: (opts) =>
         dialog.showOpenDialog({
@@ -1707,6 +1713,10 @@ async function startDesktop(): Promise<void> {
           filters: opts.filters?.map((f) => ({ name: f.name, extensions: [...f.extensions] }))
         })
     }
+  )
+  registerSponsorDesign(
+    ipcMainHandle as (channel: string, listener: (event: unknown, request: never) => unknown) => void,
+    profilePath, () => clinArcCoordinator.getLicenseStatus().readOnlyDegraded
   )
   const locale = (await client.invokeHost('locale:snapshot')) as LocalePreferenceSnapshot
   await i18n.changeLanguage(locale.locale)

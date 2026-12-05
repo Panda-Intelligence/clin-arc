@@ -107,6 +107,7 @@ export class DesktopLicenseAndRuleUpdater {
   readonly #appVersion: string
   readonly #fetchFn: typeof fetch
   readonly #pinnedPublicKeyPem?: string
+  readonly #pinnedControlPlaneOrigin?: string
   readonly #enforceActivationGate: boolean
   readonly #clockNowSec: () => number
 
@@ -116,6 +117,7 @@ export class DesktopLicenseAndRuleUpdater {
     readonly appVersion?: string
     readonly fetchFn?: typeof fetch
     readonly pinnedPublicKeyPem?: string
+    readonly pinnedControlPlaneOrigin?: string
     readonly enforceActivationGate?: boolean
     readonly clockNowSec?: () => number
   }) {
@@ -124,6 +126,7 @@ export class DesktopLicenseAndRuleUpdater {
     this.#appVersion = options.appVersion ?? '1.0.0'
     this.#fetchFn = options.fetchFn ?? fetch
     this.#pinnedPublicKeyPem = options.pinnedPublicKeyPem
+    this.#pinnedControlPlaneOrigin = options.pinnedControlPlaneOrigin
     this.#enforceActivationGate = options.enforceActivationGate ?? false
     this.#clockNowSec = options.clockNowSec ?? (() => Math.floor(Date.now() / 1000))
     mkdirSync(this.#storageDir, { recursive: true })
@@ -237,6 +240,7 @@ export class DesktopLicenseAndRuleUpdater {
 
     const resp = await this.#fetchFn(targetUrl, {
       method: 'POST',
+      redirect: 'error',
       headers: { 'content-type': 'application/json' },
       body: bodyText
     })
@@ -315,6 +319,7 @@ export class DesktopLicenseAndRuleUpdater {
     try {
       const resp = await this.#fetchFn(targetUrl, {
         method: 'POST',
+        redirect: 'error',
         headers: { 'content-type': 'application/json' },
         body: bodyText
       })
@@ -372,7 +377,7 @@ export class DesktopLicenseAndRuleUpdater {
     const manifestUrl = `${origin}/v1/updates/manifest`
     this.#assertEgressAllowed(origin, { url: manifestUrl, method: 'GET' })
 
-    const manifestResp = await this.#fetchFn(manifestUrl)
+    const manifestResp = await this.#fetchFn(manifestUrl, { redirect: 'error' })
     if (!manifestResp.ok) {
       throw new Error(`Rule-pack manifest check failed: HTTP_${manifestResp.status}`)
     }
@@ -416,7 +421,7 @@ export class DesktopLicenseAndRuleUpdater {
 
     const packUrl = `${origin}/v1/updates/rule-pack/${encodeURIComponent(desiredVersion)}`
     this.#assertEgressAllowed(origin, { url: packUrl, method: 'GET' })
-    const packResp = await this.#fetchFn(packUrl)
+    const packResp = await this.#fetchFn(packUrl, { redirect: 'error' })
     if (!packResp.ok) {
       throw new Error(`Signed rule-pack download failed: HTTP_${packResp.status}`)
     }
@@ -478,6 +483,9 @@ export class DesktopLicenseAndRuleUpdater {
 
   #normalizeAndValidateOrigin(rawOrigin: string): string {
     const parsed = new URL(rawOrigin)
+    if (this.#pinnedControlPlaneOrigin && rawOrigin !== this.#pinnedControlPlaneOrigin) {
+      throw new Error('The pilot must use its configured control-plane origin.')
+    }
     const isLoopback =
       parsed.hostname === '127.0.0.1' ||
       parsed.hostname === 'localhost' ||
@@ -507,7 +515,7 @@ export class DesktopLicenseAndRuleUpdater {
     if (!existsSync(this.stateFilePath)) {
       return {
         schemaVersion: 1,
-        controlPlaneOrigin: DEFAULT_LOCAL_CONTROL_PLANE_ORIGIN
+        controlPlaneOrigin: this.#pinnedControlPlaneOrigin ?? DEFAULT_LOCAL_CONTROL_PLANE_ORIGIN
       }
     }
     try {
@@ -515,14 +523,14 @@ export class DesktopLicenseAndRuleUpdater {
         readFileSync(this.stateFilePath, 'utf8')
       ) as PersistedDesktopLicenseState
       if (parsed.schemaVersion === 1 && typeof parsed.controlPlaneOrigin === 'string') {
-        return parsed
+        return { ...parsed, controlPlaneOrigin: this.#pinnedControlPlaneOrigin ?? parsed.controlPlaneOrigin }
       }
     } catch {
       // Fall through to clean default
     }
     return {
       schemaVersion: 1,
-      controlPlaneOrigin: DEFAULT_LOCAL_CONTROL_PLANE_ORIGIN
+      controlPlaneOrigin: this.#pinnedControlPlaneOrigin ?? DEFAULT_LOCAL_CONTROL_PLANE_ORIGIN
     }
   }
 

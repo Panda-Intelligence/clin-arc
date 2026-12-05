@@ -123,3 +123,6 @@ blob-report/
 
 # Local scratch files
 tmp/
+
+# Native ClinArc packages
+/dist-clinarc/

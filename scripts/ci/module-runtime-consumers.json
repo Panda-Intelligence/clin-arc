@@ -23,6 +23,12 @@
   "cloud-control-plane/test/kumo-dashboard.node.test.ts": [
     "test/config/clinarc-node-suites.test.ts"
   ],
+  "cloud-control-plane/test/sponsor-workspace.node.test.ts": [
+    "test/config/clinarc-node-suites.test.ts"
+  ],
+  "cloud-control-plane/test/staging-configuration.node.test.ts": [
+    "test/config/clinarc-node-suites.test.ts"
+  ],
   "cloud-control-plane/test/stripe-webhooks.node.test.ts": [
     "test/config/clinarc-node-suites.test.ts"
   ],
@@ -422,6 +428,21 @@
     "test/config/clinarc-node-suites.test.ts"
   ],
   "src/main/clinarc/rules/__tests__/tristate-engine.node.test.ts": [
+    "test/config/clinarc-node-suites.test.ts"
+  ],
+  "src/main/clinarc/sponsor/design-dictionary-and-diff.node.test.ts": [
+    "test/config/clinarc-node-suites.test.ts"
+  ],
+  "src/main/clinarc/sponsor/design-store.node.test.ts": [
+    "test/config/clinarc-node-suites.test.ts"
+  ],
+  "src/main/clinarc/sponsor/ecoa-catalog.node.test.ts": [
+    "test/config/clinarc-node-suites.test.ts"
+  ],
+  "src/main/clinarc/sponsor/public-summary.node.test.ts": [
+    "test/config/clinarc-node-suites.test.ts"
+  ],
+  "src/main/clinarc/sponsor/registry-search.node.test.ts": [
     "test/config/clinarc-node-suites.test.ts"
   ],
   "src/main/notebook/source-analysis-worker-entry.ts": [

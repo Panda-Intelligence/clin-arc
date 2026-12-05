@@ -419,7 +419,7 @@ const ApplicationPresentationContent = ({
                     onOpenGlobalSearch={events.globalSearch.open}
                   />
                 ) : events.navigation.view === 'clinarc-review' ? (
-                  <ClinArcReviewWorkbench />
+                  <ClinArcReviewWorkbench onGoHome={events.navigation.goHome} />
                 ) : (
                   <WorkspacePage
                     isSessionPersistenceHydrated={sessions.isHydrated}

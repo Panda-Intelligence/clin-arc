@@ -1,3 +1,4 @@
+import { ClinArcSessionStore } from '../../review/session-store.ts'
 import { ClinArcMainCoordinator } from '../../ipc-handlers.ts'
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -336,10 +337,11 @@ test('restored legacy sessions export reviewer metadata from the authoritative r
     actorAlias: 'legacy.reviewer'
   })
   const saved = coordinator.listSessions()[0]
-  const persisted = JSON.parse(readFileSync(saved.stateFilePath, 'utf8')) as {
+  const store = new ClinArcSessionStore<{
     workbenchFindings: Array<{ reviewedBy?: string; reviewedAtIso?: string }>
     reviewOwner: { findings: ReviewableFinding[] }
-  }
+  }>(options.sessionIndexDir)
+  const persisted = store.read(saved.stateFilePath).state
   const authoritative = persisted.reviewOwner.findings.find(
     (item) => item.findingId === finding.findingId
   )!
@@ -350,9 +352,15 @@ test('restored legacy sessions export reviewer metadata from the authoritative r
     delete item.reviewedBy
     delete item.reviewedAtIso
   }
-  writeFileSync(saved.stateFilePath, JSON.stringify(persisted))
+  const legacyFile = join(snapshot.outputDir, 'ClinArc_Session_State.json')
+  rmSync(saved.stateFilePath)
+  writeFileSync(legacyFile, JSON.stringify(persisted))
+  writeFileSync(
+    join(options.sessionIndexDir, 'sessions-index.json'),
+    JSON.stringify([{ ...saved, stateFilePath: legacyFile }])
+  )
   const restored = new ClinArcMainCoordinator(options)
-  restored.loadSession({ stateFilePath: saved.stateFilePath })
+  restored.loadSession({ stateFilePath: legacyFile })
   const output = restored.exportQaReport({ sessionId: snapshot.sessionId, actorAlias: 'exporter' })
   const docxPath = output.exportedFiles.find((path) => path.endsWith('.docx'))!
   const xlsxPath = output.exportedFiles.find((path) => path.endsWith('.xlsx'))!

@@ -95,6 +95,7 @@ const mocks = vi.hoisted(() => {
     initUpdates: vi.fn(),
     openSessionById: vi.fn(),
     openSession: vi.fn(),
+    goHome: vi.fn(),
     requestSettingsLeave: vi.fn((leave: () => void) => leave()),
     notificationNudgeBox,
     notifications: {
@@ -233,7 +234,8 @@ vi.mock('@/stores/navigation-store', () => ({
       getState: () => ({
         ...mocks.navigation,
         openSessionById: mocks.openSessionById,
-        openSession: mocks.openSession
+        openSession: mocks.openSession,
+        goHome: mocks.goHome
       }),
       subscribe: (
         listener: (state: typeof mocks.navigation, previousState: typeof mocks.navigation) => void
@@ -377,11 +379,14 @@ vi.mock('@/pages/home/HomePage', () => ({
   }
 }))
 vi.mock('@/pages/clinarc/ClinArcReviewWorkbench', () => ({
-  ClinArcReviewWorkbench: (): React.JSX.Element => {
+  ClinArcReviewWorkbench: ({ onGoHome }: { onGoHome: () => void }): React.JSX.Element => {
     mocks.clinarcReviewPage.renderCount += 1
     return (
       <div data-testid="clinarc-review-page">
         <input data-testid="clinarc-review-draft" defaultValue="" />
+        <button data-testid="clinarc-go-home" onClick={onGoHome}>
+          Home
+        </button>
       </div>
     )
   }
@@ -654,6 +659,7 @@ describe('App startup routing', () => {
       }
     } as unknown as Window['api']
     mocks.openSessionById.mockReset()
+    mocks.goHome.mockReset()
     mocks.sessions = []
     mocks.navigation.view = 'home'
     mocks.navigation.userNavigationRevision = 0
@@ -1004,6 +1010,18 @@ describe('App startup routing', () => {
     expect(draft.value).toBe('Retained review draft')
     expect(workbench?.closest('[inert]')).toBeNull()
     expect(mocks.navigation.view).toBe('clinarc-review')
+  })
+
+  it('routes the clinical Home action through explicit application navigation', async () => {
+    mocks.settings.isLoaded = true
+    mocks.navigation.view = 'clinarc-review'
+    await render()
+
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="clinarc-go-home"]')!.click()
+    )
+
+    expect(mocks.goHome).toHaveBeenCalledExactlyOnceWith('user')
   })
 
   it('opens the same global search from the Home header action', async () => {

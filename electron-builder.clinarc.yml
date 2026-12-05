@@ -6,7 +6,11 @@ appId: com.clinarc.desktop
 productName: ClinArc
 copyright: Copyright © 2026 ClinArc
 asar: true
+# Native release runners install the lockfile-selected Electron runtime before packaging.
+electronDist: node_modules/electron/dist
 npmRebuild: false
+extraMetadata:
+  main: ./out/clinarc/main/index.js
 publish: null
 
 directories:
@@ -19,9 +23,9 @@ protocols:
       - clinarc
 
 files:
-  - out/main/**/*
-  - out/preload/**/*
-  - out/renderer/**/*
+  - out/clinarc/main/**/*
+  - out/clinarc/preload/**/*
+  - out/clinarc/renderer/**/*
   - package.json
   - '!**/*.map'
   - '!{src,test,e2e,docs,scripts,packages,cloud-control-plane,cli,prisma,patches,tmp,dist,dist-clinarc}{,/**/*}'
@@ -36,7 +40,7 @@ extraResources:
 
 mac:
   category: public.app-category.medical
-  icon: build/icon.icon
+  icon: build/icon.icns
   darkModeSupport: true
   minimumSystemVersion: '12.0.0'
   hardenedRuntime: true
@@ -46,7 +50,8 @@ mac:
     - dmg
     - zip
   artifactName: ClinArc-${version}-mac-${arch}.${ext}
-  entitlementsInherit: build/entitlements.mac.plist
+  entitlements: build/entitlements.clinarc.plist
+  entitlementsInherit: build/entitlements.clinarc.plist
   extendInfo:
     CFBundleName: ClinArc
     CFBundleDisplayName: ClinArc

@@ -2,6 +2,16 @@ import type { AnchorQuoteEvidence } from './fact-ir.ts'
 
 // Shared IPC contract between Electron main process, preload bridge, and ClinArc Review Workbench UI.
 
+export const designChannels = {
+  openStudyReference: 'clinarc:design-open-reference',
+  list: 'clinarc:design-list',
+  read: 'clinarc:design-read',
+  save: 'clinarc:design-save',
+  export: 'clinarc:design-export',
+  suggestSummary: 'clinarc:design-suggest-summary',
+  searchRegistry: 'clinarc:design-registry-search'
+} as const
+
 export const CLINARC_IPC_CHANNELS = {
   runPreCheck: 'clinarc:run-pre-check',
   recordDisposition: 'clinarc:record-disposition',
@@ -98,6 +108,7 @@ export interface ClinArcDocumentPreviewModel {
 }
 
 export interface ClinArcPreCheckSnapshot {
+  readonly selectedOutputDir?: string
   readonly sessionId: string
   readonly outputDir: string
   readonly rulePackVersion: string
@@ -191,6 +202,7 @@ export interface ClinArcRulePackSyncOutcome {
 }
 
 export interface ClinArcBridgeApi {
+  readonly sponsorDesign?: import('./sponsor-design').SponsorDesignBridge
   runPreCheck: (req: ClinArcRunPreCheckRequest) => Promise<ClinArcPreCheckSnapshot>
   recordDisposition: (req: ClinArcRecordDispositionRequest) => Promise<ClinArcPreCheckSnapshot>
   exportQaReport: (req: {
