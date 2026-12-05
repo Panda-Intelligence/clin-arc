@@ -289,3 +289,55 @@ test('LlamaCppOrVllmDisambiguator disambiguateAsync calls loopback llama-server,
   assert.equal(offRes.state, 'NEEDS_HUMAN_VERIFICATION')
   assert.equal(offRes.usedLiveModel, false)
 })
+
+test('LlamaCppOrVllmDisambiguator verifies pypdf multi-line wrapped and hyphen-split quotes while blocking numeric mutations', async () => {
+  const endpointUrl = ['http', '127.0.0.1:8080/v1'].join('://')
+  const pdfSlm = new LlamaCppOrVllmDisambiguator(
+    {
+      slmEnabled: true,
+      backend: 'local-llama-cpp',
+      modelId: 'clinarc-slm-4b-mvp-rc',
+      endpointUrl
+    },
+    {
+      fetchFn: async () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    status: 'CONFLICT',
+                    leftQuote: 'patients aged >= 18 years with serum creatinine <= 2.0 mg/dL',
+                    rightQuote: 'patients aged >= 18 years with serum creatinine <= 1.5 mg/dL',
+                    rationale: 'Synopsis allows <= 2.0 mg/dL whereas Eligibility restricts to <= 1.5 mg/dL.'
+                  })
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    }
+  )
+
+  const verifiedPdfRes = await pdfSlm.disambiguateAsync({
+    leftText: '[PAGE 4]\nProtocol Synopsis: Male or female patients aged \n≥ 18 years with serum creatinine <= 2.0 mg/dL.',
+    rightText: '[PAGE 22]\n5.1\u00a0 Inclusion Criteria \n1. Male or female patients aged >= 18 years with serum creati-\nnine ≤ 1.5 mg/dL.',
+    contextCategory: 'ELIGIBILITY_CRITERIA'
+  })
+  assert.equal(verifiedPdfRes.quoteVerified, true)
+  assert.equal(verifiedPdfRes.leftQuoteMatchKind, 'pdf_ws_norm')
+  assert.equal(verifiedPdfRes.rightQuoteMatchKind, 'pdf_dehyphen_norm')
+  assert.equal(verifiedPdfRes.fallbackReason, undefined)
+
+  // Numeric mutation in rightText (1.2 vs 1.5) must still fail closed!
+  const mutatedPdfRes = await pdfSlm.disambiguateAsync({
+    leftText: '[PAGE 4]\nProtocol Synopsis: Male or female patients aged \n≥ 18 years with serum creatinine <= 2.0 mg/dL.',
+    rightText: '[PAGE 22]\n5.1\u00a0 Inclusion Criteria \n1. Male or female patients aged >= 18 years with serum creati-\nnine ≤ 1.2 mg/dL.',
+    contextCategory: 'ELIGIBILITY_CRITERIA'
+  })
+  assert.equal(mutatedPdfRes.quoteVerified, false)
+  assert.equal(mutatedPdfRes.rightQuoteMatchKind, 'unmatched')
+  assert.equal(mutatedPdfRes.fallbackReason, 'UNVERIFIED_QUOTE')
+})
