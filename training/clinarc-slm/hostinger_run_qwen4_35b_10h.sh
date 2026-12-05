@@ -14,11 +14,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 WORK_DIR="${WORK_DIR:-/root/clinarc-35b-run}"
 VENV_DIR="${VENV_DIR:-/root/.venv-clinarc-35b}"
-ENV_FILE="${ENV_FILE:-${REPO_ROOT}/.dev.vars}"
+if [[ -z "${ENV_FILE:-}" ]]; then
+  if [[ -f "${SCRIPT_DIR}/.dev.vars" ]]; then
+    ENV_FILE="${SCRIPT_DIR}/.dev.vars"
+  else
+    ENV_FILE="${REPO_ROOT}/.dev.vars"
+  fi
+fi
 
 # Load HF_TOKEN & optional Cloudflare R2 backup credentials from .dev.vars without echoing secrets
 if [[ -f "${ENV_FILE}" ]]; then
-  for KEY in HF_TOKEN R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+  for KEY in HF_TOKEN R2_ACCOUNT_ID R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
     if [[ -z "${!KEY:-}" ]]; then
       VAL="$(grep -E "^${KEY}=" "${ENV_FILE}" | head -n1 | cut -d'=' -f2- | tr -d '"' | tr -d "'" | tr -d '\r' || true)"
       if [[ -n "${VAL}" ]]; then
@@ -26,6 +32,10 @@ if [[ -f "${ENV_FILE}" ]]; then
       fi
     fi
   done
+fi
+
+if [[ -n "${R2_ACCOUNT_ID:-}" && -z "${R2_ENDPOINT:-}" ]]; then
+  export R2_ENDPOINT="https://${R2_ACCOUNT_ID}.eu.r2.cloudflarestorage.com"
 fi
 
 if [[ -z "${HF_TOKEN:-}" ]]; then
@@ -76,8 +86,8 @@ fi
 PREFETCH_LOG="${WORK_DIR}/prefetch_weights.log"
 echo "[3/5] Starting parallel background hf_transfer prefetch of ${TARGET_BASE} (log: ${PREFETCH_LOG})..."
 (
-  uvx --from "huggingface_hub[hf_transfer]" hf download "${TARGET_BASE}" > "${PREFETCH_LOG}" 2>&1 || true
-  uvx --from "huggingface_hub[hf_transfer]" hf download "${TARGET_OUT_REPO}" --include "pretokenized/*" >> "${PREFETCH_LOG}" 2>&1 || true
+  uvx --from "huggingface_hub" hf download "${TARGET_BASE}" > "${PREFETCH_LOG}" 2>&1 || true
+  uvx --from "huggingface_hub" hf download "${TARGET_OUT_REPO}" --include "pretokenized/*" >> "${PREFETCH_LOG}" 2>&1 || true
 ) &
 PREFETCH_PID=$!
 
@@ -100,9 +110,13 @@ uv pip install --upgrade \
   "accelerate>=1.4.0" \
   "bitsandbytes>=0.45.3" \
   "datasets>=3.3.0" \
-  "huggingface_hub[hf_transfer]>=0.29.0" \
+  "huggingface_hub>=0.29.0" \
   "qwen_vl_utils>=0.0.14" \
-  tiktoken xgrammar pyarrow zstandard unsloth awscli
+  tiktoken xgrammar pyarrow zstandard hf_transfer unsloth
+
+# Install awscli in isolated uv tool env so awscli's PyYAML<6.1 pin never conflicts with ML packages
+uv tool install awscli >/dev/null 2>&1 || uv pip install awscli >/dev/null 2>&1 || true
+export PATH="${HOME}/.local/bin:${PATH}"
 
 echo "[4/5] Running ClinArc reward oracle self-check & waiting for weight prefetch (PID ${PREFETCH_PID})..."
 python3 "${SCRIPT_DIR}/verifiers/clinarc_reward_oracle.py"
