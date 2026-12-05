@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
-ClinArc-SLM Stage 2 SFT Data Builder (Fact IR + Tri-State Calibration)
+ClinArc-SLM Stage 2 SFT Data Builder v2 (Fact IR + Balanced Tri-State Calibration)
 
-Consumes compliance-cleared Track A (ClinicalTrials.gov JSON) and Track D (UK ISRCTN CC-BY/CC0)
-JSONL files produced by `scripts/clinarc-fetch-training-corpus.mjs` and emits ChatML `messages`
-JSONL shards (`sft_train.jsonl`, `sft_val.jsonl`, `sft_blind_test.jsonl`) for:
-  1. CA-ELIGIBILITY-005: Eligibility threshold & inequality operator extraction with verbatim quotes
-  2. CA-SAMPLE-SIZE-ARMS-008: Target enrollment (N) & arm/randomization structure extraction
-  3. Controlled single-fault contradiction & degraded-parse tri-state calibration
+Consumes compliance-cleared Track A (ClinicalTrials.gov JSON), Track C (PMC OA CC0/CC-BY
+Study Protocol JATS XML), and Track D (UK ISRCTN CC-BY/CC0) files produced by
+`scripts/clinarc-fetch-training-corpus.mjs` and emits ChatML `messages` JSONL shards
+(`sft_train.jsonl`, `sft_val.jsonl`, `sft_blind_test.jsonl`) covering:
+  1. CA-ELIGIBILITY-005: Eligibility threshold extraction + CONFLICT / NO_CONFLICT / NEEDS_HUMAN_VERIFICATION
+  2. CA-SAMPLE-SIZE-ARMS-008: Enrollment (N) & arm consistency + CONFLICT / NO_CONFLICT / NEEDS_HUMAN_VERIFICATION
+  3. CA-PARSE-GATE-001: Degraded-parse INSUFFICIENT_EVIDENCE zero-false-pass calibration
 """
 
 from __future__ import annotations
@@ -22,11 +23,26 @@ from typing import Any
 SYSTEM_PROMPT = (
     "You are ClinArc-SLM, a local-first deterministic clinical document Fact IR extractor and "
     "consistency verifier. Output strictly valid JSON matching the requested schema. Every "
-    "sourceQuote MUST be a verbatim substring of the provided source text. If source text is "
-    "degraded, truncated, or missing required evidence, return status INSUFFICIENT_EVIDENCE."
+    "sourceQuote, leftQuote, and rightQuote MUST be a verbatim substring of the provided source text. "
+    "If source text is degraded, truncated, or missing required evidence, return status INSUFFICIENT_EVIDENCE."
 )
 
 INLINE_EMAIL_RE = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE)
+XML_TAG_RE = re.compile(r"<[^>]+>")
+WS_RE = re.compile(r"\s+")
+
+THRESHOLD_RE = re.compile(
+    r"(?P<quote>(?:age|aged|anc|hemoglobin|haemoglobin|egfr|creatinine|platelets|bmi|ecog|alt|ast)"
+    r"[^.\n;]{0,40}?(?P<op>>=|<=|>|<|≥|≤|at least|greater than or equal to|more than|less than)"
+    r"\s*(?P<val>\d+(?:\.\d+)?)\s*(?P<unit>years?|yrs?|mg/dl|g/dl|ml/min|kg/m2|x10\^9/l|%|uln)?)",
+    re.IGNORECASE,
+)
+
+PMC_SAMPLE_SIZE_RE = re.compile(
+    r"\b(?:sample size|enroll(?:ment|ing)?|recruit(?:ment|ing)?|total of)\s*(?:is|of|will be|=|:)?\s*"
+    r"(?:approximately\s+|about\s+)?(?:N\s*=\s*)?(\d{2,5})\s*(?:patients|participants|subjects)\b",
+    re.IGNORECASE,
+)
 
 
 def redact_inline_emails(text: str) -> str:
@@ -35,12 +51,8 @@ def redact_inline_emails(text: str) -> str:
     return INLINE_EMAIL_RE.sub("[REDACTED_EMAIL]", text)
 
 
-THRESHOLD_RE = re.compile(
-    r"(?P<quote>(?:age|aged|anc|hemoglobin|haemoglobin|egfr|creatinine|platelets|bmi|ecog|alt|ast)"
-    r"[^.\n;]{0,40}?(?P<op>>=|<=|>|<|≥|≤|at least|greater than or equal to|more than|less than)"
-    r"\s*(?P<val>\d+(?:\.\d+)?)\s*(?P<unit>years?|yrs?|mg/dl|g/dl|ml/min|kg/m2|x10\^9/l|%|uln)?)",
-    re.IGNORECASE,
-)
+def deterministic_bucket(key: str, mod: int = 100) -> int:
+    return hashlib.sha256(key.encode("utf-8")).digest()[0] % mod
 
 
 def normalize_operator(raw_op: str) -> str:
@@ -59,6 +71,16 @@ def normalize_operator(raw_op: str) -> str:
 def flip_strict_operator(op: str) -> str:
     mapping = {">=": ">", ">": ">=", "<=": "<", "<": "<="}
     return mapping.get(op, ">")
+
+
+def verbalize_operator(op: str) -> str:
+    mapping = {
+        ">=": "at least",
+        "<=": "at most",
+        ">": "more than",
+        "<": "less than",
+    }
+    return mapping.get(op, op)
 
 
 def build_eligibility_samples(study_id: str, eligibility_text: str) -> list[dict[str, Any]]:
@@ -115,47 +137,130 @@ def build_eligibility_samples(study_id: str, eligibility_text: str) -> list[dict
         }
     )
 
-    # Task 2: Synthetic single-fault operator mismatch (CONFLICT calibration)
     first = extracted[0]
-    flipped_op = flip_strict_operator(first["operator"])
-    synopsis_quote = f"Synopsis summary requires threshold {flipped_op} {first['value']:g}" + (
-        f" {first['unit']}" if first["unit"] else ""
-    )
-    samples.append(
-        {
-            "task": "CA-ELIGIBILITY-005_CONFLICT",
-            "studyId": study_id,
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": (
-                        f"Compare Protocol Synopsis vs Eligibility Criteria for {study_id} under "
-                        f"CA-ELIGIBILITY-005 and return tri-state JSON.\n\n"
-                        f"[PROTOCOL_SYNOPSIS]\n{synopsis_quote}\n\n"
-                        f"[ELIGIBILITY_CRITERIA]\n{first['sourceQuote']}"
-                    ),
-                },
-                {
-                    "role": "assistant",
-                    "content": json.dumps(
-                        {
-                            "ruleId": "CA-ELIGIBILITY-005",
-                            "status": "CONFLICT",
-                            "severity": "CRITICAL",
-                            "leftQuote": synopsis_quote,
-                            "rightQuote": first["sourceQuote"],
-                            "rationale": (
-                                f"Inequality operator mismatch: Synopsis uses '{flipped_op}' "
-                                f"while Eligibility uses '{first['operator']}' at cutoff {first['value']:g}."
-                            ),
-                        },
-                        ensure_ascii=False,
-                    ),
-                },
-            ],
-        }
-    )
+    unit_suffix = f" {first['unit']}" if first["unit"] else ""
+    bucket = deterministic_bucket(f"elig:{study_id}", 10)
+
+    # Task 2a: Synthetic single-fault operator mismatch (CONFLICT)
+    if bucket < 5:
+        flipped_op = flip_strict_operator(first["operator"])
+        synopsis_quote = f"Synopsis summary requires threshold {flipped_op} {first['value']:g}{unit_suffix}"
+        samples.append(
+            {
+                "task": "CA-ELIGIBILITY-005_CONFLICT",
+                "studyId": study_id,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Compare Protocol Synopsis vs Eligibility Criteria for {study_id} under "
+                            f"CA-ELIGIBILITY-005 and return tri-state JSON.\n\n"
+                            f"[PROTOCOL_SYNOPSIS]\n{synopsis_quote}\n\n"
+                            f"[ELIGIBILITY_CRITERIA]\n{first['sourceQuote']}"
+                        ),
+                    },
+                    {
+                        "role": "assistant",
+                        "content": json.dumps(
+                            {
+                                "ruleId": "CA-ELIGIBILITY-005",
+                                "status": "CONFLICT",
+                                "severity": "CRITICAL",
+                                "leftQuote": synopsis_quote,
+                                "rightQuote": first["sourceQuote"],
+                                "rationale": (
+                                    f"Inequality operator mismatch: Synopsis uses '{flipped_op}' "
+                                    f"while Eligibility uses '{first['operator']}' at cutoff {first['value']:g}."
+                                ),
+                            },
+                            ensure_ascii=False,
+                        ),
+                    },
+                ],
+            }
+        )
+    # Task 2b: Equivalent paraphrase (NO_CONFLICT false-positive suppression)
+    elif bucket < 8:
+        verbal_op = verbalize_operator(first["operator"])
+        synopsis_quote = (
+            f"Synopsis summary requires cutoff {verbal_op} {first['value']:g}{unit_suffix}."
+        )
+        samples.append(
+            {
+                "task": "CA-ELIGIBILITY-005_NO_CONFLICT",
+                "studyId": study_id,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Compare Protocol Synopsis vs Eligibility Criteria for {study_id} under "
+                            f"CA-ELIGIBILITY-005 and return tri-state JSON.\n\n"
+                            f"[PROTOCOL_SYNOPSIS]\n{synopsis_quote}\n\n"
+                            f"[ELIGIBILITY_CRITERIA]\n{first['sourceQuote']}"
+                        ),
+                    },
+                    {
+                        "role": "assistant",
+                        "content": json.dumps(
+                            {
+                                "ruleId": "CA-ELIGIBILITY-005",
+                                "status": "NO_CONFLICT",
+                                "severity": "INFO",
+                                "leftQuote": synopsis_quote,
+                                "rightQuote": first["sourceQuote"],
+                                "rationale": (
+                                    f"Both Synopsis ('{verbal_op}') and Eligibility ('{first['operator']}') "
+                                    f"specify the same threshold {first['value']:g}{unit_suffix}."
+                                ),
+                            },
+                            ensure_ascii=False,
+                        ),
+                    },
+                ],
+            }
+        )
+    # Task 2c: Qualitative/ambiguous synopsis vs numeric criteria (NEEDS_HUMAN_VERIFICATION)
+    else:
+        synopsis_quote = (
+            "Synopsis requires baseline laboratory and clinical eligibility criteria per institutional standard of care."
+        )
+        samples.append(
+            {
+                "task": "CA-ELIGIBILITY-005_NEEDS_HUMAN_VERIFICATION",
+                "studyId": study_id,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Compare Protocol Synopsis vs Eligibility Criteria for {study_id} under "
+                            f"CA-ELIGIBILITY-005 and return tri-state JSON.\n\n"
+                            f"[PROTOCOL_SYNOPSIS]\n{synopsis_quote}\n\n"
+                            f"[ELIGIBILITY_CRITERIA]\n{first['sourceQuote']}"
+                        ),
+                    },
+                    {
+                        "role": "assistant",
+                        "content": json.dumps(
+                            {
+                                "ruleId": "CA-ELIGIBILITY-005",
+                                "status": "NEEDS_HUMAN_VERIFICATION",
+                                "severity": "MEDIUM",
+                                "leftQuote": synopsis_quote,
+                                "rightQuote": first["sourceQuote"],
+                                "rationale": (
+                                    "Synopsis states only institutional standard of care without an explicit numeric "
+                                    "cutoff; human verification is needed to confirm alignment with the numeric criterion."
+                                ),
+                            },
+                            ensure_ascii=False,
+                        ),
+                    },
+                ],
+            }
+        )
     return samples
 
 
@@ -165,54 +270,137 @@ def build_sample_size_samples(
     if not enrollment or enrollment <= 0 or not context_text:
         return []
 
-    n_str = str(enrollment)
-    if n_str not in context_text:
-        context_text = f"Planned total sample size is N = {enrollment} participants.\n{context_text}"
-
-    samples: list[dict[str, Any]] = []
-    # Synthetic N mismatch conflict
-    alt_n = max(10, int(round(enrollment * 1.2)))
-    if alt_n == enrollment:
-        alt_n += 10
     left_quote = f"Planned total sample size is N = {enrollment} participants."
-    right_quote = f"Informed Consent Form states approximately {alt_n} participants will be enrolled."
+    samples: list[dict[str, Any]] = []
+    bucket = deterministic_bucket(f"size:{study_id}", 10)
 
-    samples.append(
-        {
-            "task": "CA-SAMPLE-SIZE-ARMS-008_CONFLICT",
-            "studyId": study_id,
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": (
-                        f"Compare Protocol Design vs ICF enrollment statement for {study_id} under "
-                        f"CA-SAMPLE-SIZE-ARMS-008.\n\n"
-                        f"[PROTOCOL_DESIGN]\n{left_quote}\n"
-                        f"Arm count: {arm_count or 'not specified'}\n\n"
-                        f"[ICF_ENROLLMENT]\n{right_quote}"
-                    ),
-                },
-                {
-                    "role": "assistant",
-                    "content": json.dumps(
-                        {
-                            "ruleId": "CA-SAMPLE-SIZE-ARMS-008",
-                            "status": "CONFLICT",
-                            "severity": "CRITICAL",
-                            "leftQuote": left_quote,
-                            "rightQuote": right_quote,
-                            "rationale": f"Total enrollment mismatch: Protocol states N={enrollment} vs ICF states N={alt_n}.",
-                        },
-                        ensure_ascii=False,
-                    ),
-                },
-            ],
-        }
-    )
+    # Task 3a: Synthetic N mismatch (CONFLICT)
+    if bucket < 4:
+        alt_n = max(10, int(round(enrollment * 1.2)))
+        if alt_n == enrollment:
+            alt_n += 10
+        right_quote = f"Informed Consent Form states approximately {alt_n} participants will be enrolled."
+        samples.append(
+            {
+                "task": "CA-SAMPLE-SIZE-ARMS-008_CONFLICT",
+                "studyId": study_id,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Compare Protocol Design vs ICF enrollment statement for {study_id} under "
+                            f"CA-SAMPLE-SIZE-ARMS-008.\n\n"
+                            f"[PROTOCOL_DESIGN]\n{left_quote}\n"
+                            f"Arm count: {arm_count or 'not specified'}\n\n"
+                            f"[ICF_ENROLLMENT]\n{right_quote}"
+                        ),
+                    },
+                    {
+                        "role": "assistant",
+                        "content": json.dumps(
+                            {
+                                "ruleId": "CA-SAMPLE-SIZE-ARMS-008",
+                                "status": "CONFLICT",
+                                "severity": "CRITICAL",
+                                "leftQuote": left_quote,
+                                "rightQuote": right_quote,
+                                "rationale": f"Total enrollment mismatch: Protocol states N={enrollment} vs ICF states N={alt_n}.",
+                            },
+                            ensure_ascii=False,
+                        ),
+                    },
+                ],
+            }
+        )
+    # Task 3b: Consistent enrollment (NO_CONFLICT)
+    elif bucket < 8:
+        right_quote = f"Informed Consent Form states {enrollment} participants will be enrolled in this study."
+        samples.append(
+            {
+                "task": "CA-SAMPLE-SIZE-ARMS-008_NO_CONFLICT",
+                "studyId": study_id,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Compare Protocol Design vs ICF enrollment statement for {study_id} under "
+                            f"CA-SAMPLE-SIZE-ARMS-008.\n\n"
+                            f"[PROTOCOL_DESIGN]\n{left_quote}\n"
+                            f"Arm count: {arm_count or 'not specified'}\n\n"
+                            f"[ICF_ENROLLMENT]\n{right_quote}"
+                        ),
+                    },
+                    {
+                        "role": "assistant",
+                        "content": json.dumps(
+                            {
+                                "ruleId": "CA-SAMPLE-SIZE-ARMS-008",
+                                "status": "NO_CONFLICT",
+                                "severity": "INFO",
+                                "leftQuote": left_quote,
+                                "rightQuote": right_quote,
+                                "rationale": f"Protocol and ICF agree on total target enrollment of N={enrollment}.",
+                            },
+                            ensure_ascii=False,
+                        ),
+                    },
+                ],
+            }
+        )
+    # Task 3c: Ambiguous per-arm or regional subset statement (NEEDS_HUMAN_VERIFICATION)
+    else:
+        if arm_count and arm_count >= 2:
+            per_arm = max(1, enrollment // arm_count)
+            right_quote = f"Informed Consent Form states about {per_arm} participants per treatment group without specifying the overall total."
+            rationale = (
+                f"Protocol specifies total N={enrollment} across {arm_count} arms while ICF states only "
+                f"~{per_arm} per group; human verification is needed to confirm arm allocation symmetry."
+            )
+        else:
+            local_n = max(5, enrollment // 2)
+            right_quote = f"Site Informed Consent Form states approximately {local_n} participants will be enrolled locally at this center."
+            rationale = (
+                f"Protocol states global target N={enrollment} while ICF cites local site enrollment (~{local_n}); "
+                f"human verification is needed to confirm whether global total is disclosed elsewhere."
+            )
+        samples.append(
+            {
+                "task": "CA-SAMPLE-SIZE-ARMS-008_NEEDS_HUMAN_VERIFICATION",
+                "studyId": study_id,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Compare Protocol Design vs ICF enrollment statement for {study_id} under "
+                            f"CA-SAMPLE-SIZE-ARMS-008.\n\n"
+                            f"[PROTOCOL_DESIGN]\n{left_quote}\n"
+                            f"Arm count: {arm_count or 'not specified'}\n\n"
+                            f"[ICF_ENROLLMENT]\n{right_quote}"
+                        ),
+                    },
+                    {
+                        "role": "assistant",
+                        "content": json.dumps(
+                            {
+                                "ruleId": "CA-SAMPLE-SIZE-ARMS-008",
+                                "status": "NEEDS_HUMAN_VERIFICATION",
+                                "severity": "MEDIUM",
+                                "leftQuote": left_quote,
+                                "rightQuote": right_quote,
+                                "rationale": rationale,
+                            },
+                            ensure_ascii=False,
+                        ),
+                    },
+                ],
+            }
+        )
 
     # Deterministic 1-in-10 degraded-page safety calibration (CA-PARSE-GATE-001)
-    if hashlib.sha256(study_id.encode("utf-8")).digest()[0] % 10 == 0:
+    if deterministic_bucket(study_id, 10) == 0:
         degraded_quote = "[PARSE_DEGRADED: Image-only scanned SoA page 14 — OCR confidence 0.18]"
         samples.append(
             {
@@ -248,6 +436,30 @@ def build_sample_size_samples(
     return samples
 
 
+def assign_pmc_split(pmc_id: str) -> str:
+    bucket = deterministic_bucket(f"pmc:{pmc_id}", 100)
+    if bucket >= 90:
+        return "blind-test"
+    if bucket >= 80:
+        return "val"
+    return "train"
+
+
+def extract_pmc_protocol_sections(xml_text: str) -> tuple[str, int | None, str]:
+    plain = redact_inline_emails(WS_RE.sub(" ", XML_TAG_RE.sub(" ", xml_text)).strip())
+    if not plain:
+        return "", None, ""
+    elig_match = re.search(
+        r"(?:eligibility|inclusion criteria|participants)[^.]{0,120}\.[\s\S]{0,3800}",
+        plain,
+        re.IGNORECASE,
+    )
+    elig_snippet = elig_match.group(0)[:4000] if elig_match else plain[:4000]
+    n_match = PMC_SAMPLE_SIZE_RE.search(plain)
+    enrollment = int(n_match.group(1)) if n_match else None
+    return elig_snippet, enrollment, plain[:1500]
+
+
 def process_split(corpus_dir: Path, out_dir: Path, split: str) -> int:
     written = 0
     out_path = out_dir / f"sft_{split.replace('-', '_')}.jsonl"
@@ -278,6 +490,34 @@ def process_split(corpus_dir: Path, out_dir: Path, split: str) -> int:
                         fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
                         written += 1
 
+        # Track C: PMC Open Access CC0/CC-BY full-text study protocols (JATS XML)
+        pmc_dir = corpus_dir / "track-c-pmc-oa-cleared"
+        pmc_index = pmc_dir / "pmc-protocols-cleared.jsonl"
+        if pmc_index.exists():
+            with pmc_index.open("r", encoding="utf-8") as fin:
+                for line in fin:
+                    if not line.strip():
+                        continue
+                    row = json.loads(line)
+                    if row.get("canTrain") != "PERMITTED":
+                        continue
+                    pmc_id = row.get("pmcId", "UNKNOWN")
+                    if assign_pmc_split(pmc_id) != split:
+                        continue
+                    xml_rel = row.get("xmlPath") or f"xml/{pmc_id}.xml"
+                    xml_file = pmc_dir / xml_rel
+                    if not xml_file.exists():
+                        continue
+                    elig, enrollment, summary = extract_pmc_protocol_sections(
+                        xml_file.read_text(encoding="utf-8", errors="ignore")
+                    )
+                    for sample in build_eligibility_samples(pmc_id, elig):
+                        fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
+                        written += 1
+                    for sample in build_sample_size_samples(pmc_id, enrollment, None, summary):
+                        fout.write(json.dumps(sample, ensure_ascii=False) + "\n")
+                        written += 1
+
         # Track D: UK ISRCTN CC-BY/CC0 JSONL
         isrctn_file = corpus_dir / "track-d-isrctn-cleared" / f"{split}.jsonl"
         if isrctn_file.exists():
@@ -304,14 +544,14 @@ def process_split(corpus_dir: Path, out_dir: Path, split: str) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build ClinArc-SLM Fact IR SFT JSONL datasets")
+    parser = argparse.ArgumentParser(description="Build ClinArc-SLM Fact IR SFT JSONL datasets (v2 balanced tri-state)")
     parser.add_argument("--corpus", type=Path, required=True, help="Input directory from clinarc-fetch-training-corpus.mjs")
     parser.add_argument("--out", type=Path, required=True, help="Output directory for sft_*.jsonl")
     args = parser.parse_args()
 
     for split in ("train", "val", "blind-test"):
         count = process_split(args.corpus, args.out, split)
-        print(f"[SFT Builder] split={split}: wrote {count} samples -> {args.out}")
+        print(f"[SFT Builder v2] split={split}: wrote {count} samples -> {args.out}")
 
 
 if __name__ == "__main__":
