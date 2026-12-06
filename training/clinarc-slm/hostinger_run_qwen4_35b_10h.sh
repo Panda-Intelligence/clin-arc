@@ -134,6 +134,7 @@ nohup python3 -u "${SCRIPT_DIR}/data_pipeline/07_train_enterprise_qwen4_35b_a3b.
   --max-train-rows "${MAX_TRAIN_ROWS:-30000}" \
   --max-seq-length "${MAX_SEQ_LENGTH:-4096}" \
   --sft-epochs "${SFT_EPOCHS:-1.2}" \
+  --max-sft-steps "${MAX_SFT_STEPS:-2000}" \
   --per-device-batch-size 1 \
   --grad-accum 8 \
   --lora-rank 32 \
@@ -142,8 +143,8 @@ nohup python3 -u "${SCRIPT_DIR}/data_pipeline/07_train_enterprise_qwen4_35b_a3b.
   --save-steps 100 \
   --milestone-steps 500 \
   --backup-interval-minutes 20 \
-  --sft-budget-hours "${SFT_BUDGET_HOURS:-7.0}" \
-  --total-budget-hours "${TOTAL_BUDGET_HOURS:-11.5}" \
+  --sft-budget-hours "${SFT_BUDGET_HOURS:-6.5}" \
+  --total-budget-hours "${TOTAL_BUDGET_HOURS:-8.0}" \
   --resume \
   > "${LOG_FILE}" 2>&1 < /dev/null &
 
