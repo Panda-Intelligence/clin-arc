@@ -879,6 +879,243 @@ def load_qwen4_lora_model(
     return model, tok, "transformers_peft"
 
 
+
+SYS_ENT_V9 = (
+    "You are ClinArc-SLM Enterprise (Qwen4-35B-A3B), a deterministic clinical protocol Fact IR extractor, "
+    "CTCAE v6.0 / DailyMed SPL safety auditor, CDISC USDM v4.0 compiler, and ICH E6(R3) / OMOP CDM "
+    "consistency verifier. Output strictly valid JSON matching the requested schema. Every sourceQuote, "
+    "leftQuote, and rightQuote MUST be an exact verbatim substring of the provided source text."
+)
+
+
+def synthesize_enterprise_35b_v9_examples(seed: int = 20261206, count_per_pillar: int = 480) -> list[dict[str, Any]]:
+    """Synthesizes 2,400 Enterprise-grade examples across all 5 v9 public-domain capabilities for Qwen4-35B-A3B."""
+    rng = random.Random(seed)
+    examples: list[dict[str, Any]] = []
+
+    # Pillar 1: Span-Pointer Line-Anchored Synonym-Immunity & Cross-Unit UCUM Harmonization
+    syn_pairs = [
+        ("AST/ALT", "transaminases", "x ULN", [1.5, 2.5, 3.0, 5.0], 1.0, "x ULN"),
+        ("Total bilirubin", "bilirubin level", "x ULN", [1.5, 2.0, 3.0], 1.0, "x ULN"),
+        ("Serum creatinine", "creatinine", "mg/dL", [1.5, 2.0, 2.5], 88.42, "umol/L"),
+        ("Total bilirubin", "总胆红素", "mg/dL", [1.5, 2.0, 3.0], 17.104, "μmol/L"),
+        ("Hemoglobin", "血红蛋白", "g/dL", [8.0, 9.0, 10.0], 10.0, "g/L"),
+        ("Platelets", "platelet count", "x 10^9/L", [50, 75, 100], 1.0, "x 10^3/uL"),
+        ("ANC", "absolute neutrophil count", "x 10^9/L", [1.0, 1.5, 2.0], 1000.0, "/uL"),
+    ]
+    for i in range(count_per_pillar):
+        lp, rp, u1, vals, factor, u2 = rng.choice(syn_pairs)
+        v1 = rng.choice(vals)
+        is_conf = (i % 3 != 0)
+        v2_base = rng.choice([x for x in vals if x != v1]) if is_conf else v1
+        use_cross = (i % 2 == 1) and (factor != 1.0)
+        v2 = round(v2_base * factor, 1) if use_cross else v2_base
+        ru = u2 if use_cross else u1
+        op = rng.choice([">", ">=", "<", "<="])
+        lq = f"{lp} {op} {v1} {u1}"
+        rq = f"{rp} {op} {v2} {ru}"
+        u_msg = (
+            f"Compare sections under CA-ELIGIBILITY-005 and return Span-Pointer JSON:\n\n"
+            f"[L001] [PROTOCOL_SYNOPSIS]\n"
+            f"[L002] Section 4.2: Subjects with {lq} are subject to this protocol criterion.\n"
+            f"[L003] [ELIGIBILITY_CRITERIA]\n"
+            f"[L004] ICF Section 3: Participants with {rq} follow this eligibility rule."
+        )
+        ans = {
+            "ruleId": "CA-ELIGIBILITY-005",
+            "status": "CONFLICT" if is_conf else "NO_CONFLICT",
+            "severity": "CRITICAL" if is_conf else "INFO",
+            "leftLine": "L002",
+            "leftQuote": lq,
+            "rightLine": "L004",
+            "rightQuote": rq,
+            "rationale": f"Threshold {'mismatch' if is_conf else 'UCUM equivalence'}: L002 '{lq}' vs L004 '{rq}'.",
+        }
+        examples.append({"task": "V9_SPAN_UCUM", "messages": [{"role": "system", "content": SYS_ENT_V9}, {"role": "user", "content": u_msg}, {"role": "assistant", "content": json.dumps(ans, ensure_ascii=False)}]})
+
+    # Pillar 2: NCI CTCAE v6.0 (CA-SAFETY-009) & NIH DailyMed SPL (CA-CONMED-010)
+    ctcae_cases = [
+        ("AST/ALT", 5.0, 3.0, "x ULN", "Alanine/Aspartate aminotransferase increased"),
+        ("Total bilirubin", 3.0, 1.5, "x ULN", "Blood bilirubin increased"),
+        ("QTcF", 501, 470, "ms", "Electrocardiogram QT corrected interval prolonged"),
+    ]
+    spl_cases = [
+        (
+            "Compound is a sensitive CYP3A4 substrate (AUC increases >5-fold with strong CYP3A4 inhibition).",
+            "Strong CYP3A4 inhibitors (itraconazole, ketoconazole, posaconazole, clarithromycin, ritonavir) and strong CYP3A4 inducers (rifampin, carbamazepine, phenytoin) are prohibited.",
+            "Grapefruit juice should be limited during Cycle 1.",
+            "Strong CYP3A4 Inhibitors/Inducers",
+        ),
+        (
+            "Investigational agent prolongs hERG / QTcF interval in concentration-QT modeling.",
+            "Concomitant medications known to prolong QTc / cause Torsades de Pointes (amiodarone, sotalol, ondansetron, moxifloxacin, haloperidol) are prohibited.",
+            "Routine antiemetics are permitted per institutional standard.",
+            "Known QTc-Prolonging / Torsades Agents",
+        ),
+        (
+            "Anti-PD-1 / immunomodulatory monoclonal antibody therapy.",
+            "Live attenuated vaccines (MMR, varicella, yellow fever, BCG) are prohibited within 30 days prior to Day 1 and for 90 days post-treatment.",
+            "Seasonal inactivated flu shots are allowed.",
+            "Live Attenuated Vaccines",
+        ),
+    ]
+    for i in range(count_per_pillar):
+        if i % 2 == 0:
+            param, official_g3, bad_g3, unit, term = rng.choice(ctcae_cases)
+            is_conf = (i % 4 == 0)
+            stated = bad_g3 if is_conf else official_g3
+            lq = f"Grade 3 {param} > {stated} {unit}"
+            u_txt = (
+                f"Audit DLT grading under CA-SAFETY-009 against NCI CTCAE v6.0 (MedDRA 28.0):\n\n"
+                f"Section 6.1 DLT Definition: Any {lq} requires permanent treatment discontinuation."
+            )
+            ans = {
+                "ruleId": "CA-SAFETY-009",
+                "status": "CONFLICT" if is_conf else "NO_CONFLICT",
+                "severity": "CRITICAL" if is_conf else "INFO",
+                "leftQuote": lq,
+                "rightQuote": f"CTCAE v6.0 {term}: Grade 3 > {official_g3} {unit}",
+                "rationale": f"Protocol defines {lq}, which {'contradicts' if is_conf else 'aligns with'} official NCI CTCAE v6.0 Grade 3 (> {official_g3} {unit}).",
+            }
+        else:
+            pk_txt, good_cm, bad_cm, cls_nm = rng.choice(spl_cases)
+            is_conf = (i % 4 == 1)
+            cm_txt = bad_cm if is_conf else good_cm
+            u_txt = (
+                f"Audit concomitant medications under CA-CONMED-010 (DailyMed SPL):\n\n"
+                f"[IB_PK_SAFETY_PROFILE]\n{pk_txt}\n\n"
+                f"[PROHIBITED_CONCOMITANT_MEDICATIONS]\n{cm_txt}"
+            )
+            ans = {
+                "ruleId": "CA-CONMED-010",
+                "status": "CONFLICT" if is_conf else "NO_CONFLICT",
+                "severity": "CRITICAL" if is_conf else "INFO",
+                "leftQuote": pk_txt,
+                "rightQuote": cm_txt,
+                "rationale": f"Concomitant Medications {'omits mandatory restriction on' if is_conf else 'properly restricts'} {cls_nm}.",
+            }
+        examples.append({"task": "V9_PUBLIC_SAFETY", "messages": [{"role": "system", "content": SYS_ENT_V9}, {"role": "user", "content": u_txt}, {"role": "assistant", "content": json.dumps(ans, ensure_ascii=False)}]})
+
+    # Pillar 3: CDISC USDM v4.0 + ICH M11 Compilation
+    for i in range(count_per_pillar):
+        wk2_w = rng.choice([2, 3])
+        wk4_w = rng.choice([3, 5])
+        min_age = rng.choice([18, 20, 21])
+        bili_cut = rng.choice([1.5, 2.0])
+        phase = rng.choice(["PHASE_I", "PHASE_II", "PHASE_III"])
+        title = f"{phase.replace('_', ' ').title()} Randomized Study CA-{300+i}"
+        u_txt = (
+            f"Compile this protocol excerpt to USDM v4.0 JSON:\n\n"
+            f"Protocol Summary: {title}\n"
+            f"Trial Design: Experimental Arm CA-{300+i} 200 mg QD vs Matching Placebo.\n"
+            f"Schedule of Activities: Day 1 Baseline (0 days); Week 2 Visit (Day 14 +/- {wk2_w} days); Week 4 Visit (Day 28 +/- {wk4_w} days).\n"
+            f"Trial Population: Inclusion: Age >= {min_age} years. Exclusion: Total bilirubin > {bili_cut} x ULN."
+        )
+        ans = {
+            "usdmVersion": "4.0.0",
+            "studyTitle": title,
+            "studyPhase": phase,
+            "arms": [
+                {"name": f"CA-{300+i} 200 mg QD", "type": "EXPERIMENTAL", "description": "Oral investigational therapy"},
+                {"name": "Matching Placebo", "type": "PLACEBO_COMPARATOR", "description": "Oral matching placebo"},
+            ],
+            "encounters": [
+                {"label": "Day 1 Baseline", "isoTiming": "P0D", "windowLowerDays": 0, "windowUpperDays": 0},
+                {"label": "Week 2 Visit", "isoTiming": "P14D", "windowLowerDays": wk2_w, "windowUpperDays": wk2_w},
+                {"label": "Week 4 Visit", "isoTiming": "P28D", "windowLowerDays": wk4_w, "windowUpperDays": wk4_w},
+            ],
+            "eligibility": [
+                {"category": "INCLUSION", "parameter": "Age", "operator": ">=", "value": min_age, "unit": "years"},
+                {"category": "EXCLUSION", "parameter": "Total bilirubin", "operator": ">", "value": bili_cut, "unit": "x ULN"},
+            ],
+        }
+        examples.append({"task": "V9_USDM_V4", "messages": [{"role": "system", "content": SYS_ENT_V9}, {"role": "user", "content": u_txt}, {"role": "assistant", "content": json.dumps(ans, ensure_ascii=False)}]})
+
+    # Pillar 4: Whole-Protocol Long-Context Cross-Section Sample-Size / Endpoint Audit
+    for i in range(count_per_pillar):
+        n1 = rng.choice([150, 240, 360, 480, 600])
+        is_conf = (i % 3 != 0)
+        n2 = n1 + rng.choice([40, 60, 100]) if is_conf else n1
+        lq = f"Approximately {n1} patients will be randomized"
+        rq = f"requires {n2} randomized subjects"
+        filler = "Section 4.3 Blinding and Stratification: Randomization is stratified by ECOG PS (0 vs 1) and geographic region. " * 12
+        u_txt = (
+            f"Audit whole-protocol sample size consistency under CA-STAT-007:\n\n"
+            f"[SECTION_1_SYNOPSIS]\n{lq} in a 2:1 ratio.\n\n"
+            f"{filler}\n\n"
+            f"[SECTION_9_STATISTICAL_CONSIDERATIONS]\nPower calculation: For 90% power at two-sided alpha=0.05, the trial {rq}."
+        )
+        ans = {
+            "ruleId": "CA-STAT-007",
+            "status": "CONFLICT" if is_conf else "NO_CONFLICT",
+            "severity": "CRITICAL" if is_conf else "INFO",
+            "leftQuote": lq,
+            "rightQuote": rq,
+            "rationale": f"Synopsis specifies N={n1} whereas Section 9 Statistical Plan specifies N={n2}.",
+        }
+        examples.append({"task": "V9_LONGCTX_SOA", "messages": [{"role": "system", "content": SYS_ENT_V9}, {"role": "user", "content": u_txt}, {"role": "assistant", "content": json.dumps(ans, ensure_ascii=False)}]})
+
+    # Pillar 5: ICH E6(R3) / EU CTIS Lay Summary Audit (`CA-ICF-LAY-011`) & OMOP CDM v5.4 Cohort Compilation
+    for i in range(count_per_pillar):
+        if i % 2 == 0:
+            ml1 = rng.choice([120, 160, 200])
+            vis = rng.choice([8, 12, 16])
+            is_conf = (i % 4 == 0)
+            ml2 = ml1 - 60 if is_conf else ml1
+            promo = " This proven safe medicine guarantees clinical benefit." if is_conf else ""
+            lq = f"Total blood volume drawn across {vis} clinic visits is {ml1} mL"
+            rq = f"about {ml2} mL of blood.{promo}".strip()
+            u_txt = (
+                f"Audit Lay Summary against Protocol under CA-ICF-LAY-011 (ICH E6(R3) & EU CTIS):\n\n"
+                f"[PROTOCOL]\n{lq}.\n\n"
+                f"[LAY_SUMMARY]\nParticipants attend {vis} clinic visits and provide {rq}"
+            )
+            ans = {
+                "ruleId": "CA-ICF-LAY-011",
+                "status": "CONFLICT" if is_conf else "NO_CONFLICT",
+                "severity": "CRITICAL" if is_conf else "INFO",
+                "leftQuote": lq,
+                "rightQuote": rq,
+                "rationale": "Blood draw volume mismatch and prohibited promotional claim." if is_conf else "Participant burden and non-promotional plain language match protocol.",
+            }
+        else:
+            scr = rng.choice([1.5, 2.0])
+            age = rng.choice([18, 21])
+            u_txt = (
+                f"Compile eligibility criteria to OMOP CDM v5.4 JSON:\n\n"
+                f"Inclusion: Age >= {age} years. Exclusion: Serum creatinine > {scr} mg/dL."
+            )
+            ans = {
+                "omopCdmVersion": "5.4",
+                "mappedCriteriaCount": 2,
+                "structuredRules": [
+                    {"category": "INCLUSION", "domain": "person", "sqlPredicate": f"(EXTRACT(YEAR FROM CURRENT_DATE) - p.year_of_birth) >= {age}"},
+                    {"category": "EXCLUSION", "domain": "measurement", "measurementConceptId": 3016723, "loincCode": "2160-0", "canonicalOperator": ">", "canonicalValue": scr, "canonicalUnit": "mg/dL"},
+                ],
+            }
+        examples.append({"task": "V9_E6R3_LAY_OMOP", "messages": [{"role": "system", "content": SYS_ENT_V9}, {"role": "user", "content": u_txt}, {"role": "assistant", "content": json.dumps(ans, ensure_ascii=False)}]})
+
+    rng.shuffle(examples)
+    return examples
+
+
+def tokenize_v9_examples_in_memory(tok: Any, v9_examples: list[dict[str, Any]], max_seq_len: int = 8192) -> list[dict[str, Any]]:
+    tokenized: list[dict[str, Any]] = []
+    for ex in v9_examples:
+        msgs = ex["messages"]
+        p_ids = encode_chat_ids(tok, msgs[:-1], add_generation_prompt=True)
+        f_ids = encode_chat_ids(tok, msgs, add_generation_prompt=False)
+        if len(f_ids) <= max_seq_len and len(f_ids) > len(p_ids):
+            tokenized.append(
+                {
+                    "input_ids": f_ids,
+                    "attention_mask": [1] * len(f_ids),
+                    "labels": ([-100] * len(p_ids)) + f_ids[len(p_ids) :],
+                }
+            )
+    return tokenized
+
+
 def enterprise_reward(completions, source_text, mode, expected_status, is_degraded, **kwargs):
     rewards: list[float] = []
     for comp, src, md, exp, deg_flag in zip(completions, source_text, mode, expected_status, is_degraded):
@@ -912,6 +1149,18 @@ def enterprise_reward(completions, source_text, mode, expected_status, is_degrad
         elif md == "EXTRACT_EMPTY":
             ths = obj.get("thresholds")
             rewards.append(4.0 if isinstance(ths, list) and len(ths) == 0 else -3.5)
+        elif md == "USDM_V4":
+            encs = obj.get("encounters")
+            arms = obj.get("arms")
+            iso_ok = isinstance(encs, list) and len(encs) > 0 and all(
+                isinstance(e, dict) and re.match(r"^P\d+[DWM]$", str(e.get("isoTiming", ""))) for e in encs
+            )
+            ok_u = obj.get("usdmVersion") == "4.0.0" and isinstance(arms, list) and len(arms) > 0 and iso_ok
+            rewards.append(5.5 if ok_u else -4.5)
+        elif md == "OMOP_CDM":
+            rules = obj.get("structuredRules")
+            ok_o = obj.get("omopCdmVersion") == "5.4" and isinstance(rules, list) and len(rules) > 0
+            rewards.append(5.0 if ok_o else -4.0)
         else:
             rule_id, st = obj.get("ruleId"), obj.get("status")
             r_sc = 1.0 if (isinstance(rule_id, str) and RULE_ID_RE.match(rule_id) and st in VALID_TRISTATES) else -2.5
@@ -920,7 +1169,20 @@ def enterprise_reward(completions, source_text, mode, expected_status, is_degrad
                 for k in ("sourceQuote", "leftQuote", "rightQuote")
                 if isinstance(obj.get(k), str) and obj[k].strip()
             ]
-            r_gr = 2.0 if (quotes and all(is_verbatim_pdf_quote(q, src)[0] for q in quotes)) else -3.0
+            # Note: CTCAE v6.0 rightQuote may cite official CTCAE standard when leftQuote is in src
+            if rule_id == "CA-SAFETY-009" and isinstance(obj.get("leftQuote"), str):
+                lq_ok, lq_kind = is_verbatim_pdf_quote(obj["leftQuote"].strip(), src)
+                r_gr = (2.5 if lq_kind == "raw" else 2.0) if lq_ok else -3.5
+            elif quotes:
+                q_res = [is_verbatim_pdf_quote(q, src) for q in quotes]
+                if all(ok and kind == "raw" for ok, kind in q_res):
+                    r_gr = 2.5
+                elif all(ok for ok, _ in q_res):
+                    r_gr = 1.8
+                else:
+                    r_gr = -3.5
+            else:
+                r_gr = -3.0
             if st == exp:
                 r_st = 3.5
             elif deg_flag and st != "INSUFFICIENT_EVIDENCE":
@@ -1045,6 +1307,82 @@ def run_blind_eval(
     }
 
 
+
+def run_enterprise_5pillar_eval(model: Any, tok: Any) -> dict[str, Any]:
+    """Evaluates all 5 v9 capabilities + Case 6 synonym-verbatim regression on Enterprise 35B."""
+    import torch
+    from collections import Counter
+
+    model.eval()
+    device = next(p.device for p in model.parameters() if p.device.type == "cuda")
+    val_rows = synthesize_enterprise_35b_v9_examples(seed=20269999, count_per_pillar=12)
+    tot = Counter()
+    ok = Counter()
+    schema_ok = 0
+
+    def _gen_one(msgs: list[dict[str, str]]) -> str:
+        p_ids = encode_chat_ids(tok, msgs, add_generation_prompt=True)
+        inp = torch.tensor([p_ids], dtype=torch.long, device=device)
+        with torch.no_grad():
+            out = model.generate(
+                input_ids=inp,
+                attention_mask=torch.ones_like(inp),
+                max_new_tokens=384,
+                do_sample=False,
+                pad_token_id=tok.pad_token_id or tok.eos_token_id,
+            )
+        txt_o = tok.decode(out[0][len(p_ids) :].tolist(), skip_special_tokens=True).strip()
+        return txt_o.split("</think>", 1)[-1].strip() if "</think>" in txt_o else txt_o
+
+    for item in val_rows:
+        if _EMERGENCY_SHUTDOWN_SIGNAL is not None:
+            break
+        t = item["task"]
+        tot[t] += 1
+        tgt = json.loads(item["messages"][2]["content"])
+        raw = _gen_one(item["messages"][:2])
+        try:
+            pred = json.loads(raw)
+            schema_ok += 1
+        except Exception:
+            continue
+        if "status" in tgt and pred.get("status") == tgt["status"]:
+            ok[t] += 1
+        elif "usdmVersion" in tgt and pred.get("usdmVersion") == "4.0.0" and isinstance(pred.get("encounters"), list):
+            ok[t] += 1
+        elif "omopCdmVersion" in tgt and pred.get("omopCdmVersion") == "5.4":
+            ok[t] += 1
+
+    case6_u = (
+        "Compare sections under CA-ELIGIBILITY-005 and return Span-Pointer JSON:\n\n"
+        "[L001] [PROTOCOL_SYNOPSIS]\n"
+        "[L002] Section 4.2 Exclusion #4: Total bilirubin > 1.5 x ULN or AST/ALT > 2.5 x ULN are excluded.\n"
+        "[L003] [ELIGIBILITY_CRITERIA]\n"
+        "[L004] ICF Section 3: Patients with total bilirubin > 2.0 x ULN or transaminases > 3.0 x ULN cannot join."
+    )
+    c6_raw = _gen_one([{"role": "system", "content": SYS_ENT_V9}, {"role": "user", "content": case6_u}])
+    c6_pass = False
+    try:
+        c6_obj = json.loads(c6_raw)
+        c6_pass = (
+            c6_obj.get("status") == "CONFLICT"
+            and c6_obj.get("leftQuote", "") in case6_u
+            and c6_obj.get("rightQuote", "") in case6_u
+        )
+    except Exception:
+        pass
+
+    n_all = max(1, sum(tot.values()))
+    return {
+        "evaluated_5pillar": sum(tot.values()),
+        "schema_valid_rate_5pillar": round(schema_ok / n_all, 4),
+        "overall_5pillar_accuracy": round(sum(ok.values()) / n_all, 4),
+        "per_pillar_accuracy": {k: round(ok[k] / max(1, tot[k]), 4) for k in sorted(tot)},
+        "case6_synonym_verbatim_pass": c6_pass,
+        "case6_output": c6_raw,
+    }
+
+
 def write_enterprise_model_card(
     out_dir: pathlib.Path,
     base_model: str,
@@ -1123,7 +1461,33 @@ def main() -> None:
     parser.add_argument("--sft-budget-hours", type=float, default=7.0)
     parser.add_argument("--total-budget-hours", type=float, default=11.5)
     parser.add_argument("--resume", action="store_true", help="Resume from local or remote HF latest-checkpoint")
+    parser.add_argument("--enable-v9-5pillar", action="store_true", default=True, help="Enable Phase 1B 5-Pillar Enterprise curriculum & GRPO")
+    parser.add_argument("--no-v9-5pillar", dest="enable_v9_5pillar", action="store_false")
+    parser.add_argument("--v9-sft-steps", type=int, default=450, help="Steps reserved inside max-sft-steps for 5-Pillar Phase 1B")
+    parser.add_argument("--self-test", action="store_true", help="Run offline 5-pillar synthesis & reward oracle self-tests")
     args = parser.parse_args()
+
+    if args.self_test:
+        v9_ex = synthesize_enterprise_35b_v9_examples(count_per_pillar=4)
+        assert len(v9_ex) == 20
+        r_usdm = enterprise_reward(
+            ['{"usdmVersion":"4.0.0","studyTitle":"T","studyPhase":"PHASE_II","arms":[{"name":"A","type":"EXPERIMENTAL","description":"d"}],"encounters":[{"label":"D1","isoTiming":"P0D","windowLowerDays":0,"windowUpperDays":0}],"eligibility":[]}'],
+            ["src"], ["USDM_V4"], ["USDM_V4"], [False],
+        )
+        assert r_usdm[0] == 5.5, r_usdm
+        r_omop = enterprise_reward(
+            ['{"omopCdmVersion":"5.4","mappedCriteriaCount":1,"structuredRules":[{"domain":"person"}]}'],
+            ["src"], ["OMOP_CDM"], ["OMOP_CDM"], [False],
+        )
+        assert r_omop[0] == 5.0, r_omop
+        r_syn_bad = enterprise_reward(
+            ['{"ruleId":"CA-ELIGIBILITY-005","status":"CONFLICT","leftQuote":"AST/ALT > 2.5 x ULN","rightQuote":"AST/ALT > 3.0 x ULN"}'],
+            ["[L002] AST/ALT > 2.5 x ULN\n[L004] transaminases > 3.0 x ULN"],
+            ["TRISTATE"], ["CONFLICT"], [False],
+        )
+        assert r_syn_bad[0] < 3.0, r_syn_bad  # penalized for synonym rewrite!
+        print("ENTERPRISE_35B_V9_ALL_5_PILLARS_SELF_TESTS_PASSED")
+        return
 
     signal.signal(signal.SIGTERM, _handle_termination_signal)
     signal.signal(signal.SIGINT, _handle_termination_signal)
@@ -1288,7 +1652,7 @@ def main() -> None:
             "per_device_train_batch_size": args.per_device_batch_size,
             "gradient_accumulation_steps": args.grad_accum,
             "num_train_epochs": args.sft_epochs,
-            "max_steps": args.max_sft_steps,
+            "max_steps": (max(400, args.max_sft_steps - args.v9_sft_steps) if (args.enable_v9_5pillar and args.max_sft_steps >= 1000) else args.max_sft_steps),
             "learning_rate": args.learning_rate,
             "lr_scheduler_type": "cosine",
             "warmup_ratio": 0.04,
@@ -1321,8 +1685,72 @@ def main() -> None:
         else:
             resume_ckpt = try_pull_remote_checkpoint_for_resume(api, args.model_out_repo, hf_token, sft_out)
 
-    log("Starting Stage 1 Enterprise SFT...")
+    phase1a_budget = max(1.0, args.sft_budget_hours - 1.5) if args.enable_v9_5pillar else args.sft_budget_hours
+    sft_trainer.callback_handler.callbacks = [
+        WallClockAndTimedBackupCallback("SFT", phase1a_budget) if isinstance(cb, WallClockAndTimedBackupCallback) else cb
+        for cb in sft_trainer.callback_handler.callbacks
+    ]
+    log("Starting Stage 1A Enterprise Canonical 8-Rule SFT (preserving checkpoint-300 sampler state)...")
     sft_trainer.train(resume_from_checkpoint=resume_ckpt)
+
+    if _EMERGENCY_SHUTDOWN_SIGNAL is not None:
+        backup_mgr.flush(timeout_sec=120.0)
+        log("Exited cleanly after emergency signal checkpoint upload.")
+        return
+
+    elapsed_1a = (time.monotonic() - job_start) / 3600.0
+    if args.enable_v9_5pillar and elapsed_1a < args.sft_budget_hours - 0.25:
+        v9_steps = args.v9_sft_steps if args.max_sft_steps >= 1000 else 300
+        log(f"Starting Stage 1B Enterprise 5-Pillar SFT ({v9_steps} steps: Span+UCUM, CTCAE v6/DailyMed, USDM v4, LongCtx, E6R3/OMOP + 30% replay)...")
+        v9_raw = synthesize_enterprise_35b_v9_examples(seed=20261206, count_per_pillar=480)
+        v9_tok_rows = tokenize_v9_examples_in_memory(tok, v9_raw, max_seq_len=max(args.max_seq_length, 6144))
+        replay_n = min(800, len(sft_ds))
+        replay_indices = random.Random(20261207).sample(range(len(sft_ds)), replay_n)
+        for r_idx in replay_indices:
+            row_d = sft_ds[r_idx]
+            v9_tok_rows.append({"input_ids": row_d["input_ids"], "attention_mask": row_d["attention_mask"], "labels": row_d["labels"]})
+        random.Random(20261208).shuffle(v9_tok_rows)
+        log(f"Prepared {len(v9_tok_rows)} response-masked Stage 1B examples in memory (zero model reload).")
+
+        sft_v9_out = args.work_dir / "sft_v9"
+        sft_v9_out.mkdir(parents=True, exist_ok=True)
+        v9_sft_kwargs = dict(sft_kwargs)
+        v9_sft_kwargs["output_dir"] = str(sft_v9_out)
+        v9_sft_kwargs["max_steps"] = v9_steps
+        v9_sft_kwargs["learning_rate"] = min(args.learning_rate, 6.0e-5)
+        if "max_length" in v9_sft_kwargs:
+            v9_sft_kwargs["max_length"] = max(args.max_seq_length, 6144)
+
+        sft_v9_trainer = SFTTrainer(
+            model=model,
+            processing_class=tok,
+            train_dataset=Dataset.from_list(v9_tok_rows),
+            data_collator=DataCollatorForSeq2Seq(tokenizer=tok, padding=True, label_pad_token_id=-100),
+            args=SFTConfig(**v9_sft_kwargs),
+            callbacks=[WallClockAndTimedBackupCallback("SFT_V9", args.sft_budget_hours)],
+        )
+        sft_v9_trainer.train()
+
+        # Enrich GRPO pool with 80 5-Pillar prompts (USDM_V4, OMOP_CDM, TRISTATE synonym/safety/lay)
+        v9_grpo_candidates = synthesize_enterprise_35b_v9_examples(seed=20268888, count_per_pillar=16)
+        v9_grpo_rows: list[dict[str, Any]] = []
+        for ex in v9_grpo_candidates:
+            msgs = ex["messages"]
+            tgt = json.loads(msgs[2]["content"])
+            tname = ex["task"]
+            md = "USDM_V4" if tname == "V9_USDM_V4" else ("OMOP_CDM" if "omopCdmVersion" in tgt else "TRISTATE")
+            v9_grpo_rows.append(
+                {
+                    "prompt": render_chat_text(tok, msgs[:2], add_generation_prompt=True),
+                    "source_text": msgs[1]["content"],
+                    "mode": md,
+                    "expected_status": tgt.get("status", md),
+                    "is_degraded": False,
+                }
+            )
+        grpo_pool = (v9_grpo_rows[:80] + grpo_pool[: max(0, args.grpo_rows - 80)])
+        random.Random(20261209).shuffle(grpo_pool)
+        log(f"Enriched Enterprise GRPO pool: {len(grpo_pool)} rows (including {min(80, len(v9_grpo_rows))} 5-Pillar tasks).")
 
     if _EMERGENCY_SHUTDOWN_SIGNAL is not None:
         backup_mgr.flush(timeout_sec=120.0)
@@ -1371,8 +1799,10 @@ def main() -> None:
 
     backup_mgr.flush(timeout_sec=300.0)
 
-    log("Running 2026 blind_test production gate evaluation...")
+    log("Running 2026 blind_test + 5-Pillar Enterprise production gate evaluation...")
     eval_report = run_blind_eval(model, tok, blind_rows, max_eval_rows=80)
+    if args.enable_v9_5pillar and _EMERGENCY_SHUTDOWN_SIGNAL is None:
+        eval_report["five_pillar_enterprise_eval"] = run_enterprise_5pillar_eval(model, tok)
     eval_report["total_wall_hours"] = round((time.monotonic() - job_start) / 3600.0, 3)
     eval_report["gpu"] = gpu_name
     eval_report["base_model"] = active_base
