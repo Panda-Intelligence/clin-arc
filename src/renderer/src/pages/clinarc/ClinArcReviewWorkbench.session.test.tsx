@@ -148,6 +148,28 @@ const createBridge = (): Mocked<ClinArcBridgeApi> => ({
     ruleCount: 8,
     status: license
   }),
+  getSlmStatus: vi.fn<ClinArcBridgeApi['getSlmStatus']>().mockResolvedValue({
+    enabled: false,
+    backend: 'local-llama-cpp',
+    modelId: 'clinarc-slm-4b-mvp-rc',
+    endpointUrl: ['http', '127.0.0.1:8080/v1'].join('://'),
+    reachable: false
+  }),
+  configureSlm: vi.fn<ClinArcBridgeApi['configureSlm']>().mockResolvedValue({
+    enabled: false,
+    backend: 'local-llama-cpp',
+    modelId: 'clinarc-slm-4b-mvp-rc',
+    endpointUrl: ['http', '127.0.0.1:8080/v1'].join('://'),
+    reachable: false
+  }),
+  disambiguateFinding: vi.fn<ClinArcBridgeApi['disambiguateFinding']>().mockResolvedValue({
+    findingId: 'finding-A',
+    state: 'NEEDS_HUMAN_VERIFICATION',
+    note: 'SLM disabled',
+    usedLiveModel: false,
+    quoteVerified: false,
+    overrideBlocked: false
+  }),
   resolveDroppedFilePath: vi.fn<ClinArcBridgeApi['resolveDroppedFilePath']>().mockReturnValue('')
 })
 

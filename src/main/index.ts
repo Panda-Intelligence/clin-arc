@@ -1,7 +1,11 @@
 import { netFetchStandard } from './network-fetch-electron'
 import { registerSponsorDesign } from './clinarc/sponsor/design-ipc.ts'
 import { ClinArcMainCoordinator, registerClinArcIpcHandlers } from './clinarc/ipc-handlers.ts'
-import { compiledClinArcLicensePolicy, resolveClinArcBundledRulePackPath } from './clinarc/product-profile.ts'
+import {
+  compiledClinArcLicensePolicy,
+  resolveClinArcBundledRulePackPath,
+  resolveClinArcLocalSlmPaths
+} from './clinarc/product-profile.ts'
 import { isRuntimeProcessAlive } from './runtime-stop-confirmation'
 import { readServiceLifetime } from './local-service-lifetime'
 import { assertDesktopRuntimeRestartAllowed } from './desktop-runtime-recovery'
@@ -1688,6 +1692,12 @@ async function startDesktop(): Promise<void> {
     return
   }
   // 仅在后台连接准入成功后建立本地 ClinArc 状态；失败仍由既有启动清理负责。
+  const localSlmPaths = resolveClinArcLocalSlmPaths({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    appPath: app.getAppPath(),
+    userDataPath: profilePath
+  })
   const clinArcCoordinator = new ClinArcMainCoordinator({
     sessionIndexDir: join(profilePath, 'clinarc-sessions'),
     sessionKeyProtector: safeStorage,
@@ -1697,7 +1707,16 @@ async function startDesktop(): Promise<void> {
       isPackaged: app.isPackaged,
       resourcesPath: process.resourcesPath,
       appPath: app.getAppPath()
-    })
+    }),
+    slmLifecycleOptions: {
+      storageDir: join(profilePath, 'clinarc-slm-runtime'),
+      binaryPath: localSlmPaths.binaryPath,
+      ggufPath: localSlmPaths.defaultGgufPath,
+      expectedSha256: process.env.CLINARC_SLM_SHA256
+    }
+  })
+  app.once('will-quit', () => {
+    void clinArcCoordinator.dispose()
   })
   registerClinArcIpcHandlers(
     ipcMainHandle as (

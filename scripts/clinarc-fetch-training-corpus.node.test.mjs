@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   assignAntiLeakageSplit,
   buildCtgovLargeDocUrl,
+  buildIsrctnDateWindows,
   evaluatePmcCommercialLicense,
   extractIsrctnTrialBlocks,
   extractLargeDocEntries,
@@ -131,4 +132,14 @@ test('parseAndSanitizeIsrctnTrialXml extracts UK ISRCTN fields, strips <contacts
   assert.equal(JSON.stringify(parsed).includes('dr.smith@nhs.uk'), false);
   assert.ok(parsed.plainEnglishSummary.includes('[REDACTED_EMAIL]'));
   assert.deepEqual(parsed.linkedNctIds, ['NCT06095115']);
+});
+
+test('buildIsrctnDateWindows covers 1900-01-01 through 2035-01-01 contiguously without gaps', () => {
+  const wins = buildIsrctnDateWindows();
+  const chronological = [...wins].reverse();
+  assert.equal(chronological[0][0], '1900-01-01T00:00:00');
+  assert.equal(chronological[chronological.length - 1][1], '2035-01-01T00:00:00');
+  for (let i = 1; i < chronological.length; i += 1) {
+    assert.equal(chronological[i - 1][1], chronological[i][0]);
+  }
 });

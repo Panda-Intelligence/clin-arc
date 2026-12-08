@@ -25,7 +25,10 @@ export const CLINARC_IPC_CHANNELS = {
   getLicenseStatus: 'clinarc:get-license-status',
   activateSeat: 'clinarc:activate-seat',
   refreshLicenseLease: 'clinarc:refresh-license-lease',
-  syncRulePackUpdate: 'clinarc:sync-rule-pack-update'
+  syncRulePackUpdate: 'clinarc:sync-rule-pack-update',
+  getSlmStatus: 'clinarc:get-slm-status',
+  configureSlm: 'clinarc:configure-slm',
+  disambiguateFinding: 'clinarc:disambiguate-finding'
 } as const
 
 export interface ClinArcSourceInputItem {
@@ -201,6 +204,49 @@ export interface ClinArcRulePackSyncOutcome {
   readonly status: ClinArcLicenseAndRuleStatus
 }
 
+
+export interface ClinArcSlmStatus {
+  readonly enabled: boolean
+  readonly backend: 'local-llama-cpp' | 'self-hosted-vllm' | 'cloudflare-workers-ai-lora'
+  readonly modelId: string
+  readonly endpointUrl: string
+  readonly reachable: boolean
+  readonly autoManaged?: boolean
+  readonly managedProcessState?: 'STOPPED' | 'STARTING' | 'RUNNING' | 'IDLE_EVICTED' | 'ERROR'
+  readonly pid?: number | null
+  readonly weightsVerified?: boolean
+  readonly verifiedModelSha256?: string | null
+  readonly lastError?: string | null
+}
+
+export interface ClinArcConfigureSlmRequest {
+  readonly enabled: boolean
+  readonly endpointUrl?: string
+  readonly modelId?: string
+  readonly autoManageProcess?: boolean
+  readonly binaryPath?: string
+  readonly ggufPath?: string
+  readonly expectedSha256?: string
+  readonly port?: number
+  readonly idleTimeoutMs?: number
+}
+
+export interface ClinArcSlmDisambiguationOutcome {
+  readonly findingId: string
+  readonly state: 'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION' | 'INSUFFICIENT_EVIDENCE'
+  readonly note: string
+  readonly usedLiveModel: boolean
+  readonly slmProposedStatus?:
+    | 'CONFLICT'
+    | 'NEEDS_HUMAN_VERIFICATION'
+    | 'INSUFFICIENT_EVIDENCE'
+    | 'NO_CONFLICT'
+  readonly quoteVerified: boolean
+  readonly overrideBlocked: boolean
+  readonly latencyMs?: number
+  readonly fallbackReason?: string
+}
+
 export interface ClinArcBridgeApi {
   readonly sponsorDesign?: import('./sponsor-design').SponsorDesignBridge
   runPreCheck: (req: ClinArcRunPreCheckRequest) => Promise<ClinArcPreCheckSnapshot>
@@ -234,5 +280,11 @@ export interface ClinArcBridgeApi {
     controlPlaneOrigin?: string
     targetVersion?: string
   }) => Promise<ClinArcRulePackSyncOutcome>
+  getSlmStatus: () => Promise<ClinArcSlmStatus>
+  configureSlm: (req: ClinArcConfigureSlmRequest) => Promise<ClinArcSlmStatus>
+  disambiguateFinding: (req: {
+    sessionId: string
+    findingId: string
+  }) => Promise<ClinArcSlmDisambiguationOutcome>
   resolveDroppedFilePath: (file: File) => string
 }

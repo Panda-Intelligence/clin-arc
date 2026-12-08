@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os'
 import {
   CLINARC_IPC_CHANNELS,
   type ClinArcActivateSeatRequest,
+  type ClinArcConfigureSlmRequest,
+  type ClinArcSlmDisambiguationOutcome,
+  type ClinArcSlmStatus,
   type ClinArcDocumentPreviewModel,
   type ClinArcEvidenceVerificationOutcome,
   type ClinArcExportOutcome,
@@ -45,6 +48,13 @@ import {
   type EdcDraftMatrixCell
 } from './edc/edc-draft-and-adapters.ts'
 import type { DocumentFactIrBundle } from '../../shared/clinarc/fact-ir.ts'
+import { ALL_RULE_CATEGORIES, type RuleCategory } from '../../shared/clinarc/rule-dsl.ts'
+import { DEFAULT_SLM_CONFIG } from './eval/blind-eval-and-slm-gate.ts'
+import { LlamaCppOrVllmDisambiguator } from './slm/disambiguator-adapter.ts'
+import {
+  LlamaServerLifecycleOwner,
+  type LlamaServerLifecycleOptions
+} from './slm/llama-server-lifecycle-owner.ts'
 
 export interface ClinArcNativeDialogPort {
   showOpenDialog: (options: {
@@ -104,6 +114,10 @@ export class ClinArcMainCoordinator {
   readonly #store: ClinArcSessionStore<PersistedCoordinatorSessionFile>
   readonly #ocrProvider?: OfflineOcrPageProvider
   readonly #licenseManager: DesktopLicenseAndRuleUpdater
+  readonly #slmFetchFn?: typeof fetch
+  readonly #slmLifecycle: LlamaServerLifecycleOwner
+  #slmAutoManaged = false
+  #slmDisambiguator: LlamaCppOrVllmDisambiguator
 
   constructor(
     options?:
@@ -116,6 +130,8 @@ export class ClinArcMainCoordinator {
           ocrProvider?: OfflineOcrPageProvider
           licenseManager?: DesktopLicenseAndRuleUpdater
           fetchFn?: typeof fetch
+          slmFetchFn?: typeof fetch
+          slmLifecycleOptions?: Partial<LlamaServerLifecycleOptions>
           pinnedPublicKeyPem?: string
           pinnedControlPlaneOrigin?: string
           appVersion?: string
@@ -130,6 +146,7 @@ export class ClinArcMainCoordinator {
         bundledRulePackPath: options
       })
     } else {
+      this.#slmFetchFn = options?.slmFetchFn
       const bundledRulePackPath =
         options?.rulePackPath ??
         join(process.cwd(), 'resources/clinarc-rules/core-consistency-v1.json')
@@ -148,8 +165,147 @@ export class ClinArcMainCoordinator {
           clockNowSec: options?.clockNowSec
         })
     }
-    this.#store = new ClinArcSessionStore(this.#sessionIndexDir,
-      typeof options === 'object' ? options.sessionKeyProtector : undefined)
+    this.#store = new ClinArcSessionStore(
+      this.#sessionIndexDir,
+      typeof options === 'object' ? options.sessionKeyProtector : undefined
+    )
+    const slmOpts = typeof options === 'object' && options !== null ? options.slmLifecycleOptions : undefined
+    this.#slmLifecycle = new LlamaServerLifecycleOwner({
+      storageDir: slmOpts?.storageDir ?? join(this.#sessionIndexDir, 'slm-runtime'),
+      binaryPath: slmOpts?.binaryPath,
+      ggufPath: slmOpts?.ggufPath,
+      expectedSha256: slmOpts?.expectedSha256,
+      port: slmOpts?.port ?? 8080,
+      contextSize: slmOpts?.contextSize ?? 4096,
+      threads: slmOpts?.threads,
+      idleTimeoutMs: slmOpts?.idleTimeoutMs,
+      gracefulStopTimeoutMs: slmOpts?.gracefulStopTimeoutMs,
+      healthPollIntervalMs: slmOpts?.healthPollIntervalMs,
+      fetchFn: slmOpts?.fetchFn ?? this.#slmFetchFn,
+      spawnFn: slmOpts?.spawnFn,
+      inspectPidCommandFn: slmOpts?.inspectPidCommandFn
+    })
+    this.#slmAutoManaged = this.#slmLifecycle.isConfiguredForManagedSpawn
+    this.#slmDisambiguator = new LlamaCppOrVllmDisambiguator(
+      {
+        ...DEFAULT_SLM_CONFIG,
+        modelId: 'clinarc-slm-4b-mvp-rc',
+        endpointUrl: this.#slmLifecycle.endpointUrl
+      },
+      { fetchFn: this.#slmFetchFn }
+    )
+  }
+
+
+  async getSlmStatus(): Promise<ClinArcSlmStatus> {
+    const cfg = this.#slmDisambiguator.config
+    const snap = this.#slmLifecycle.getSnapshot()
+    const reachable = cfg.slmEnabled ? await this.#slmDisambiguator.checkHealth() : false
+    return {
+      enabled: cfg.slmEnabled,
+      backend: cfg.backend,
+      modelId: cfg.modelId,
+      endpointUrl: cfg.endpointUrl,
+      reachable,
+      autoManaged: this.#slmAutoManaged,
+      managedProcessState: snap.state,
+      pid: snap.pid,
+      weightsVerified: snap.weightsVerified,
+      verifiedModelSha256: snap.verifiedSha256,
+      lastError: snap.lastError
+    }
+  }
+
+  async configureSlm(req: ClinArcConfigureSlmRequest): Promise<ClinArcSlmStatus> {
+    const prev = this.#slmDisambiguator.config
+    if (
+      req.binaryPath !== undefined ||
+      req.ggufPath !== undefined ||
+      req.expectedSha256 !== undefined ||
+      req.port !== undefined ||
+      req.idleTimeoutMs !== undefined
+    ) {
+      this.#slmLifecycle.configure({
+        binaryPath: req.binaryPath,
+        ggufPath: req.ggufPath,
+        expectedSha256: req.expectedSha256,
+        port: req.port,
+        idleTimeoutMs: req.idleTimeoutMs
+      })
+    }
+    if (req.autoManageProcess !== undefined) {
+      this.#slmAutoManaged = req.autoManageProcess
+    } else if (this.#slmLifecycle.isConfiguredForManagedSpawn && !req.endpointUrl) {
+      this.#slmAutoManaged = true
+    }
+
+    if (!req.enabled) {
+      await this.#slmLifecycle.stop('STOPPED')
+    } else if (this.#slmAutoManaged) {
+      await this.#slmLifecycle.ensureRunning()
+    }
+
+    const resolvedEndpoint = this.#slmAutoManaged
+      ? this.#slmLifecycle.endpointUrl
+      : req.endpointUrl?.trim() || prev.endpointUrl
+
+    this.#slmDisambiguator = new LlamaCppOrVllmDisambiguator(
+      {
+        slmEnabled: req.enabled,
+        backend: 'local-llama-cpp',
+        modelId: req.modelId?.trim() || prev.modelId,
+        endpointUrl: resolvedEndpoint
+      },
+      { fetchFn: this.#slmFetchFn }
+    )
+    return this.getSlmStatus()
+  }
+
+  async disambiguateFinding(req: {
+    sessionId: string
+    findingId: string
+  }): Promise<ClinArcSlmDisambiguationOutcome> {
+    const session = this.#requireSession(req.sessionId)
+    const finding = session.findingsMap.get(req.findingId)
+    if (!finding) {
+      throw new Error(`Unknown ClinArc finding: ${req.findingId}`)
+    }
+    if (finding.state !== 'NEEDS_HUMAN_VERIFICATION') {
+      return {
+        findingId: finding.findingId,
+        state: finding.state,
+        note: `SLM override blocked: deterministic ${finding.state} cannot be altered by SLM.`,
+        usedLiveModel: false,
+        quoteVerified: false,
+        overrideBlocked: true
+      }
+    }
+    if (this.#slmDisambiguator.isEnabled && this.#slmAutoManaged) {
+      await this.#slmLifecycle.ensureRunning()
+      this.#slmLifecycle.touchActivity()
+    }
+    const leftText = finding.verbatimQuotes[0] || finding.summary
+    const rightText = finding.verbatimQuotes[1] || finding.remediationGuidance || finding.summary
+    const packInfo = loadVersionedRulePack(this.#licenseManager.resolveActiveRulePackPath())
+    const matchedCategory = packInfo.pack.rules.find((r) => r.ruleId === finding.ruleId)?.category
+    const contextCategory: RuleCategory =
+      matchedCategory ??
+      (ALL_RULE_CATEGORIES.includes(finding.ruleId as RuleCategory)
+        ? (finding.ruleId as RuleCategory)
+        : 'SOA_BODY_PROCEDURE_CONSISTENCY')
+    const res = await this.#slmDisambiguator.disambiguateAsync({
+      leftText,
+      rightText,
+      contextCategory
+    })
+    return {
+      findingId: finding.findingId,
+      ...res
+    }
+  }
+
+  async dispose(): Promise<void> {
+    await this.#slmLifecycle.dispose()
   }
 
   getLicenseStatus(): ClinArcLicenseAndRuleStatus {
@@ -753,6 +909,14 @@ export function registerClinArcIpcHandlers(
     CLINARC_IPC_CHANNELS.syncRulePackUpdate,
     (_ev, req?: { controlPlaneOrigin?: string; targetVersion?: string }) =>
       coordinator.syncRulePackUpdate(req)
+  )
+  handle(CLINARC_IPC_CHANNELS.getSlmStatus, () => coordinator.getSlmStatus())
+  handle(CLINARC_IPC_CHANNELS.configureSlm, (_ev, req: ClinArcConfigureSlmRequest) =>
+    coordinator.configureSlm(req)
+  )
+  handle(
+    CLINARC_IPC_CHANNELS.disambiguateFinding,
+    (_ev, req: { sessionId: string; findingId: string }) => coordinator.disambiguateFinding(req)
   )
   handle(
     CLINARC_IPC_CHANNELS.pickClinicalFile,

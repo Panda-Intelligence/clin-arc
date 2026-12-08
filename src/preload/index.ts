@@ -58,7 +58,6 @@ const api = createElectronRendererApi(electronRendererContracts, {
 
 import { clinarcBridge } from './clinarc-bridge'
 
-
 if (process.contextIsolated) {
   try {
     contextBridge.exposeInMainWorld('api', api)
