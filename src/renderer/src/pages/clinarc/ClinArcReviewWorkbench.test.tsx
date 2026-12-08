@@ -87,6 +87,8 @@ const SNAPSHOT: ClinArcPreCheckSnapshot = {
   ]
 }
 
+let activationListener: ((code: string) => void) | undefined
+
 function mockBridge(settings: ClinArcSettings): ClinArcBridgeApi {
   const fn = <T,>(value: T): ReturnType<typeof vi.fn> => vi.fn(async () => value)
   return {
@@ -148,7 +150,13 @@ function mockBridge(settings: ClinArcSettings): ClinArcBridgeApi {
       reachable: false
     }),
     disambiguateFinding: vi.fn(),
-    resolveDroppedFilePath: () => ''
+    resolveDroppedFilePath: () => '',
+    openPurchasePage: vi.fn(async () => undefined),
+    openBillingPortal: vi.fn(async () => undefined),
+    onActivationLink: vi.fn((listener: (code: string) => void) => {
+      activationListener = listener
+      return () => undefined
+    })
   } as unknown as ClinArcBridgeApi
 }
 
@@ -232,6 +240,27 @@ describe('ClinArcReviewWorkbench', () => {
     expect(
       await screen.findByRole('button', { name: /Visit window needs checking/, pressed: true })
     ).toBeTruthy()
+  })
+
+  it('opens the license dialog with the code from a clinarc://activate link', async () => {
+    const bridge = mockBridge({
+      actorAlias: 'Dana',
+      defaultOutputDir: '/tmp/out',
+      shareUsageCounters: true
+    })
+    bridge.getLicenseStatus = vi.fn(async () => ({
+      ...LICENSE,
+      licensingMode: 'LICENSED' as const
+    }))
+    window.clinarc = bridge
+    render(<ClinArcReviewWorkbench />)
+    await screen.findByRole('button', { name: 'Run pre-check' })
+    await waitFor(() => expect(activationListener).toBeDefined())
+    act(() => activationListener!('CLINARC-ACT-ABCD-EFGH-JK23'))
+    const input = (await screen.findByLabelText('Activation code')) as HTMLInputElement
+    expect(input.value).toBe('CLINARC-ACT-ABCD-EFGH-JK23')
+    // A pre-filled code hides the purchase prompt; without one, it offers the trial.
+    expect(screen.queryByRole('button', { name: 'Buy or start a free trial' })).toBeNull()
   })
 
   it('shows a translated message for a main-process error code', async () => {

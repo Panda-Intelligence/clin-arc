@@ -58,7 +58,47 @@ export function parseStripeSubscriptionEvent(rawBody: string): StripeEventParseR
   ) {
     return { ok: true, ignored: true }
   }
-  const subscription = candidate.data.object
+  const normalized = normalizeStripeSubscription(
+    candidate.data.object,
+    candidate.type === 'customer.subscription.deleted'
+  )
+  if (!normalized) return invalid
+  return {
+    ok: true,
+    event: {
+      id: candidate.id,
+      type: candidate.type,
+      createdSec: candidate.created,
+      data: normalized
+    }
+  }
+}
+
+/** Seat quantity of a subscription with a single licensed item, or undefined if unclear. */
+export function stripeSubscriptionQuantity(subscription: unknown): number | undefined {
+  if (
+    !record(subscription) ||
+    !record(subscription.items) ||
+    !Array.isArray(subscription.items.data)
+  )
+    return undefined
+  const items = subscription.items.data
+  if (items.length !== 1 || !record(items[0])) return undefined
+  const quantity = items[0].quantity
+  return typeof quantity === 'number' && Number.isSafeInteger(quantity) && quantity >= 1
+    ? quantity
+    : undefined
+}
+
+/**
+ * Maps a Stripe subscription object to the four license states. Shared by webhook events and by
+ * checkout fulfilment, which retrieves the subscription from the Stripe API.
+ */
+export function normalizeStripeSubscription(
+  subscription: unknown,
+  deleted = false
+): NormalizedStripeSubscriptionEvent['data'] | null {
+  if (!record(subscription)) return null
   const customer =
     typeof subscription.customer === 'string'
       ? subscription.customer
@@ -73,7 +113,7 @@ export function parseStripeSubscriptionEvent(rawBody: string): StripeEventParseR
     !/^cus_[A-Za-z0-9_]{1,128}$/.test(customer) ||
     typeof subscription.status !== 'string'
   )
-    return invalid
+    return null
   const statuses: Readonly<Record<string, SubscriptionStatus>> = {
     active: 'active',
     trialing: 'trialing',
@@ -86,7 +126,7 @@ export function parseStripeSubscriptionEvent(rawBody: string): StripeEventParseR
     unpaid: 'canceled',
     paused: 'canceled'
   }
-  if (!Object.hasOwn(statuses, subscription.status)) return invalid
+  if (!Object.hasOwn(statuses, subscription.status)) return null
   let periodEnd = subscription.current_period_end
   if (
     !timestamp(periodEnd) &&
@@ -102,25 +142,16 @@ export function parseStripeSubscriptionEvent(rawBody: string): StripeEventParseR
     )
     if (ends.every(timestamp)) periodEnd = Math.min(...ends)
   }
-  const deleted = candidate.type === 'customer.subscription.deleted'
   if (!timestamp(periodEnd)) {
     if (deleted && timestamp(subscription.ended_at)) periodEnd = subscription.ended_at
-    else return invalid
+    else return null
   }
-  if (!timestamp(periodEnd)) return invalid
+  if (!timestamp(periodEnd)) return null
   return {
-    ok: true,
-    event: {
-      id: candidate.id,
-      type: candidate.type,
-      createdSec: candidate.created,
-      data: {
-        subscriptionId: subscription.id,
-        customerId: customer,
-        status: deleted ? 'canceled' : statuses[subscription.status],
-        currentPeriodEndSec: periodEnd
-      }
-    }
+    subscriptionId: subscription.id,
+    customerId: customer,
+    status: deleted ? 'canceled' : statuses[subscription.status],
+    currentPeriodEndSec: periodEnd
   }
 }
 

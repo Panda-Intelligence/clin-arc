@@ -99,7 +99,8 @@ export class LocalSqliteD1Adapter implements D1DatabaseLike {
       '0008_sponsor_workspace.sql',
       '0009_sponsor_access_audit.sql',
       '0010_lead_intake.sql',
-      '0011_pilot_accounts.sql'
+      '0011_pilot_accounts.sql',
+      '0012_checkout_fulfilments.sql'
     ]
     this.#db.exec('CREATE TABLE IF NOT EXISTS clinarc_local_migrations (name TEXT PRIMARY KEY)')
     for (const file of files) {
