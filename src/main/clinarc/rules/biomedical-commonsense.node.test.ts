@@ -2,6 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import {
+  classifyBloodDrawPurpose,
   classifyClinicalThresholdContext,
   classifyReproductiveDomain,
   classifySampleSizeContext,
@@ -203,5 +204,109 @@ describe('ClinArc biomedical commonsense invariants & clinical scope guards', ()
     const findings = evaluateConsistencyBundle(packInfo, docs)
     const conflicts = findings.filter((f) => f.state === 'CONFLICT')
     assert.equal(conflicts.length, 0)
+  })
+
+  it('pairs blood draw volumes by clinical purpose (PK vs PK, ignoring routine lab) and supports embedded SoA fallback', () => {
+    assert.equal(
+      classifyBloodDrawPurpose(
+        'A blood sample (approximately 4 mL each) for measurement of concentration in plasma.',
+        '6.5 Pharmacokinetic Sample Collection'
+      ),
+      'PK'
+    )
+    assert.equal(
+      classifyBloodDrawPurpose(
+        'Blood samples (about 2 tea spoons, approximately 10 ml) for laboratory testing which will show the function of your blood and vital organs (eg liver, kidney).'
+      ),
+      'ROUTINE_LAB'
+    )
+
+    const packInfo = loadVersionedRulePack(PACK_PATH)
+    const docs: RuleEvaluationDocument[] = [
+      {
+        documentId: 'rovi-proto',
+        role: 'PROTOCOL',
+        parseStatus: 'PARSED_CLEAN',
+        facts: [
+          {
+            key: 'study_visit_burden',
+            bloodVolumeMl: 4,
+            parseStatus: 'PARSED_CLEAN',
+            evidence: {
+              documentId: 'rovi-proto',
+              documentRole: 'PROTOCOL',
+              versionId: 'v7',
+              sha256: 'a'.repeat(64),
+              pageNumber: 56,
+              sectionHeading: '6.5 Pharmacokinetic Sample Collection',
+              verbatimQuote: 'A blood sample (approximately 4 mL each) for pharmacokinetic concentration.',
+              footnoteMarkers: []
+            }
+          },
+          {
+            key: 'tumor_biopsy',
+            visitLabel: 'Screening',
+            isInvasive: true,
+            parseStatus: 'PARSED_CLEAN',
+            evidence: {
+              documentId: 'rovi-proto',
+              documentRole: 'PROTOCOL',
+              versionId: 'v7',
+              sha256: 'a'.repeat(64),
+              pageNumber: 25,
+              tableId: 'PDF-TBL-SOA',
+              cellRef: 'R2C2',
+              verbatimQuote: 'Tumor biopsy @ Screening: X',
+              footnoteMarkers: []
+            }
+          }
+        ]
+      },
+      {
+        documentId: 'rovi-icf',
+        role: 'ICF',
+        parseStatus: 'PARSED_CLEAN',
+        facts: [
+          {
+            key: 'study_visit_burden',
+            bloodVolumeMl: 10,
+            parseStatus: 'PARSED_CLEAN',
+            evidence: {
+              documentId: 'rovi-icf',
+              documentRole: 'ICF',
+              versionId: 'v4',
+              sha256: 'b'.repeat(64),
+              pageNumber: 5,
+              verbatimQuote: 'Blood samples (approximately 10 ml) for laboratory testing of liver and kidney.',
+              footnoteMarkers: []
+            }
+          },
+          {
+            key: 'study_visit_burden',
+            bloodVolumeMl: 5,
+            parseStatus: 'PARSED_CLEAN',
+            evidence: {
+              documentId: 'rovi-icf',
+              documentRole: 'ICF',
+              versionId: 'v4',
+              sha256: 'b'.repeat(64),
+              pageNumber: 6,
+              verbatimQuote: 'Blood sample (approximately 5 ml) for pharmacokinetic (PK) testing.',
+              footnoteMarkers: []
+            }
+          }
+        ]
+      }
+    ]
+
+    const findings = evaluateConsistencyBundle(packInfo, docs)
+    const pkConflict = findings.find((f) => f.ruleId === 'CA-ICF-BURDEN-007' && f.state === 'CONFLICT')
+    assert.ok(pkConflict)
+    assert.match(pkConflict.summary, /PK blood sample volume mismatch: Protocol\/SoA specifies 4 mL, whereas ICF states 5 mL/)
+
+    const embeddedInvasiveConflict = findings.find(
+      (f) => f.ruleId === 'CA-ICF-INVASIVE-004' && f.state === 'CONFLICT'
+    )
+    assert.ok(embeddedInvasiveConflict)
   })
 })

@@ -366,6 +366,45 @@ function normalizeDurationUnit(raw: string): 'days' | 'weeks' | 'months' {
   return 'days'
 }
 
+export type BloodDrawPurpose = 'PK' | 'BIOMARKER' | 'ROUTINE_LAB' | 'CUMULATIVE_TOTAL'
+
+/**
+ * Classifies the clinical purpose of a blood-draw volume statement so CA-ICF-BURDEN-007
+ * pairs like-with-like (e.g., PK draw 4 mL vs PK draw 5 mL) rather than comparing a
+ * single PK draw against a routine clinical laboratory draw or cumulative study total.
+ */
+export function classifyBloodDrawPurpose(
+  verbatimQuote: string,
+  sectionHeading?: string
+): BloodDrawPurpose {
+  const combined = `${sectionHeading ?? ''} ${verbatimQuote}`.toLowerCase()
+  if (
+    /\b(?:total\s+blood|cumulative\s+blood|across\s+the\s+(?:entire\s+)?study|over\s+the\s+course\s+of\s+the\s+study)\b/i.test(
+      combined
+    )
+  ) {
+    return 'CUMULATIVE_TOTAL'
+  }
+  if (
+    /\b(?:pharmacokinetic|\bpk\b|plasma\s+concentration|concentration\s+in\s+plasma)\b/i.test(
+      combined
+    )
+  ) {
+    return 'PK'
+  }
+  if (/\b(?:biomarker|cfdna|ctdna|pharmacodynamic|genotyp|pharmacogenomic)\b/i.test(combined)) {
+    return 'BIOMARKER'
+  }
+  if (
+    /\b(?:routine\s+test|laboratory\s+test|hematology|chemistry|cbc|liver|kidney|vital\s+organs)\b/i.test(
+      combined
+    )
+  ) {
+    return 'ROUTINE_LAB'
+  }
+  return 'CUMULATIVE_TOTAL'
+}
+
 export function detectDirectionalDurationInversion(
   leftText: string,
   rightText: string
