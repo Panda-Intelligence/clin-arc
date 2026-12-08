@@ -10,6 +10,11 @@ import type {
 } from '../../../shared/clinarc/rule-dsl.ts'
 import { NoopDisambiguator } from '../../../shared/clinarc/rule-dsl.ts'
 import { canonicalizeClinicalKey } from '../parser/clinical-synonyms.ts'
+import {
+  classifyClinicalThresholdContext,
+  classifySampleSizeContext,
+  normalizeLabThresholdUnit
+} from './biomedical-invariants.ts'
 
 export interface RuleFactAnchor {
   readonly documentId: string
@@ -108,17 +113,9 @@ interface EligibilityInterval {
 
 function eligibilityInterval(fact: RuleFactItem, key: string): EligibilityInterval | undefined {
   if (!Number.isFinite(fact.threshold)) return undefined
-  const rawUnit = fact.thresholdUnit?.trim().toLowerCase().replace(/\s+/g, '')
-  let unit = rawUnit
-  let value = fact.threshold!
-  if (key === 'age') {
-    if (rawUnit && /^(?:years?|yrs?)$/.test(rawUnit)) unit = 'years'
-    else if (rawUnit && /^(?:months?|mos?)$/.test(rawUnit)) {
-      unit = 'years'
-      value /= 12
-    }
-  }
-  if (!unit && key === 'ecog') unit = 'score'
+  const normalized = normalizeLabThresholdUnit(fact.threshold!, fact.thresholdUnit, key)
+  const value = normalized?.value ?? fact.threshold!
+  const unit = normalized?.canonicalUnit ?? (key === 'ecog' ? 'score' : undefined)
   if (!unit) return undefined
   return {
     lower: fact.operator === '<' || fact.operator === '<=' ? -Infinity : value,
@@ -363,9 +360,14 @@ export function evaluateConsistencyBundle(
       const proto = docs.find((d) => d.role === 'PROTOCOL')
       if (!proto) continue
       const byKey = new Map<string, RuleFactItem[]>()
-      for (const f of proto.facts.filter(
-        (x) => x.threshold !== undefined && x.operator !== undefined
-      )) {
+      for (const f of proto.facts.filter((x) => {
+        if (x.threshold === undefined || x.operator === undefined) return false
+        const ctx = classifyClinicalThresholdContext(
+          x.evidence.verbatimQuote,
+          x.evidence.sectionHeading
+        )
+        return ctx !== 'PROGNOSTIC_SCORE' && ctx !== 'DOSE_MODIFICATION' && ctx !== 'RETREATMENT'
+      })) {
         const k = normKey(f.key)
         const list = byKey.get(k) ?? []
         list.push(f)
@@ -616,10 +618,20 @@ export function evaluateConsistencyBundle(
       const candidateFacts = docs
         .filter((d) => d.role === 'PROTOCOL' || d.role === 'ICF')
         .flatMap((d) =>
-          d.facts.filter(
-            (f) =>
-              f.sampleSizeN !== undefined || f.armRatio !== undefined || f.armCount !== undefined
-          )
+          d.facts.filter((f) => {
+            if (
+              f.sampleSizeN === undefined &&
+              f.armRatio === undefined &&
+              f.armCount === undefined
+            ) {
+              return false
+            }
+            const ctx = classifySampleSizeContext(
+              f.evidence.verbatimQuote,
+              f.evidence.sectionHeading
+            )
+            return ctx === 'TOTAL_ENROLLMENT'
+          })
         )
 
       const withN = candidateFacts.filter((f) => f.sampleSizeN !== undefined)
