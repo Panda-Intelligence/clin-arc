@@ -120,7 +120,7 @@ export function EcoaCatalogPicker({ entries, onEntriesChange, onAdd }: Props): R
           </select>
         </label>
       </div>
-      {error && <ErrorNotice inline title={error} />}
+      {error && <ErrorNotice title={error} />}
       {!results.length && <p role="status">{t('No instruments match these filters.')}</p>}
       {results.map((item) => {
         const key = JSON.stringify([item.id, item.version])

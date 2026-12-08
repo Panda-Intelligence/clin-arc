@@ -7,10 +7,7 @@ import { tmpdir } from 'node:os'
 import { ALL_RULE_CATEGORIES } from '../../../../shared/clinarc/rule-dsl.ts'
 import { ClinArcMainCoordinator } from '../../ipc-handlers.ts'
 import { loadVersionedRulePack } from '../../rules/tristate-engine.ts'
-import {
-  canonicalizeClinicalKey,
-  detectMentionedProceduresInProse
-} from '../clinical-synonyms.ts'
+import { canonicalizeClinicalKey, detectMentionedProceduresInProse } from '../clinical-synonyms.ts'
 import { ingestClinicalFileWithPreview } from '../file-format-ingest.ts'
 import { parsePdfBufferWithLayout } from '../pdf-flate-layout-parser.ts'
 
@@ -48,7 +45,10 @@ function buildRealFlatePdf(
         `<< /Type /XObject /Subtype /Image /Width 8 /Height 4 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${rawPixels.length} >>\nstream\n`,
         'latin1'
       )
-      objects.set(imgId, Buffer.concat([imgHeader, rawPixels, Buffer.from('\nendstream', 'latin1')]))
+      objects.set(
+        imgId,
+        Buffer.concat([imgHeader, rawPixels, Buffer.from('\nendstream', 'latin1')])
+      )
     }
 
     const resDict =
@@ -286,7 +286,10 @@ test('Subsetted CID /ToUnicode CMap, PNG Predictor 12 FlateDecode, and /Subtype 
 
   // Encode cmapText with PNG Up Predictor (/Predictor 12, /Columns 16)
   const cols = 16
-  const rawCmapBytes = Buffer.from(cmapText.padEnd(Math.ceil(cmapText.length / cols) * cols, ' '), 'latin1')
+  const rawCmapBytes = Buffer.from(
+    cmapText.padEnd(Math.ceil(cmapText.length / cols) * cols, ' '),
+    'latin1'
+  )
   const rows = rawCmapBytes.length / cols
   const predicted = Buffer.alloc(rows * (cols + 1))
   let prev: Buffer = Buffer.alloc(cols, 0)

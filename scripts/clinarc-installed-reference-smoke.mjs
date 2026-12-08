@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { seedReviewerProfile } from './clinarc-smoke-profile.mjs'
 import { _electron as electron } from 'playwright'
 
 const binary = process.argv[2]
@@ -37,6 +38,7 @@ let app
 let stage = 'launch'
 try {
   await mkdir(profile)
+  await seedReviewerProfile(profile)
   await writeFile(
     catalog,
     JSON.stringify({

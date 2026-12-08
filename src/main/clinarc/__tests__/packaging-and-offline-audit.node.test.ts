@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { resolveClinArcBundledRulePackPath } from '../product-profile.ts'
 import { runClinArcOfflineAndPackageAudit } from '../../../../scripts/clinarc-offline-and-package-audit.mjs'
 
-test('ClinArc offline zero-egress socket/DNS interceptor, electron-builder.clinarc.yml hygiene, zero-AGPL check, and UK legal redlines pass', async () => {
+test('ClinArc offline zero-egress socket/DNS interceptor, electron-builder.yml hygiene, zero-AGPL check, and UK legal redlines pass', async () => {
   const repoRoot = process.cwd()
   const res = await runClinArcOfflineAndPackageAudit(repoRoot)
 

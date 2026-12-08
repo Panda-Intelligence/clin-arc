@@ -1,1 +1,0 @@
-export { JournalAttributes } from '../JournalAttributes'

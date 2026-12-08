@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/explicit-function-return-type -- standalone JavaScript acceptance runner */
 import assert from 'node:assert/strict'
 import { suggestPublicSummary } from '../src/main/clinarc/sponsor/public-summary.ts'
 
@@ -52,8 +51,12 @@ async function localJson(path, init = {}) {
 }
 
 const { models } = await localJson('/api/tags')
-const model = models.find(item => item.name === modelName)
-assert.equal(model?.digest, expectedModelDigest, 'Install the pinned public model before running the smoke.')
+const model = models.find((item) => item.name === modelName)
+assert.equal(
+  model?.digest,
+  expectedModelDigest,
+  'Install the pinned public model before running the smoke.'
+)
 const version = await localJson('/api/version')
 assert.equal(version.version, '0.40.21', 'Use the pinned Ollama runtime for this smoke.')
 // Load weights before measuring the production selector's own 20-second budget.
@@ -63,13 +66,18 @@ await localJson('/api/generate', {
   body: JSON.stringify({ model: modelName, prompt: '', stream: false, keep_alive: '3m' })
 })
 
-const allowed = new Map(included.map(trial => [trial.id, new Set([
-  trial.title,
-  'Phase: ' + trial.phase,
-  'Lead sponsor: ' + trial.sponsor,
-  'Registry update: ' + trial.date,
-  ...trial.primaryEndpoints.map(endpoint => 'Primary outcome: ' + endpoint)
-])]))
+const allowed = new Map(
+  included.map((trial) => [
+    trial.id,
+    new Set([
+      trial.title,
+      'Phase: ' + trial.phase,
+      'Lead sponsor: ' + trial.sponsor,
+      'Registry update: ' + trial.date,
+      ...trial.primaryEndpoints.map((endpoint) => 'Primary outcome: ' + endpoint)
+    ])
+  ])
+)
 let actualRequests = 0
 let rawSelection
 async function checkedFetch(url, options) {
@@ -77,9 +85,10 @@ async function checkedFetch(url, options) {
   assert.equal(options.method, 'POST')
   assert.doesNotMatch(options.body, /SYNTHETIC_|NCT01012739/)
   const body = JSON.parse(options.body)
-  const facts = JSON.parse(body.messages.find(message => message.role === 'user').content)
+  const facts = JSON.parse(body.messages.find((message) => message.role === 'user').content)
   assert.equal(facts.length, 10)
-  for (const fact of facts) assert.ok(allowed.get(fact.trial)?.has(fact.text), 'Unexpected inference input')
+  for (const fact of facts)
+    assert.ok(allowed.get(fact.trial)?.has(fact.text), 'Unexpected inference input')
   actualRequests++
   const response = await fetch(url, options)
   if (response.ok) rawSelection = (await response.clone().json()).message?.content
@@ -89,7 +98,11 @@ async function checkedFetch(url, options) {
 const trials = [...included, excluded]
 const result = await suggestPublicSummary(trials, { model: modelName, fetchFn: checkedFetch })
 assert.equal(actualRequests, 1)
-assert.equal(result.mode, 'model', 'Expected a real selection. Model reply: ' + JSON.stringify(rawSelection))
+assert.equal(
+  result.mode,
+  'model',
+  'Expected a real selection. Model reply: ' + JSON.stringify(rawSelection)
+)
 assert.equal(result.model, modelName)
 const lines = result.summary.split('\n')
 assert.ok(lines.length >= 1 && lines.length <= 8)
@@ -103,18 +116,27 @@ for (const line of lines) {
 assert.deepEqual(result.citations, [...cited])
 const fallback = await suggestPublicSummary(trials, { model: '' })
 assert.equal(fallback.mode, 'deterministic')
-assert.deepEqual(fallback.citations, included.map(trial => trial.id))
-console.log(JSON.stringify({
-  testedAt: new Date().toISOString(),
-  ollamaVersion: version.version,
-  model: model.name,
-  modelDigest: model.digest,
-  promptVersion: result.promptVersion,
-  mode: result.mode,
-  selectedFactCount: lines.length,
-  citations: result.citations,
-  elapsedMs: result.elapsedMs,
-  excludedAndReviewerMetadataWithheld: true,
-  deterministicFallback: fallback.mode,
-  publicSourceUrls: included.map(trial => 'https://clinicaltrials.gov/study/' + trial.id)
-}, null, 2))
+assert.deepEqual(
+  fallback.citations,
+  included.map((trial) => trial.id)
+)
+console.log(
+  JSON.stringify(
+    {
+      testedAt: new Date().toISOString(),
+      ollamaVersion: version.version,
+      model: model.name,
+      modelDigest: model.digest,
+      promptVersion: result.promptVersion,
+      mode: result.mode,
+      selectedFactCount: lines.length,
+      citations: result.citations,
+      elapsedMs: result.elapsedMs,
+      excludedAndReviewerMetadataWithheld: true,
+      deterministicFallback: fallback.mode,
+      publicSourceUrls: included.map((trial) => 'https://clinicaltrials.gov/study/' + trial.id)
+    },
+    null,
+    2
+  )
+)

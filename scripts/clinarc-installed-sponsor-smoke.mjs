@@ -1,8 +1,8 @@
-/* eslint-disable @typescript-eslint/explicit-function-return-type -- standalone JavaScript acceptance runner */
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { seedReviewerProfile } from './clinarc-smoke-profile.mjs'
 import { _electron as electron } from 'playwright'
 
 const binary = process.argv[2]
@@ -70,6 +70,7 @@ async function exportFiles(page, suffix) {
 
 try {
   await mkdir(profile)
+  await seedReviewerProfile(profile)
   await writeFile(
     registry,
     JSON.stringify({

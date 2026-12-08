@@ -69,7 +69,7 @@ export function StudyRevisionChanges({
           {t('Compare revisions')}
         </Button>
       </div>
-      {error && <ErrorNotice inline title={t('Could not open the local study archive.')} />}
+      {error && <ErrorNotice title={t('Could not open the local study archive.')} />}
       {diff && base && (
         <div className="grid gap-2 rounded-md border border-border p-3">
           {diff.changes.length === 0 ? (

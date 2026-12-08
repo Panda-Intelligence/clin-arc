@@ -9,6 +9,13 @@ import os
 import pathlib
 import subprocess
 import time
+import sys as _freeze_sys, pathlib as _freeze_pl
+_freeze_sys.path.insert(0, str(_freeze_pl.Path(__file__).resolve().parents[1]))
+try:
+    from freeze_guard import exit_if_frozen as _exit_if_frozen
+except ImportError:
+    _freeze_sys.exit("[SLM FREEZE] freeze_guard.py not found next to this bundle; refusing to start. See training/clinarc-slm/FROZEN.")
+_exit_if_frozen("keepalive_35b.py")
 
 work = pathlib.Path("/content/clinarc-35b")
 work.mkdir(parents=True, exist_ok=True)

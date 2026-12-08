@@ -34,7 +34,12 @@ test('HumanReviewSessionOwner enforces mandatory rationale on dismissal/deferral
     outputDir: outDir,
     actorAlias: 'qa.lead',
     inputDigests: [
-      { documentId: 'PROTO-01', role: 'PROTOCOL', sha256: '1'.repeat(64), parseStatus: 'PARSED_CLEAN' },
+      {
+        documentId: 'PROTO-01',
+        role: 'PROTOCOL',
+        sha256: '1'.repeat(64),
+        parseStatus: 'PARSED_CLEAN'
+      },
       { documentId: 'ICF-01', role: 'ICF', sha256: '2'.repeat(64), parseStatus: 'PARSE_DEGRADED' }
     ],
     initialFindings: [
@@ -64,6 +69,8 @@ test('HumanReviewSessionOwner enforces mandatory rationale on dismissal/deferral
   session.recordDisposition({
     findingId: 'F-101',
     action: 'DISMISS_FALSE_POSITIVE',
+    reasonCode: 'NOT_APPLICABLE_TO_DOCUMENT',
+    elapsedMs: 42_000,
     rationale: 'Protocol Amendment 2 clarified ±3 days applies to outpatient sites.',
     actorAlias: 'qa.lead'
   })

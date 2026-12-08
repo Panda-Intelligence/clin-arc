@@ -10,7 +10,7 @@ import {
 import { createControlPlaneWorker } from '../../../../../cloud-control-plane/src/worker.ts'
 import { CLINARC_IPC_CHANNELS } from '../../../../shared/clinarc/ipc-contract.ts'
 import { ClinArcMainCoordinator, registerClinArcIpcHandlers } from '../../ipc-handlers.ts'
-import { resolveClinArcBuildLicensePolicy } from '../../product-profile.ts'
+import { readBuildConfig, resolveLicensing } from '../../../build-config.ts'
 import { DesktopLicenseAndRuleUpdater } from '../desktop-license-and-rule-updater.ts'
 
 const HTTPS_CONTROL_ORIGIN = ['https', '//control.clinarc.uk'].join(':')
@@ -18,18 +18,23 @@ const INSECURE_HTTP_EXTERNAL = ['http', '//insecure.clinarc.uk'].join(':')
 
 test('pilot build fixes the issuer and key, locks unactivated writes and preserves demo access', async () => {
   const key = generatePinnedEd25519KeyPairPem()
-  assert.throws(() => resolveClinArcBuildLicensePolicy({ CLINARC_EDITION: 'pilot' }), /Ed25519/)
-  assert.throws(() => resolveClinArcBuildLicensePolicy({ CLINARC_EDITION: 'unexpected' }), /demo or pilot/)
-  assert.throws(() => resolveClinArcBuildLicensePolicy({
-    CLINARC_EDITION: 'pilot', CLINARC_PILOT_PUBLIC_KEY_PEM: key.privateKeyPem
-  }), /public key/i)
-  assert.equal(resolveClinArcBuildLicensePolicy({}).enforceActivationGate, false)
-  const policy = resolveClinArcBuildLicensePolicy({ CLINARC_EDITION: 'pilot', CLINARC_PILOT_PUBLIC_KEY_PEM: key.publicKeyPem })
+  const resolve = (pem?: string): ReturnType<typeof resolveLicensing> =>
+    resolveLicensing(readBuildConfig(pem ? { MAIN_VITE_CLINARC_PUBLIC_KEY_PEM: pem } : {}))
+  assert.throws(() => resolve(key.privateKeyPem), /public key/i)
+  assert.equal(resolve().mode, 'EVALUATION')
+  const licensed = resolve(key.publicKeyPem)
+  const policy = {
+    enforceActivationGate: true,
+    pinnedControlPlaneOrigin: licensed.controlPlaneOrigin,
+    pinnedPublicKeyPem: licensed.publicKeyPem
+  }
   const dir = mkdtempSync(join(tmpdir(), 'clinarc-pilot-'))
   try {
     let networkRequests = 0
     const coordinator = new ClinArcMainCoordinator({
-      sessionIndexDir: dir, ...policy, fetchFn: async () => {
+      sessionIndexDir: dir,
+      ...policy,
+      fetchFn: async () => {
         networkRequests++
         throw new Error('Unexpected network request.')
       }
@@ -38,13 +43,28 @@ test('pilot build fixes the issuer and key, locks unactivated writes and preserv
     assert.equal(status.controlPlaneOrigin, 'https://app.clinarc.io')
     assert.equal(status.entitledForPreCheck, false)
     assert.equal(status.readOnlyDegraded, true)
-    assert.throws(() => coordinator.recordDisposition({
-      sessionId: 'review', findingId: '1', action: 'DEFER_WITH_NOTE', actorAlias: 'reviewer', rationale: 'review'
-    }), /READ_ONLY/)
-    await assert.rejects(coordinator.activateSeat({
-      activationCode: 'CLINARC-ACT-AAAA-BBBB-CCCC', controlPlaneOrigin: HTTPS_CONTROL_ORIGIN
-    }), /configured control-plane origin/)
-    await assert.rejects(coordinator.syncRulePackUpdate({ controlPlaneOrigin: HTTPS_CONTROL_ORIGIN }), /configured control-plane origin/)
+    assert.throws(
+      () =>
+        coordinator.recordDisposition({
+          sessionId: 'review',
+          findingId: '1',
+          action: 'DEFER_WITH_NOTE',
+          actorAlias: 'reviewer',
+          rationale: 'review'
+        }),
+      /READ_ONLY/
+    )
+    await assert.rejects(
+      coordinator.activateSeat({
+        activationCode: 'CLINARC-ACT-AAAA-BBBB-CCCC',
+        controlPlaneOrigin: HTTPS_CONTROL_ORIGIN
+      }),
+      /configured control-plane origin/
+    )
+    await assert.rejects(
+      coordinator.syncRulePackUpdate({ controlPlaneOrigin: HTTPS_CONTROL_ORIGIN }),
+      /configured control-plane origin/
+    )
     assert.equal(networkRequests, 0)
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -282,7 +302,11 @@ async function createBoundLeaseFixture(): Promise<{
     status: 'active',
     currentPeriodEndSec: clock.nowSec + 86400
   })
-  const code = service.issueSeatActivationCode({ subscriptionId, maxSeats: 1, nowSec: clock.nowSec })
+  const code = service.issueSeatActivationCode({
+    subscriptionId,
+    maxSeats: 1,
+    nowSec: clock.nowSec
+  })
   const worker = createControlPlaneWorker(service)
   const env = { CONTROL_PLANE_ADMIN_TOKEN: 'synthetic_w11_admin_token' }
   const updater = new DesktopLicenseAndRuleUpdater({
@@ -450,7 +474,10 @@ test('Desktop refresh rejects a validly signed lease for another subscription an
 test('Admin default rule publication hot-updates the real desktop with eight complete versioned rules', async () => {
   const fixture = await createBoundLeaseFixture()
   try {
-    const publication = await fixture.adminPost('rules/sign', { version: '2.0.0', channel: 'stable' })
+    const publication = await fixture.adminPost('rules/sign', {
+      version: '2.0.0',
+      channel: 'stable'
+    })
     assert.equal(publication.status, 201)
     const sync = await fixture.updater.syncSignedRulePack()
     assert.equal(sync.updated, true)

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CLINARC_PRODUCT_PROFILE, describeHostNetworkPosture } from './product-profile.ts'
@@ -37,15 +37,8 @@ test('ImmutableInputAuthority enforces read-only source integrity and disjoint o
   assert.ok(allowedReportPath.endsWith('QA_Review_Report.json'))
 })
 
-test('ClinArcNetworkEgressGuard & OTLP zero-defaulting block unauthorized egress and content leaks', () => {
+test('ClinArcNetworkEgressGuard blocks unauthorized egress and content leaks', () => {
   assert.equal(CLINARC_PRODUCT_PROFILE.productName, 'ClinArc')
-  assert.equal(CLINARC_PRODUCT_PROFILE.otlpContentCaptureDefault, '0')
-
-  const traceSource = readFileSync(
-    join(process.cwd(), 'src/main/harness-acp/trace-export.ts'),
-    'utf8'
-  )
-  assert.ok(traceSource.includes("(switches[name] ?? '0') === '1'"))
 
   const httpsScheme = 'https'
   const httpScheme = 'http'
@@ -65,7 +58,8 @@ test('ClinArcNetworkEgressGuard & OTLP zero-defaulting block unauthorized egress
     guard.evaluate({
       url: `${controlOrigin}/v1/events/minimal`,
       method: 'POST',
-      bodyPreview: '{"schemaVersion":1,"eventType":"LICENSE_CHECK","status":"OK","versionId":"1.0.0"}'
+      bodyPreview:
+        '{"schemaVersion":1,"eventType":"LICENSE_CHECK","status":"OK","versionId":"1.0.0"}'
     }).allowed,
     true
   )

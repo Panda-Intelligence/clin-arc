@@ -310,7 +310,8 @@ test('LlamaCppOrVllmDisambiguator verifies pypdf multi-line wrapped and hyphen-s
                     status: 'CONFLICT',
                     leftQuote: 'patients aged >= 18 years with serum creatinine <= 2.0 mg/dL',
                     rightQuote: 'patients aged >= 18 years with serum creatinine <= 1.5 mg/dL',
-                    rationale: 'Synopsis allows <= 2.0 mg/dL whereas Eligibility restricts to <= 1.5 mg/dL.'
+                    rationale:
+                      'Synopsis allows <= 2.0 mg/dL whereas Eligibility restricts to <= 1.5 mg/dL.'
                   })
                 }
               }
@@ -322,8 +323,10 @@ test('LlamaCppOrVllmDisambiguator verifies pypdf multi-line wrapped and hyphen-s
   )
 
   const verifiedPdfRes = await pdfSlm.disambiguateAsync({
-    leftText: '[PAGE 4]\nProtocol Synopsis: Male or female patients aged \n≥ 18 years with serum creatinine <= 2.0 mg/dL.',
-    rightText: '[PAGE 22]\n5.1\u00a0 Inclusion Criteria \n1. Male or female patients aged >= 18 years with serum creati-\nnine ≤ 1.5 mg/dL.',
+    leftText:
+      '[PAGE 4]\nProtocol Synopsis: Male or female patients aged \n≥ 18 years with serum creatinine <= 2.0 mg/dL.',
+    rightText:
+      '[PAGE 22]\n5.1\u00a0 Inclusion Criteria \n1. Male or female patients aged >= 18 years with serum creati-\nnine ≤ 1.5 mg/dL.',
     contextCategory: 'INCLUSION_EXCLUSION_ALIGNMENT'
   })
   assert.equal(verifiedPdfRes.quoteVerified, true)
@@ -333,8 +336,10 @@ test('LlamaCppOrVllmDisambiguator verifies pypdf multi-line wrapped and hyphen-s
 
   // Numeric mutation in rightText (1.2 vs 1.5) must still fail closed!
   const mutatedPdfRes = await pdfSlm.disambiguateAsync({
-    leftText: '[PAGE 4]\nProtocol Synopsis: Male or female patients aged \n≥ 18 years with serum creatinine <= 2.0 mg/dL.',
-    rightText: '[PAGE 22]\n5.1\u00a0 Inclusion Criteria \n1. Male or female patients aged >= 18 years with serum creati-\nnine ≤ 1.2 mg/dL.',
+    leftText:
+      '[PAGE 4]\nProtocol Synopsis: Male or female patients aged \n≥ 18 years with serum creatinine <= 2.0 mg/dL.',
+    rightText:
+      '[PAGE 22]\n5.1\u00a0 Inclusion Criteria \n1. Male or female patients aged >= 18 years with serum creati-\nnine ≤ 1.2 mg/dL.',
     contextCategory: 'INCLUSION_EXCLUSION_ALIGNMENT'
   })
   assert.equal(mutatedPdfRes.quoteVerified, false)

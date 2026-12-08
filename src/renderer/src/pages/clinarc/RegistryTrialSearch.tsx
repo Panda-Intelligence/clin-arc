@@ -142,7 +142,7 @@ export function RegistryTrialSearch({
           {t('Search ClinicalTrials.gov')}
         </Button>
       </div>
-      {error && <ErrorNotice inline title={error} />}
+      {error && <ErrorNotice title={error} />}
       {page && (
         <div aria-live="polite" className="grid gap-2">
           <p className="text-sm">

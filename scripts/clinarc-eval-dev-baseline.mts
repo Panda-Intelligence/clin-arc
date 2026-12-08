@@ -1,6 +1,9 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { evaluateConsistencyBundle, loadVersionedRulePack } from '../src/main/clinarc/rules/tristate-engine.ts'
+import {
+  evaluateConsistencyBundle,
+  loadVersionedRulePack
+} from '../src/main/clinarc/rules/tristate-engine.ts'
 
 const packInfo = loadVersionedRulePack(
   join(process.cwd(), 'resources/clinarc-rules/core-consistency-v1.json')
@@ -63,7 +66,12 @@ const devStudies = [
           }
         ]
       },
-      { documentId: 'DEV-ONC-001-ICF', role: 'ICF' as const, parseStatus: 'PARSED_CLEAN' as const, facts: [] }
+      {
+        documentId: 'DEV-ONC-001-ICF',
+        role: 'ICF' as const,
+        parseStatus: 'PARSED_CLEAN' as const,
+        facts: []
+      }
     ]
   },
   {
@@ -118,14 +126,28 @@ const devStudies = [
     fixtureId: 'DEV-CAR-003',
     studyFamily: 'PMC-CC0-CAR-2025-C',
     docs: [
-      { documentId: 'DEV-CAR-003-PROTO', role: 'PROTOCOL' as const, parseStatus: 'PARSED_CLEAN' as const, facts: [] },
-      { documentId: 'DEV-CAR-003-SOA', role: 'SOA' as const, parseStatus: 'PARSE_DEGRADED' as const, facts: [] }
+      {
+        documentId: 'DEV-CAR-003-PROTO',
+        role: 'PROTOCOL' as const,
+        parseStatus: 'PARSED_CLEAN' as const,
+        facts: []
+      },
+      {
+        documentId: 'DEV-CAR-003-SOA',
+        role: 'SOA' as const,
+        parseStatus: 'PARSE_DEGRADED' as const,
+        facts: []
+      }
     ]
   }
 ]
 
-const ledger = JSON.parse(readFileSync(join(process.cwd(), 'docs/clinarc/license-ledger.json'), 'utf8'))
-const allowedDevIds = new Set(ledger.fixturePartitions.dev.map((x: { fixtureId: string }) => x.fixtureId))
+const ledger = JSON.parse(
+  readFileSync(join(process.cwd(), 'docs/clinarc/license-ledger.json'), 'utf8')
+)
+const allowedDevIds = new Set(
+  ledger.fixturePartitions.dev.map((x: { fixtureId: string }) => x.fixtureId)
+)
 
 const lines = [
   '# ClinArc Week 2 Dev Baseline Diagnostic Report',
@@ -147,5 +169,9 @@ for (const study of devStudies) {
 }
 
 mkdirSync(join(process.cwd(), 'docs/clinarc'), { recursive: true })
-writeFileSync(join(process.cwd(), 'docs/clinarc/w2-dev-baseline-report.md'), lines.join('\n'), 'utf8')
+writeFileSync(
+  join(process.cwd(), 'docs/clinarc/w2-dev-baseline-report.md'),
+  lines.join('\n'),
+  'utf8'
+)
 console.log('Generated docs/clinarc/w2-dev-baseline-report.md successfully.')

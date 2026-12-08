@@ -930,7 +930,33 @@ def extract_pmc_protocol_sections(xml_text: str) -> tuple[str, int | None, str, 
     return elig_snippet, enrollment, plain[:1500], table_md
 
 
-def process_split(corpus_dir: Path, out_dir: Path, split: str) -> int:
+DEFAULT_LICENSE_LEDGER = Path(__file__).resolve().parents[3] / "docs" / "clinarc" / "license-ledger.json"
+
+# Each training track maps to exactly one license-ledger `source` prefix.
+TRACK_LEDGER_SOURCES = {
+    "A": "ClinicalTrials.gov",
+    "C": "PubMed Central Open Access",
+    "D": "UK ISRCTN",
+}
+
+
+def resolve_trainable_tracks(ledger_path: Path) -> dict[str, bool]:
+    """Fail-closed: a track trains only when its ledger entry says canTrain == PERMITTED."""
+    permitted = {track: False for track in TRACK_LEDGER_SOURCES}
+    if not ledger_path.is_file():
+        print(f"[License Gate] ledger not found at {ledger_path}; every track is refused.")
+        return permitted
+    entries = json.loads(ledger_path.read_text(encoding="utf-8")).get("entries", [])
+    for track, prefix in TRACK_LEDGER_SOURCES.items():
+        matches = [e for e in entries if str(e.get("source", "")).startswith(prefix)]
+        status = matches[0].get("canTrain") if len(matches) == 1 else "UNRESOLVED"
+        permitted[track] = status == "PERMITTED"
+        if not permitted[track]:
+            print(f"[License Gate] Track {track} ({prefix}) refused: canTrain={status}")
+    return permitted
+
+
+def process_split(corpus_dir: Path, out_dir: Path, split: str, permitted_tracks: dict[str, bool]) -> int:
     written = 0
     out_path = out_dir / f"sft_{split.replace('-', '_')}.jsonl"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -938,7 +964,7 @@ def process_split(corpus_dir: Path, out_dir: Path, split: str) -> int:
     with out_path.open("w", encoding="utf-8") as fout:
         # Track A: ClinicalTrials.gov sanitized JSONL
         ctgov_file = corpus_dir / "track-a-ctgov-json" / f"{split}.jsonl"
-        if ctgov_file.exists():
+        if permitted_tracks.get("A") and ctgov_file.exists():
             with ctgov_file.open("r", encoding="utf-8") as fin:
                 for line in fin:
                     if not line.strip():
@@ -1007,7 +1033,7 @@ def process_split(corpus_dir: Path, out_dir: Path, split: str) -> int:
         # Track C: PMC Open Access CC0/CC-BY full-text study protocols (JATS XML)
         pmc_dir = corpus_dir / "track-c-pmc-oa-cleared"
         pmc_index = pmc_dir / "pmc-protocols-cleared.jsonl"
-        if pmc_index.exists():
+        if permitted_tracks.get("C") and pmc_index.exists():
             with pmc_index.open("r", encoding="utf-8") as fin:
                 for line in fin:
                     if not line.strip():
@@ -1052,7 +1078,7 @@ def process_split(corpus_dir: Path, out_dir: Path, split: str) -> int:
 
         # Track D: UK ISRCTN CC-BY/CC0 JSONL
         isrctn_file = corpus_dir / "track-d-isrctn-cleared" / f"{split}.jsonl"
-        if isrctn_file.exists():
+        if permitted_tracks.get("D") and isrctn_file.exists():
             with isrctn_file.open("r", encoding="utf-8") as fin:
                 for line in fin:
                     if not line.strip():
@@ -1126,10 +1152,12 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True, help="Output directory for sft_*.jsonl")
     parser.add_argument("--balance-rules", action="store_true", default=True, help="Stratify all 8 rules and cap EXTRACT_EMPTY at 12%%")
     parser.add_argument("--max-per-rule", type=int, default=3500, help="Max train samples per rule family when balancing")
+    parser.add_argument("--license-ledger", type=Path, default=DEFAULT_LICENSE_LEDGER, help="ClinArc license-ledger.json; tracks without canTrain=PERMITTED are skipped")
     args = parser.parse_args()
 
+    permitted_tracks = resolve_trainable_tracks(args.license_ledger)
     for split in ("train", "val", "blind-test"):
-        count = process_split(args.corpus, args.out, split)
+        count = process_split(args.corpus, args.out, split, permitted_tracks)
         if args.balance_rules and count > 0:
             out_path = args.out / f"sft_{split.replace('-', '_')}.jsonl"
             raw_records = [json.loads(line) for line in out_path.read_text(encoding="utf-8").splitlines() if line.strip()]

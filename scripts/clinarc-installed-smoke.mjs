@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/explicit-function-return-type -- standalone JavaScript acceptance runner */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
@@ -14,16 +13,20 @@ const sources = join(root, 'sources')
 const output = join(root, 'reviews')
 const files = [
   [
-    'Protocol file path',
+    'Protocol',
     'Protocol.md',
     'Study schedule\n\nAn electrocardiogram will be performed at 4 study visits. N = 120.'
   ],
   [
-    'SoA file path',
+    'Schedule of activities',
     'SoA.csv',
     'Procedure,Screening,C1D1,EOT\n12-Lead ECG,X,X,X\nCore Needle Biopsy,X,-,X\n'
   ],
-  ['ICF file path', 'ICF.md', 'Study visits\n\nYou will attend 2 clinic visits during the study.']
+  [
+    'Informed consent form',
+    'ICF.md',
+    'Study visits\n\nYou will attend 2 clinic visits during the study.'
+  ]
 ]
 const digest = async (path) =>
   createHash('sha256')
@@ -78,18 +81,24 @@ async function exercise() {
   page.on('request', (request) => {
     if (/^https?:/.test(request.url())) networkRequests.push(new URL(request.url()).origin)
   })
+  // First run asks for the reviewer name recorded on every decision.
+  await page.getByRole('textbox', { name: 'Reviewer name', exact: true }).fill('Installed smoke')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   for (const [label, name] of files)
     await page.getByRole('textbox', { name: label, exact: true }).fill(join(sources, name))
-  await page.getByRole('textbox', { name: 'Output directory', exact: true }).fill(output)
+  await page.getByRole('textbox', { name: 'Output folder', exact: true }).fill(output)
   await page.getByRole('button', { name: 'Run pre-check', exact: true }).click()
+  await page.getByRole('radio', { name: 'Confirm issue', exact: true }).click()
   await page
-    .getByRole('textbox', { name: 'Rationale note', exact: true })
+    .getByRole('textbox', { name: 'Note (optional)', exact: true })
     .fill('Confirmed from the source in the installed package.')
-  await page.getByRole('button', { name: 'Confirm issue', exact: true }).click()
+  await page.getByRole('button', { name: 'Record decision', exact: true }).click()
+  await page.getByRole('button', { name: 'Export…', exact: true }).click()
   await page
-    .getByRole('textbox', { name: 'Evidence bundle passphrase (min 8 chars)', exact: true })
+    .getByRole('textbox', { name: 'Evidence bundle passphrase (optional)', exact: true })
     .fill('Synthetic-fixture-passphrase')
-  await page.getByRole('button', { name: 'Export QA report', exact: true }).click()
+  await page.getByRole('button', { name: 'Export report', exact: true }).click()
+  await page.getByText(/files written/).waitFor()
   const [saved] = await page.evaluate(() => window.clinarc.listSessions())
   const snapshot = await page.evaluate(
     (path) => window.clinarc.loadSession({ stateFilePath: path }),

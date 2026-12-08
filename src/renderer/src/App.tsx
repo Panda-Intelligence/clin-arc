@@ -1,13 +1,3 @@
-import { LiteratureRendererProvider } from '@/pages/literature/public/host'
-import { literatureRendererHost } from '@/lib/literature-renderer-host'
-import { ApplicationPresentationHost } from '@/ApplicationPresentationHost'
-import { SessionPackageImportError } from '@/components/SessionPackageImportError'
+import { ClinArcReviewWorkbench } from '@/pages/clinarc/ClinArcReviewWorkbench'
 
-const App = (): React.JSX.Element => (
-  <LiteratureRendererProvider host={literatureRendererHost}>
-    <ApplicationPresentationHost />
-    <SessionPackageImportError />
-  </LiteratureRendererProvider>
-)
-
-export default App
+export const App = (): React.JSX.Element => <ClinArcReviewWorkbench />

@@ -1,121 +1,114 @@
-name: ClinArc CI & Kumo Compliance Gate
+name: ClinArc CI
 
 on:
   push:
     branches:
-      - clinarc-main
+      - clinarc/main
       - 'clinarc/**'
   pull_request:
     branches:
-      - clinarc-main
       - clinarc/main
 
 permissions:
   contents: read
 
 concurrency:
-  group: clinarc-ci-${{ github.workflow }}-${{ github.ref }}
+  group: clinarc-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  clinarc-core-and-offline-audit:
-    name: Local Parser, 8-Rule Engine, Zero-Egress & Blind-Eval Gate
+  desktop:
+    name: Desktop app — types, lint, tests, audits, build
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: package-lock.json
 
-      - name: Install locked desktop test dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install dependencies
+        run: npm ci
 
-      - name: Run all ClinArc desktop & shared unit suites
-        run: find src -name "*.node.test.ts" -print0 | xargs -0 node --test
+      - name: Install control-plane dependencies (its tests run in the node suite)
+        run: npm --prefix cloud-control-plane ci
 
-      - name: Verify sponsor design, trial search, eCOA and review workbench
-        run: ./node_modules/.bin/vitest run src/renderer/src/pages/clinarc
+      - name: Typecheck
+        run: npm run typecheck
 
-      - name: Run runtime zero-egress socket/DNS interceptor & packaging hygiene audit
-        run: node scripts/clinarc-offline-and-package-audit.mjs
+      - name: Lint
+        run: npm run lint
 
-      - name: Run blind-eval batch CLI smoke & partition-leak gate
-        run: node scripts/clinarc-run-blind-eval.mjs --demo
+      - name: Node test suites
+        run: npm run test:node
 
-  control-plane-d1-r2-and-kumo-gate:
-    name: Cloud Control Plane (D1/R2), Kumo Design Audit & Workbench TSX Gate
+      - name: Renderer tests and localization guard
+        run: npm run test:web
+
+      - name: Offline zero-egress and packaging audit
+        run: npm run clinarc:audit-offline
+
+      - name: Blind-eval CLI smoke
+        run: npm run clinarc:blind-eval -- --demo
+
+      - name: Production build
+        run: npx electron-vite build
+
+  control-plane:
+    name: Control plane — types, tests, dashboard build
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloud-control-plane
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: cloud-control-plane/package-lock.json
 
-      - name: Install locked dashboard test types and runner
-        run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
 
-      - name: Install isolated control-plane dependencies
-        run: npm --prefix cloud-control-plane ci
-
-      - name: Run control-plane D1/R2, Ed25519 activation & kumo-design compliance suites
-        run: npm --prefix cloud-control-plane test
-
-      - name: Typecheck control-plane & Kumo dashboard
-        run: npm --prefix cloud-control-plane run typecheck
-
-      - name: Build Kumo control-plane dashboard static assets
-        run: npm --prefix cloud-control-plane run build
-
-      - name: Verify admin identity and operations in the dashboard
-        run: ./node_modules/.bin/vitest run cloud-control-plane/dashboard
-
-      - name: Install browser for sponsor invitation and role checks
-        working-directory: cloud-control-plane
+      - name: Install Chromium for the sponsor workspace browser test
         run: npx playwright install --with-deps chromium
 
-      - name: Verify sponsor invitation, study updates and revocation in Chromium
-        run: npm --prefix cloud-control-plane run test:sponsor-browser
+      - name: Sponsor invitation, study updates and revocation in Chromium
+        run: npm run test:sponsor-browser
         env:
           CI: 'true'
 
-      - name: Verify Electron Preload & ClinArc Review Workbench TSX compilation
-        run: |
-          ./cloud-control-plane/node_modules/.bin/esbuild src/renderer/src/pages/clinarc/ClinArcReviewWorkbench.tsx --loader:.tsx=tsx --jsx=automatic --outfile=/tmp/clinarc-workbench.js
-          ./cloud-control-plane/node_modules/.bin/esbuild src/preload/index.ts --loader:.ts=ts --outfile=/tmp/clinarc-preload.js
-
-  packaged-clinical-desktop:
-    name: Installed ClinArc desktop round trip (macOS)
+  packaged-desktop:
+    name: Packaged ClinArc round trip (macOS)
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
           cache: npm
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: ./node_modules/.bin/install-electron
-      - run: ./node_modules/.bin/electron-vite build --config electron.clinarc.vite.config.ts
-      - name: Package with an ad-hoc identity for the internal smoke
-        # The isolated runner uses only the explicit ad-hoc identity. No signing credentials are supplied.
+
+      - run: npm ci --no-audit --no-fund
+      - run: node node_modules/electron/install.js
+      - run: npx electron-vite build
+
+      - name: Package with an ad-hoc identity (no signing credentials)
         env:
           CSC_FOR_PULL_REQUEST: 'true'
-        run: ./node_modules/.bin/electron-builder --config electron-builder.clinarc.yml --mac --dir --config.mac.identity=- --config.mac.hardenedRuntime=false
-      - name: Verify packaged import, decision, export and cold reopen
+        run: npx electron-builder --config electron-builder.yml --mac --dir --config.mac.identity=- --config.mac.hardenedRuntime=false
+
+      - name: Packaged import, decision, export, cold reopen, study design and references
         shell: bash
         run: |
           app=$(find dist-clinarc -name ClinArc.app -type d -print -quit)

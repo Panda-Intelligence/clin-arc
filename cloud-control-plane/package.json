@@ -8,10 +8,10 @@
     "dev": "node scripts/dev-preview.mjs",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.node.test.ts && vitest run",
+    "pr:all": "node scripts/push-prs-to-clinarc-main.mjs",
     "test:workerd": "npm run build && node --test test/workerd-bindings.mjs",
-    "test:sponsor-browser": "npm run build && node --test test/sponsor-workspace.browser.mjs",
-    "test": "node --test test/*.node.test.ts",
-    "pr:all": "node scripts/push-prs-to-clinarc-main.mjs"
+    "test:sponsor-browser": "npm run build && node --test test/sponsor-workspace.browser.mjs"
   },
   "dependencies": {
     "@cloudflare/kumo": "^2.19.1",
@@ -21,13 +21,16 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.0",
+    "@testing-library/dom": "^10.4.1",
     "@types/node": "^22.19.1",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.1",
+    "jsdom": "^29.1.1",
     "playwright": "1.62.1",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.9.3",
-    "vite": "^7.0.0"
+    "vite": "^7.0.0",
+    "vitest": "^4.1.12"
   }
 }

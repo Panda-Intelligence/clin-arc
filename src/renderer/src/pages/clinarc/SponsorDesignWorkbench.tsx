@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'r
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
+import { Textarea } from '@/components/ui/field'
 import { EcoaCatalogPicker } from './EcoaCatalogPicker'
 import { RegistryTrialSearch } from './RegistryTrialSearch'
 import { ErrorNotice } from '@/components/error-notice'
@@ -260,8 +260,8 @@ export function SponsorDesignWorkbench({
             {t('A valid seat is required to save study changes.')}
           </p>
         )}
-        {!bridge && <ErrorNotice inline title={t('Could not open the local study archive.')} />}
-        {error && <ErrorNotice inline title={error} />}
+        {!bridge && <ErrorNotice title={t('Could not open the local study archive.')} />}
+        {error && <ErrorNotice title={error} />}
         {message && (
           <p role="status" className="text-sm">
             {message}

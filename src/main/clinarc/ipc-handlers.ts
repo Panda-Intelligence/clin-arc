@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname, join, resolve } from 'node:path'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -17,19 +17,33 @@ import {
   type ClinArcRecordDispositionRequest,
   type ClinArcRulePackSyncOutcome,
   type ClinArcRunPreCheckRequest,
+  type ClinArcRuleCoverageRecord,
+  type ClinArcParseDiagnostic,
+  type ClinArcSettings,
+  isReasonCodeAllowed,
   type ClinArcSavedSessionSummary,
   type ClinArcSourceInputItem,
   type ClinArcWorkbenchFinding
 } from '../../shared/clinarc/ipc-contract.ts'
 import { CORE_RULE_CATEGORIES } from '../../shared/clinarc/rule-dsl.ts'
-import { ClinArcSessionStore, replaceLegacyRecoveryFile, type SessionKeyProtector } from './review/session-store.ts'
+import {
+  ClinArcSessionStore,
+  replaceLegacyRecoveryFile,
+  type SessionKeyProtector
+} from './review/session-store.ts'
 import { ImmutableInputAuthority } from './immutable-input-authority.ts'
 import { DesktopLicenseAndRuleUpdater } from './license/desktop-license-and-rule-updater.ts'
 import {
   BUILTIN_CLINICAL_CONCEPTS,
   isInvasiveClinicalProcedure
 } from './parser/clinical-synonyms.ts'
-import { ingestClinicalFileWithPreview } from './parser/file-format-ingest.ts'
+import {
+  ingestClinicalFileSafely,
+  isSupportedClinicalFile,
+  SUPPORTED_CLINICAL_EXTENSIONS
+} from './parser/file-format-ingest.ts'
+import { computeRuleCoverage } from './rules/rule-coverage.ts'
+import type { MinimalCloudEventPayload } from '../../shared/clinarc/contracts.ts'
 import type { OfflineOcrPageProvider } from './parser/pdf-flate-layout-parser.ts'
 import {
   evaluateConsistencyBundle,
@@ -69,6 +83,8 @@ export interface ClinArcNativeDialogPort {
 
 interface PersistedCoordinatorSessionFile {
   readonly schemaVersion: 1
+  readonly ruleCoverage?: readonly ClinArcRuleCoverageRecord[]
+  readonly parseDiagnostics?: readonly ClinArcParseDiagnostic[]
   readonly sessionId: string
   readonly selectedOutputDir?: string
   readonly updatedAtIso: string
@@ -106,6 +122,8 @@ interface ActiveClinArcSession {
   readonly irBundles: readonly DocumentFactIrBundle[]
   readonly documentPreviews: readonly ClinArcDocumentPreviewModel[]
   readonly findingsMap: Map<string, ClinArcWorkbenchFinding>
+  readonly ruleCoverage: readonly ClinArcRuleCoverageRecord[]
+  readonly parseDiagnostics: readonly ClinArcParseDiagnostic[]
 }
 
 export class ClinArcMainCoordinator {
@@ -118,6 +136,8 @@ export class ClinArcMainCoordinator {
   readonly #slmLifecycle: LlamaServerLifecycleOwner
   #slmAutoManaged = false
   #slmDisambiguator: LlamaCppOrVllmDisambiguator
+  #appVersion?: string
+  #eventSink?: (event: MinimalCloudEventPayload) => void
 
   constructor(
     options?:
@@ -137,6 +157,12 @@ export class ClinArcMainCoordinator {
           appVersion?: string
           enforceActivationGate?: boolean
           clockNowSec?: () => number
+          defaultControlPlaneOrigin?: string
+          lockControlPlaneOrigin?: boolean
+          allowTrustOnFirstUse?: boolean
+          licensingMode?: 'LICENSED' | 'EVALUATION'
+          /** Receives content-free rule/status counters after each pre-check. */
+          eventSink?: (event: MinimalCloudEventPayload) => void
         }
   ) {
     if (typeof options === 'string') {
@@ -162,12 +188,21 @@ export class ClinArcMainCoordinator {
           pinnedControlPlaneOrigin: options?.pinnedControlPlaneOrigin,
           appVersion: options?.appVersion,
           enforceActivationGate: options?.enforceActivationGate,
-          clockNowSec: options?.clockNowSec
+          clockNowSec: options?.clockNowSec,
+          defaultControlPlaneOrigin: options?.defaultControlPlaneOrigin,
+          lockControlPlaneOrigin: options?.lockControlPlaneOrigin,
+          allowTrustOnFirstUse: options?.allowTrustOnFirstUse,
+          licensingMode: options?.licensingMode
         })
+      this.#appVersion = options?.appVersion
+      this.#eventSink = options?.eventSink
     }
-    this.#store = new ClinArcSessionStore(this.#sessionIndexDir,
-      typeof options === 'object' ? options.sessionKeyProtector : undefined)
-    const slmOpts = typeof options === 'object' && options !== null ? options.slmLifecycleOptions : undefined
+    this.#store = new ClinArcSessionStore(
+      this.#sessionIndexDir,
+      typeof options === 'object' ? options.sessionKeyProtector : undefined
+    )
+    const slmOpts =
+      typeof options === 'object' && options !== null ? options.slmLifecycleOptions : undefined
     this.#slmLifecycle = new LlamaServerLifecycleOwner({
       storageDir: slmOpts?.storageDir ?? join(this.#sessionIndexDir, 'slm-runtime'),
       binaryPath: slmOpts?.binaryPath,
@@ -193,7 +228,6 @@ export class ClinArcMainCoordinator {
       { fetchFn: this.#slmFetchFn }
     )
   }
-
 
   async getSlmStatus(): Promise<ClinArcSlmStatus> {
     const cfg = this.#slmDisambiguator.config
@@ -343,6 +377,21 @@ export class ClinArcMainCoordinator {
     if (req.sources.length === 0) {
       throw new Error('At least one clinical source file (Protocol / SoA / ICF) is required.')
     }
+    if (!req.outputDir?.trim()) {
+      throw new Error('OUTPUT_DIR_REQUIRED: Choose an output folder before running the pre-check.')
+    }
+    if (!req.actorAlias?.trim()) {
+      throw new Error(
+        'REVIEWER_REQUIRED: Set a reviewer name in Settings before running the pre-check.'
+      )
+    }
+    for (const src of req.sources) {
+      if (!isSupportedClinicalFile(src.filePath)) {
+        throw new Error(
+          `UNSUPPORTED_FILE_TYPE: ${src.role} file "${src.filePath}" is not a supported type (${SUPPORTED_CLINICAL_EXTENSIONS.join(', ')}).`
+        )
+      }
+    }
     let authority = new ImmutableInputAuthority(req.outputDir)
     const selectedOutputDir = authority.outputRoot
     const sourceDir = dirname(req.sources[0].filePath)
@@ -364,7 +413,7 @@ export class ClinArcMainCoordinator {
 
     for (const src of req.sources) {
       const lease = authority.registerReadOnlySource(src.documentId, src.role, src.filePath)
-      const { ir, preview } = ingestClinicalFileWithPreview({
+      const { ir, preview } = ingestClinicalFileSafely({
         documentId: lease.documentId,
         documentRole: src.role,
         versionId: `sha256:${lease.sha256}`,
@@ -386,6 +435,8 @@ export class ClinArcMainCoordinator {
       documentId: ir.documentId,
       role: ir.documentRole as 'PROTOCOL' | 'SOA' | 'ICF',
       parseStatus: ir.parseStatus,
+      sha256: ir.sha256,
+      versionId: ir.versionId,
       facts: ir.facts.map((f) => ({
         key: f.procedureKey,
         visitLabel: f.visitLabel,
@@ -452,9 +503,26 @@ export class ClinArcMainCoordinator {
         rulePackSha256: rf.rulePackSha256,
         remediationGuidance: rf.remediationGuidance,
         verbatimQuotes: rf.evidence.map((e) => e.verbatimQuote),
-        anchors
+        anchors,
+        category: rf.category,
+        severity: rf.severity
       })
     }
+
+    const ruleCoverage = computeRuleCoverage(packInfo.pack, ruleDocs, rawFindings)
+    const parseDiagnostics: ClinArcParseDiagnostic[] = irBundles.flatMap((ir) =>
+      ir.diagnostics.map((d) => ({
+        documentId: ir.documentId,
+        role: ir.documentRole as 'PROTOCOL' | 'SOA' | 'ICF',
+        status: d.status,
+        reasonCode: d.reasonCode,
+        startPage: d.pageRange.startPage,
+        endPage: d.pageRange.endPage,
+        ...(d.sectionHeading ? { sectionHeading: d.sectionHeading } : {}),
+        ...(d.tableId ? { tableId: d.tableId } : {}),
+        message: d.message
+      }))
+    )
 
     const requestedId = this.#legacySummaries().some((item) => item.sessionId === req.sessionId)
       ? req.sessionId + '-' + randomUUID()
@@ -482,22 +550,66 @@ export class ClinArcMainCoordinator {
       inputDigests,
       irBundles,
       documentPreviews,
-      findingsMap
+      findingsMap,
+      ruleCoverage,
+      parseDiagnostics
     }
-    return this.#commitSession(session, (next) => this.#snapshotOf(next))
+    const snapshot = this.#commitSession(session, (next) => this.#snapshotOf(next))
+    this.#emitRuleCounters(packInfo.pack.rulePackVersion, rawFindings, irBundles)
+    return snapshot
+  }
+
+  #emitRuleCounters(
+    rulePackVersion: string,
+    findings: ReadonlyArray<{ readonly ruleId: string; readonly state: string }>,
+    irBundles: readonly DocumentFactIrBundle[]
+  ): void {
+    if (!this.#eventSink) return
+    const versionId = rulePackVersion.replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 64)
+    try {
+      for (const f of findings.slice(0, 200)) {
+        this.#eventSink({
+          schemaVersion: 1,
+          eventType: 'RULE_STATUS_COUNTER',
+          ruleId: f.ruleId,
+          status: f.state as MinimalCloudEventPayload['status'],
+          versionId
+        })
+      }
+      for (const ir of irBundles) {
+        if (ir.parseStatus === 'PARSED_CLEAN') continue
+        this.#eventSink({
+          schemaVersion: 1,
+          eventType: 'RULE_STATUS_COUNTER',
+          status: ir.parseStatus,
+          versionId
+        })
+      }
+    } catch {
+      // Counters are best-effort and never block a review.
+    }
   }
 
   recordDisposition(req: ClinArcRecordDispositionRequest): ClinArcPreCheckSnapshot {
     if (this.#licenseManager.getStatus().readOnlyDegraded) {
-      throw new Error('LICENSE_LEASE_EXPIRED_READ_ONLY: Activate or refresh your license to record a review decision.')
+      throw new Error(
+        'LICENSE_READ_ONLY: Activate or refresh your license to record a review decision.'
+      )
+    }
+    if (req.reasonCode !== undefined && !isReasonCodeAllowed(req.action, req.reasonCode)) {
+      throw new Error(
+        `REASON_CODE_INVALID: ${req.reasonCode} is not a valid reason for ${req.action}.`
+      )
     }
     const session = this.#requireSession(req.sessionId)
     return this.#commitSession(session, (next) => {
       const updated = next.reviewOwner.recordDisposition({
         findingId: req.findingId,
         action: req.action,
+        reasonCode: req.reasonCode,
         rationale: req.rationale,
-        actorAlias: req.actorAlias
+        actorAlias: req.actorAlias,
+        elapsedMs: req.elapsedMs
       })
       const prev = next.findingsMap.get(req.findingId)
       if (prev) {
@@ -505,8 +617,11 @@ export class ClinArcMainCoordinator {
           ...prev,
           disposition: updated.disposition,
           reviewerRationale: updated.reviewerRationale,
+          reviewReasonCode: updated.reviewReasonCode as ClinArcWorkbenchFinding['reviewReasonCode'],
           reviewedBy: updated.reviewedBy,
-          reviewedAtIso: updated.reviewedAtIso
+          reviewedAtIso: updated.reviewedAtIso,
+          reviewElapsedMs: updated.reviewElapsedMs,
+          reviewDecisionCount: updated.reviewDecisionCount
         })
       }
       return this.#snapshotOf(next)
@@ -520,18 +635,24 @@ export class ClinArcMainCoordinator {
   }): ClinArcExportOutcome {
     const session = this.#requireSession(req.sessionId)
     return this.#commitSession(session, (next) => {
+      // The evidence bundle is only useful if someone can open it later, so it is written only
+      // when the reviewer supplies a passphrase.
       const cleanPassphrase = req.passphrase?.trim()
-      const keyInput =
-        cleanPassphrase && cleanPassphrase.length > 0
-          ? { passphrase: cleanPassphrase }
-          : randomBytes(32)
-
-      const textExports = next.reviewOwner.exportQaReviewReport(req.actorAlias, keyInput)
+      const keyInput = cleanPassphrase ? { passphrase: cleanPassphrase } : undefined
+      const context = {
+        appVersion: this.#appVersion,
+        rulePackVersion: next.rulePackVersion,
+        rulePackSha256: next.rulePackSha256,
+        ruleCoverage: next.ruleCoverage,
+        parseDiagnostics: next.parseDiagnostics
+      }
+      const textExports = next.reviewOwner.exportQaReviewReport(req.actorAlias, keyInput, context)
       const ooxmlExports = exportOoxmlQaReviewReports({
         outputDir: next.authority.outputRoot,
         inputDigests: next.inputDigests,
         findings: next.reviewOwner.toPersistedSnapshot().findings,
-        events: next.reviewOwner.events
+        events: next.reviewOwner.events,
+        context
       })
       return {
         outputDir: next.authority.outputRoot,
@@ -544,7 +665,7 @@ export class ClinArcMainCoordinator {
           ...(textExports.encryptedBundlePath ? [textExports.encryptedBundlePath] : [])
         ],
         encryptedBundlePath: textExports.encryptedBundlePath,
-        keyDerivation: textExports.keyDerivation
+        ...(textExports.encryptedBundlePath ? { keyDerivation: 'scrypt-passphrase' as const } : {})
       }
     })
   }
@@ -569,25 +690,32 @@ export class ClinArcMainCoordinator {
     }
     if (!Array.isArray(items)) return []
     // A damaged legacy entry must never prevent opening a verified modern checkpoint.
-    return items.filter((item) =>
-      typeof item?.sessionId === 'string' &&
-      typeof item.outputDir === 'string' &&
-      typeof item.stateFilePath === 'string' &&
-      typeof item.updatedAtIso === 'string' &&
-      typeof item.latestEventHash === 'string' &&
-      Number.isInteger(item.findingCount) &&
-      Number.isInteger(item.pendingCount) &&
-      Array.isArray(item.roles) &&
-      item.roles.every((role: unknown) => role === 'PROTOCOL' || role === 'SOA' || role === 'ICF') &&
-      existsSync(item.stateFilePath))
+    return items.filter(
+      (item) =>
+        typeof item?.sessionId === 'string' &&
+        typeof item.outputDir === 'string' &&
+        typeof item.stateFilePath === 'string' &&
+        typeof item.updatedAtIso === 'string' &&
+        typeof item.latestEventHash === 'string' &&
+        Number.isInteger(item.findingCount) &&
+        Number.isInteger(item.pendingCount) &&
+        Array.isArray(item.roles) &&
+        item.roles.every(
+          (role: unknown) => role === 'PROTOCOL' || role === 'SOA' || role === 'ICF'
+        ) &&
+        existsSync(item.stateFilePath)
+    )
   }
 
   listSessions(): readonly ClinArcSavedSessionSummary[] {
     const saved = this.#store.summaries()
     const migrated = new Set(saved.map((item) => item.stateFilePath))
-    return [...saved, ...this.#legacySummaries().filter((item) =>
-      !migrated.has(this.#store.legacyPath(item.stateFilePath)))]
-      .sort((a, b) => b.updatedAtIso.localeCompare(a.updatedAtIso))
+    return [
+      ...saved,
+      ...this.#legacySummaries().filter(
+        (item) => !migrated.has(this.#store.legacyPath(item.stateFilePath))
+      )
+    ].sort((a, b) => b.updatedAtIso.localeCompare(a.updatedAtIso))
   }
 
   loadSession(req: { stateFilePath: string }): ClinArcPreCheckSnapshot {
@@ -597,10 +725,15 @@ export class ClinArcMainCoordinator {
       throw new Error('Unregistered legacy ClinArc session file.')
     }
     const stateFilePath = isLegacy ? this.#store.legacyPath(path) : path
-    const migrated = isLegacy && this.#store.summaries().some((item) => item.stateFilePath === stateFilePath)
-    const checkpoint = !isLegacy || migrated
-      ? this.#store.read(stateFilePath)
-      : { state: JSON.parse(readFileSync(path, 'utf8')) as PersistedCoordinatorSessionFile, revision: 0 }
+    const migrated =
+      isLegacy && this.#store.summaries().some((item) => item.stateFilePath === stateFilePath)
+    const checkpoint =
+      !isLegacy || migrated
+        ? this.#store.read(stateFilePath)
+        : {
+            state: JSON.parse(readFileSync(path, 'utf8')) as PersistedCoordinatorSessionFile,
+            revision: 0
+          }
     const { state: data, revision } = checkpoint
     if (data.schemaVersion !== 1 || !data.sessionId) {
       throw new Error('Invalid persisted ClinArc session file.')
@@ -637,10 +770,15 @@ export class ClinArcMainCoordinator {
       inputDigests: data.inputDigests,
       irBundles: data.irBundles,
       documentPreviews: data.documentPreviews,
-      findingsMap
+      findingsMap,
+      ruleCoverage: data.ruleCoverage ?? [],
+      parseDiagnostics: data.parseDiagnostics ?? []
     }
     if (isLegacy) {
-      if (basename(path) !== 'ClinArc_Session_State.json' || dirname(path) !== authority.outputRoot) {
+      if (
+        basename(path) !== 'ClinArc_Session_State.json' ||
+        dirname(path) !== authority.outputRoot
+      ) {
         throw new Error('Legacy session path does not match its recorded output directory.')
       }
       if (!migrated) {
@@ -648,11 +786,35 @@ export class ClinArcMainCoordinator {
         replaceLegacyRecoveryFile(path)
         return snapshot
       }
-      const old = JSON.parse(readFileSync(path, 'utf8')) as { schemaVersion?: number; sessionId?: string }
-      if (old.schemaVersion === 1 && old.sessionId === data.sessionId) replaceLegacyRecoveryFile(path)
+      const old = JSON.parse(readFileSync(path, 'utf8')) as {
+        schemaVersion?: number
+        sessionId?: string
+      }
+      if (old.schemaVersion === 1 && old.sessionId === data.sessionId)
+        replaceLegacyRecoveryFile(path)
     }
     this.#sessions.set(restored.sessionId, restored)
     return this.#snapshotOf(restored)
+  }
+
+  /** Deletes a saved review round's checkpoint. Exported reports in the output folder are kept. */
+  deleteSession(req: { stateFilePath: string }): readonly ClinArcSavedSessionSummary[] {
+    const path = resolve(req.stateFilePath)
+    if (!this.#store.isManaged(path)) {
+      throw new Error(
+        'SESSION_NOT_REGISTERED: Open a legacy session once to migrate it before deleting it.'
+      )
+    }
+    for (const [id, session] of this.#sessions) {
+      if (resolve(session.stateFilePath) === path) this.#sessions.delete(id)
+    }
+    this.#store.remove(path)
+    return this.listSessions()
+  }
+
+  /** Output folder of an open session, for revealing it in the file manager. */
+  outputDirOf(sessionId: string): string {
+    return this.#requireSession(sessionId).authority.outputRoot
   }
 
   exportEdcDraft(req: { sessionId: string; studyOid: string }): ClinArcExportOutcome {
@@ -813,7 +975,9 @@ export class ClinArcMainCoordinator {
     const next: ActiveClinArcSession = {
       ...session,
       revision: session.revision + 1,
-      reviewOwner: HumanReviewSessionOwner.fromPersistedSnapshot(session.reviewOwner.toPersistedSnapshot()),
+      reviewOwner: HumanReviewSessionOwner.fromPersistedSnapshot(
+        session.reviewOwner.toPersistedSnapshot()
+      ),
       findingsMap: new Map(session.findingsMap)
     }
     const result = this.#store.commit(session.stateFilePath, session.revision, () => {
@@ -831,6 +995,8 @@ export class ClinArcMainCoordinator {
         inputDigests: next.inputDigests,
         irBundles: next.irBundles,
         documentPreviews: next.documentPreviews,
+        ruleCoverage: next.ruleCoverage,
+        parseDiagnostics: next.parseDiagnostics,
         workbenchFindings: findings,
         reviewOwner: next.reviewOwner.toPersistedSnapshot()
       }
@@ -867,17 +1033,56 @@ export class ClinArcMainCoordinator {
       findings: Array.from(session.findingsMap.values()),
       documentPreviews: session.documentPreviews,
       sources: session.sources,
+      ruleCoverage: session.ruleCoverage,
+      parseDiagnostics: session.parseDiagnostics,
       latestEventHash: session.reviewOwner.events.at(-1)?.eventHash ?? '',
       eventCount: session.reviewOwner.events.length
     }
   }
 }
 
+export interface ClinArcHostPorts {
+  /** Opens a folder in the system file manager. */
+  readonly openPath?: (path: string) => Promise<string>
+  readonly settings?: {
+    get: () => ClinArcSettings
+    update: (patch: Partial<ClinArcSettings>) => ClinArcSettings
+  }
+}
+
 export function registerClinArcIpcHandlers(
   handle: (channel: string, listener: (_event: unknown, payload: never) => unknown) => void,
   coordinator = new ClinArcMainCoordinator(),
-  dialogPort?: ClinArcNativeDialogPort
+  dialogPort?: ClinArcNativeDialogPort,
+  hostPorts: ClinArcHostPorts = {}
 ): void {
+  handle(CLINARC_IPC_CHANNELS.revealOutputDir, async (_ev, req: { sessionId: string }) => {
+    const error = await hostPorts.openPath?.(coordinator.outputDirOf(req.sessionId))
+    if (error) throw new Error(error)
+  })
+  handle(CLINARC_IPC_CHANNELS.deleteSession, (_ev, req: { stateFilePath: string }) =>
+    coordinator.deleteSession(req)
+  )
+  handle(CLINARC_IPC_CHANNELS.getSettings, () => {
+    if (!hostPorts.settings) throw new Error('Settings are unavailable in this environment.')
+    return hostPorts.settings.get()
+  })
+  handle(CLINARC_IPC_CHANNELS.updateSettings, (_ev, req: Partial<ClinArcSettings>) => {
+    if (!hostPorts.settings) throw new Error('Settings are unavailable in this environment.')
+    return hostPorts.settings.update(req)
+  })
+  handle(CLINARC_IPC_CHANNELS.pickEvidenceBundle, async () => {
+    if (!dialogPort) return { canceled: true, filePath: null }
+    const res = await dialogPort.showOpenDialog({
+      title: 'Select a ClinArc evidence bundle',
+      properties: ['openFile'],
+      filters: [{ name: 'ClinArc evidence bundle', extensions: ['json'] }]
+    })
+    return {
+      canceled: res.canceled || res.filePaths.length === 0,
+      filePath: res.filePaths[0] ?? null
+    }
+  })
   handle(CLINARC_IPC_CHANNELS.runPreCheck, (_ev, req: ClinArcRunPreCheckRequest) =>
     coordinator.runPreCheck(req)
   )
@@ -932,7 +1137,7 @@ export function registerClinArcIpcHandlers(
         filters: [
           {
             name: 'Clinical Documents',
-            extensions: ['pdf', 'docx', 'xlsx', 'csv', 'tsv', 'md', 'txt']
+            extensions: SUPPORTED_CLINICAL_EXTENSIONS.map((ext) => ext.slice(1))
           }
         ]
       })

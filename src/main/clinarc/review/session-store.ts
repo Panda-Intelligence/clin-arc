@@ -199,6 +199,12 @@ export class ClinArcSessionStore<T> {
     })
   }
 
+  /** Deletes a managed checkpoint database and its SQLite side files. */
+  remove(path: string): void {
+    if (!this.isManaged(path)) throw new Error('Only managed review rounds can be deleted.')
+    for (const suffix of ['', '-wal', '-shm', '-journal']) rmSync(path + suffix, { force: true })
+  }
+
   summaries(): ClinArcSavedSessionSummary[] {
     if (!existsSync(this.#dir)) return []
     const paths = readdirSync(this.#dir)
