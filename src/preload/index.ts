@@ -1,6 +1,7 @@
 // Exposes only the typed ClinArc bridge to the sandboxed renderer.
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import {
+  CLINARC_ACTIVATION_LINK_EVENT,
   CLINARC_IPC_CHANNELS,
   designChannels,
   type ClinArcBridgeApi
@@ -38,6 +39,19 @@ const clinarcBridge: ClinArcBridgeApi = {
   pickEvidenceBundle: () => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.pickEvidenceBundle),
   getSettings: () => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.getSettings),
   updateSettings: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.updateSettings, req),
+  openPurchasePage: () => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.openPurchasePage),
+  openBillingPortal: () => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.openBillingPortal),
+  onActivationLink: (listener) => {
+    const handler = (_event: unknown, code: unknown): void => {
+      if (typeof code === 'string') listener(code)
+    }
+    ipcRenderer.on(CLINARC_ACTIVATION_LINK_EVENT, handler)
+    // A link that launched the app may have arrived before this subscription existed.
+    void ipcRenderer
+      .invoke(CLINARC_IPC_CHANNELS.takeActivationCode)
+      .then((code: unknown) => handler(undefined, code))
+    return () => ipcRenderer.removeListener(CLINARC_ACTIVATION_LINK_EVENT, handler)
+  },
   resolveDroppedFilePath: (file) => webUtils.getPathForFile(file)
 }
 

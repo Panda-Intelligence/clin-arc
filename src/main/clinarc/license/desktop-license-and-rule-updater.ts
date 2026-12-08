@@ -409,6 +409,52 @@ export class DesktopLicenseAndRuleUpdater {
     }
   }
 
+  /** Public pricing page of the configured control plane (licensed builds only). */
+  purchasePageUrl(): string {
+    this.#assertLicensingAvailable()
+    return `${this.#resolveOrigin(this.#readPersistedState())}/pricing`
+  }
+
+  /**
+   * Asks the control plane for a Stripe customer-portal URL, proving this computer holds an
+   * activated seat (the same proof as lease refresh). Returns only billing.stripe.com URLs.
+   */
+  async billingPortalUrl(): Promise<string> {
+    this.#assertLicensingAvailable()
+    const state = this.#readPersistedState()
+    const subscriptionId = state.subscriptionId ?? state.lease?.subscriptionId
+    if (!subscriptionId || !state.seatId) {
+      throw new Error('BILLING_REQUIRES_ACTIVATION: Activate this computer first.')
+    }
+    const origin = this.#resolveOrigin(state)
+    const bodyText = JSON.stringify({
+      subscriptionId,
+      seatId: state.seatId,
+      deviceFingerprintSha256: this.deviceFingerprintSha256
+    })
+    const targetUrl = `${origin}/v1/billing/portal`
+    this.#assertEgressAllowed(origin, { url: targetUrl, method: 'POST', bodyPreview: bodyText })
+    const resp = await this.#fetchFn(targetUrl, {
+      method: 'POST',
+      redirect: 'error',
+      headers: { 'content-type': 'application/json' },
+      body: bodyText
+    })
+    const data = (await resp.json().catch(() => ({}))) as { url?: unknown; error?: unknown }
+    if (!resp.ok) {
+      const code = typeof data.error === 'string' ? data.error : `HTTP_${resp.status}`
+      throw new Error(
+        code === 'BILLING_NOT_SELF_SERVE'
+          ? 'BILLING_NOT_SELF_SERVE: This license is billed by invoice. Write to support@clinarc.io.'
+          : `BILLING_PORTAL_FAILED: ${code}`
+      )
+    }
+    if (typeof data.url !== 'string' || !data.url.startsWith('https://billing.stripe.com/')) {
+      throw new Error('BILLING_PORTAL_FAILED: unexpected portal address')
+    }
+    return data.url
+  }
+
   async syncSignedRulePack(options?: {
     readonly controlPlaneOrigin?: string
     readonly targetVersion?: string

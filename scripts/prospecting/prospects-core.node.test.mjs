@@ -8,17 +8,30 @@ const study = (nctId, sponsor, country, extra = {}) =>
       identificationModule: { nctId, briefTitle: `Study ${nctId}` },
       sponsorCollaboratorsModule: { leadSponsor: { name: sponsor } },
       designModule: { phases: ['PHASE2'] },
-      statusModule: { overallStatus: extra.status ?? 'RECRUITING', studyFirstPostDateStruct: { date: '2026-06-01' } },
+      statusModule: {
+        overallStatus: extra.status ?? 'RECRUITING',
+        studyFirstPostDateStruct: { date: '2026-06-01' }
+      },
       contactsLocationsModule: { locations: [{ country }] }
     },
     ...(extra.docs
-      ? { documentSection: { largeDocumentModule: { largeDocs: [{ hasProtocol: true, hasIcf: true }] } } }
+      ? {
+          documentSection: {
+            largeDocumentModule: { largeDocs: [{ hasProtocol: true, hasIcf: true }] }
+          }
+        }
       : {})
   })
 
 test('keeps only sponsors with a study in the target region', () => {
-  const rows = rankSponsors([study('NCT1', 'Acme Bio', 'Germany'), study('NCT2', 'Far Co', 'Japan')])
-  assert.deepEqual(rows.map((r) => r.sponsor), ['Acme Bio'])
+  const rows = rankSponsors([
+    study('NCT1', 'Acme Bio', 'Germany'),
+    study('NCT2', 'Far Co', 'Japan')
+  ])
+  assert.deepEqual(
+    rows.map((r) => r.sponsor),
+    ['Acme Bio']
+  )
 })
 
 test('ranks small sponsors with public protocol and ICF first', () => {
@@ -26,7 +39,10 @@ test('ranks small sponsors with public protocol and ICF first', () => {
     study('NCT1', 'Big Pharma', 'United Kingdom'),
     study('NCT2', 'Small Bio', 'Spain', { docs: true })
   ]
-  const totals = new Map([['Big Pharma', 400], ['Small Bio', 2]])
+  const totals = new Map([
+    ['Big Pharma', 400],
+    ['Small Bio', 2]
+  ])
   const rows = rankSponsors(studies, { sponsorTotals: totals })
   assert.equal(rows[0].sponsor, 'Small Bio')
   assert.equal(rows[0].conciergeReady, 'NCT2')

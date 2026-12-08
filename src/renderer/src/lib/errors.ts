@@ -53,6 +53,14 @@ export function describeError(t: TFunction, error: unknown): UserFacingError {
       'This computer needs to be activated again with a new code.'
     ),
     SEAT_NOT_ACTIVE_REACTIVATE: t('This seat is no longer active. Activate again with a new code.'),
+    BILLING_REQUIRES_ACTIVATION: t('Activate this computer before managing the subscription.'),
+    BILLING_NOT_SELF_SERVE: t(
+      'This license is billed by invoice. Write to support@clinarc.io to change it.'
+    ),
+    BILLING_PORTAL_FAILED: t(
+      'Subscription management could not be opened. Try again or write to support@clinarc.io.'
+    ),
+    PURCHASE_UNAVAILABLE: t('Online purchase is not available in this build.'),
     RULE_PACK_ED25519_SIGNATURE_INVALID: t(
       'The rule pack update failed its signature check and was not installed.'
     )

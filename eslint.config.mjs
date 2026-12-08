@@ -36,7 +36,9 @@ export default defineConfig(
     }
   },
   {
-    files: ['**/*.{mjs,mts}'],
+    // Plain JavaScript (scripts and the browser-only protocol-review-studio prototype) cannot carry
+    // TypeScript return-type annotations.
+    files: ['**/*.{mjs,mts}', 'protocol-review-studio/**/*.js'],
     rules: { '@typescript-eslint/explicit-function-return-type': 'off' }
   },
   eslintConfigPrettier
