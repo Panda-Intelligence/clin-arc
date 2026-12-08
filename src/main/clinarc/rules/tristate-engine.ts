@@ -343,20 +343,29 @@ export function evaluateConsistencyBundle(
         if (checkedInvasive.has(sKey)) continue
         checkedInvasive.add(sKey)
         const disclosed = icf.facts.some((f) => normKey(f.key) === sKey)
-        if (!disclosed) {
-          findings.push(
-            buildFinding(
-              nextId(),
-              rule,
-              packInfo.sha256,
-              'CONFLICT',
-              'PARSED_CLEAN',
-              `Invasive procedure "${sf.key}" scheduled in SoA is missing from ICF disclosures.`,
-              'Participant-facing ICF omits a scheduled invasive procedure.',
-              [sf.evidence]
-            )
+        if (disclosed) continue
+        // For blood-based procedures the invasive step is the draw itself. ICFs describe its
+        // purpose in lay terms ("how much study drug is in your blood"), so a named purpose is
+        // not reliably matchable; only an ICF that never mentions blood sampling is a conflict.
+        const bloodBased = BLOOD_BASED_PROCEDURE_KEYS.has(sKey)
+        const bloodDisclosed =
+          bloodBased && icf.facts.some((f) => BLOOD_DRAW_DISCLOSURE.test(f.evidence.verbatimQuote))
+        findings.push(
+          buildFinding(
+            nextId(),
+            rule,
+            packInfo.sha256,
+            bloodDisclosed ? 'NEEDS_HUMAN_VERIFICATION' : 'CONFLICT',
+            'PARSED_CLEAN',
+            bloodDisclosed
+              ? `Check that the ICF explains "${sf.key}": the ICF describes blood draws, but this purpose was not recognised.`
+              : `Invasive procedure "${sf.key}" scheduled in SoA is missing from ICF disclosures.`,
+            bloodDisclosed
+              ? 'The ICF discloses blood sampling in general; whether it covers this purpose needs a reader.'
+              : 'Participant-facing ICF omits a scheduled invasive procedure.',
+            [sf.evidence]
           )
-        }
+        )
       }
       continue
     }
@@ -476,15 +485,27 @@ export function evaluateConsistencyBundle(
 
         const soaMatches = soa.facts.filter((sf) => normKey(sf.key) === pKey)
         if (pf.expectedCount !== undefined && soaMatches.length !== pf.expectedCount) {
+          // A column such as "Cycle 2-6 Day 1" or "q12 weeks" is one cell but several visits, so a
+          // cell count only proves a mismatch when no matched column repeats.
+          // Counts from a schedule recovered out of protocol tables, or with no matching row at
+          // all, are leads for a reader rather than proof.
+          const countable =
+            soaMatches.length > 0 &&
+            !soa.derivedFromProtocol &&
+            !soaMatches.some((m) => isRecurringVisitLabel(m.visitLabel))
           findings.push(
             buildFinding(
               nextId(),
               rule,
               packInfo.sha256,
-              'CONFLICT',
+              countable ? 'CONFLICT' : 'NEEDS_HUMAN_VERIFICATION',
               'PARSED_CLEAN',
-              `Procedure frequency mismatch for "${pf.key}": Protocol states ${pf.expectedCount} scheduled assessment(s), whereas SoA schedules ${soaMatches.length}.`,
-              'Deterministic count mismatch between Protocol prose and canonicalized SoA rows.',
+              countable
+                ? `Procedure frequency mismatch for "${pf.key}": Protocol states ${pf.expectedCount} scheduled assessment(s), whereas SoA schedules ${soaMatches.length}.`
+                : `Check the frequency of "${pf.key}": Protocol states ${pf.expectedCount} assessment(s); the SoA marks ${soaMatches.length} column(s), some of which repeat.`,
+              countable
+                ? 'Deterministic count mismatch between Protocol prose and canonicalized SoA rows.'
+                : 'Repeating SoA columns stand for several visits, so the counts cannot be compared directly.',
               [pf.evidence, ...soaMatches.map((m) => m.evidence)]
             )
           )
@@ -492,7 +513,11 @@ export function evaluateConsistencyBundle(
           pf.expectedCount === undefined &&
           pf.isProcedureMention &&
           soa.facts.length > 0 &&
-          soaMatches.length === 0
+          soaMatches.length === 0 &&
+          // Background, safety and rationale sections mention procedures without scheduling
+          // them; only a statement that schedules the procedure at a time point is a lead.
+          SCHEDULING_STATEMENT.test(pf.evidence.verbatimQuote) &&
+          SCHEDULE_TIME_POINT.test(pf.evidence.verbatimQuote)
         ) {
           // Absence is only provable against a complete, dedicated SoA. A schedule recovered from
           // protocol tables, or a partly parsed SoA, may simply have missed the row.
@@ -572,15 +597,23 @@ export function evaluateConsistencyBundle(
       ) {
         const refEvidence =
           explicitRefVisitFact?.evidence ?? soa?.facts.find((f) => Boolean(f.visitLabel))?.evidence
+        // Counting SoA columns gives the visit total only when no column stands for repeated visits.
+        const countable =
+          explicitRefVisitFact !== undefined ||
+          ![...distinctSoaVisits].some((label) => isRecurringVisitLabel(label))
         findings.push(
           buildFinding(
             nextId(),
             rule,
             packInfo.sha256,
-            'CONFLICT',
+            countable ? 'CONFLICT' : 'NEEDS_HUMAN_VERIFICATION',
             'PARSED_CLEAN',
-            `Participant visit burden mismatch: SoA/Protocol schedules ${refVisitCount} clinic visits, whereas ICF states ${icfVisitFact.totalVisits} visits.`,
-            'Disclosed clinic visit count in ICF diverges from scheduled study visits.',
+            countable
+              ? `Participant visit burden mismatch: SoA/Protocol schedules ${refVisitCount} clinic visits, whereas ICF states ${icfVisitFact.totalVisits} visits.`
+              : `Check the visit count in the ICF (${icfVisitFact.totalVisits}) against the SoA, whose ${refVisitCount} columns include repeating visits.`,
+            countable
+              ? 'Disclosed clinic visit count in ICF diverges from scheduled study visits.'
+              : 'Repeating SoA columns stand for several visits, so the column count is not the visit total.',
             refEvidence ? [refEvidence, icfVisitFact.evidence] : [icfVisitFact.evidence]
           )
         )
@@ -591,12 +624,19 @@ export function evaluateConsistencyBundle(
         refBloodFact?.bloodVolumeMl !== undefined &&
         Math.abs(icfBloodFact.bloodVolumeMl - refBloodFact.bloodVolumeMl) > 0.01
       ) {
+        // Volumes per visit, per population (paediatric, PK subset) or per part are not the
+        // study total; only two stated totals are compared as a conflict.
+        const bothTotals = [icfBloodFact, refBloodFact].every(
+          (f) =>
+            STATED_TOTAL.test(f.evidence.verbatimQuote) &&
+            !SUBSET_SCOPE.test(f.evidence.verbatimQuote)
+        )
         findings.push(
           buildFinding(
             nextId(),
             rule,
             packInfo.sha256,
-            'CONFLICT',
+            bothTotals ? 'CONFLICT' : 'NEEDS_HUMAN_VERIFICATION',
             'PARSED_CLEAN',
             `Cumulative blood volume mismatch: Protocol/SoA specifies ${refBloodFact.bloodVolumeMl} mL, whereas ICF states ${icfBloodFact.bloodVolumeMl} mL.`,
             'Participant-facing blood draw volume in ICF differs from Protocol/SoA calculation.',
@@ -616,7 +656,9 @@ export function evaluateConsistencyBundle(
               packInfo.sha256,
               'NEEDS_HUMAN_VERIFICATION',
               'PARSED_CLEAN',
-              `SoA schedules ${distinctSoaVisits.size} study visits, but no explicit total visit count or cumulative blood volume figure was detected in ICF.`,
+              [...distinctSoaVisits].some((label) => isRecurringVisitLabel(label))
+                ? 'The ICF gives no total number of visits or total blood volume; check that it describes the participant burden of the SoA, which includes repeating visits.'
+                : `SoA schedules ${distinctSoaVisits.size} study visits, but no explicit total visit count or cumulative blood volume figure was detected in ICF.`,
               'Reviewer should confirm whether ICF expresses visit/blood burden in qualitative prose.',
               [firstSoaEv, firstIcfEv]
             )
@@ -637,7 +679,13 @@ export function evaluateConsistencyBundle(
           )
         )
 
-      const withN = candidateFacts.filter((f) => f.sampleSizeN !== undefined)
+      // Real protocols state many participant numbers (parts, cohorts, power calculations,
+      // results of earlier studies). Only firm planned-enrollment statements are compared, and in
+      // a protocol with several parts or cohorts a difference needs a reader, not a verdict.
+      const withN = candidateFacts.filter(
+        (f) => f.sampleSizeN !== undefined && PLANNED_ENROLLMENT.test(f.evidence.verbatimQuote)
+      )
+      const multiPart = docs.some((d) => isMultiPartDesign(d.facts))
       // Numbers that some paragraph states together (e.g. "740 subjects, including 480 with
       // DLL3-high") describe a total and a subgroup, not a contradiction.
       const statedTogether = (left: number, right: number): boolean =>
@@ -659,15 +707,21 @@ export function evaluateConsistencyBundle(
             !statedTogether(base.sampleSizeN!, other.sampleSizeN!)
           ) {
             reportedPairs.add(pair)
+            const where = (f: RuleFactItem): string =>
+              `${f.evidence.documentRole}${f.evidence.sectionHeading ? ` · ${f.evidence.sectionHeading}` : ''}`
             findings.push(
               buildFinding(
                 nextId(),
                 rule,
                 packInfo.sha256,
-                'CONFLICT',
+                multiPart ? 'NEEDS_HUMAN_VERIFICATION' : 'CONFLICT',
                 worstStatus(base.parseStatus, other.parseStatus),
-                `Sample size conflict: N = ${base.sampleSizeN} (${base.evidence.documentRole}${base.evidence.sectionHeading ? ` · ${base.evidence.sectionHeading}` : ''}) vs N = ${other.sampleSizeN} (${other.evidence.documentRole}${other.evidence.sectionHeading ? ` · ${other.evidence.sectionHeading}` : ''}).`,
-                'Conflicting total enrollment target across study sections or documents.',
+                multiPart
+                  ? `Check the planned sample sizes: N = ${base.sampleSizeN} (${where(base)}) and N = ${other.sampleSizeN} (${where(other)}); the study has several parts or cohorts.`
+                  : `Sample size conflict: N = ${base.sampleSizeN} (${where(base)}) vs N = ${other.sampleSizeN} (${where(other)}).`,
+                multiPart
+                  ? 'Planned sizes may refer to different parts or cohorts of the study.'
+                  : 'Conflicting total enrollment target across study sections or documents.',
                 [base.evidence, other.evidence]
               )
             )
@@ -688,7 +742,7 @@ export function evaluateConsistencyBundle(
                 nextId(),
                 rule,
                 packInfo.sha256,
-                'CONFLICT',
+                multiPart ? 'NEEDS_HUMAN_VERIFICATION' : 'CONFLICT',
                 worstStatus(base.parseStatus, other.parseStatus),
                 `Randomization ratio conflict: ${base.armRatio} (${base.evidence.documentRole}${base.evidence.sectionHeading ? ` · ${base.evidence.sectionHeading}` : ''}) vs ${other.armRatio} (${other.evidence.documentRole}${other.evidence.sectionHeading ? ` · ${other.evidence.sectionHeading}` : ''}).`,
                 'Conflicting treatment allocation ratio across study sections or documents.',
@@ -712,7 +766,7 @@ export function evaluateConsistencyBundle(
                 nextId(),
                 rule,
                 packInfo.sha256,
-                'CONFLICT',
+                multiPart ? 'NEEDS_HUMAN_VERIFICATION' : 'CONFLICT',
                 worstStatus(base.parseStatus, other.parseStatus),
                 `Treatment arm count conflict: ${base.armCount} arms vs ${other.armCount} arms.`,
                 'Conflicting number of treatment arms across study sections.',
@@ -756,6 +810,49 @@ function buildFinding(
 }
 
 /** True when the text states the number as a standalone value (not as part of a longer number). */
+const SCHEDULING_STATEMENT =
+  /\b(?:will|shall|must|should|are\s+to|is\s+to)\s+be\s+(?:performed|collected|obtained|drawn|taken|assessed|measured|recorded|conducted|done|completed|administered)\b/i
+const SCHEDULE_TIME_POINT =
+  /\b(?:screening|baseline|day\s*-?\d+|visit\s*\d+|week\s*\d+|cycle\s*\d+|end\s+of\s+(?:treatment|study)|follow[- ]?up\s+visit|pre-?dose|post-?dose)\b/i
+const PLANNED_ENROLLMENT =
+  /\b(?:planned\s+(?:number|sample\s+size|enrol?ment|total)|(?:total\s+)?sample\s+size\s+(?:is|of|will\s+be)|will\s+be\s+(?:enrolled|randomi[sz]ed|allocated|assigned)|plan(?:s|ned)?\s+to\s+(?:enrol|randomi[sz]e)|N\s*=\s*\d+\s+(?:\w+\s+)?(?:participants|subjects|patients))/i
+const STATED_TOTAL =
+  /\b(?:total|overall|cumulative|in\s+total|throughout\s+the\s+study|(?:during|in)\s+(?:the|this)\s+study|over\s+the\s+(?:course\s+of\s+the\s+)?study|whole\s+study|entire\s+study)\b/i
+const SUBSET_SCOPE =
+  /\b(?:subset|sub-?study|paediatric|pediatric|cohort|part\s+(?:\d|[A-D]\b|[IVX]+\b)|per\s+visit|each\s+visit|at\s+each)\b/i
+
+/** A protocol with several parts, cohorts or stages states several legitimate sample sizes. */
+function isMultiPartDesign(facts: readonly RuleFactItem[]): boolean {
+  const labels = new Set<string>()
+  for (const f of facts) {
+    for (const m of f.evidence.verbatimQuote.matchAll(
+      /\b(part|cohort|stage)\s+(\d+[A-Z]?|[A-D]|[IVX]+)\b/gi
+    )) {
+      labels.add(`${m[1].toLowerCase()} ${m[2].toUpperCase()}`)
+    }
+  }
+  return labels.size >= 2
+}
+
+const BLOOD_BASED_PROCEDURE_KEYS = new Set([
+  'pk_blood_sample',
+  'ctdna_biomarker',
+  'hematology_cbc',
+  'serum_chemistry',
+  'coagulation_panel',
+  'thyroid_panel'
+])
+const BLOOD_DRAW_DISCLOSURE =
+  /\bblood\s+(?:samples?|draws?|tests?|collections?|will\s+be\s+(?:taken|drawn|collected))\b|\b(?:draw|take|collect)(?:n|s|ing)?\s+(?:\w+\s+){0,3}blood\b|\bvenipuncture\b/i
+
+/** SoA column labels that stand for more than one visit: ranges, "7+", "q12 weeks", "every". */
+export function isRecurringVisitLabel(label: string | undefined): boolean {
+  if (!label) return false
+  return /\b(?:cycles?|weeks?|months?|days?|visits?)\s*\d+\s*(?:[-–]|to|and|through)\s*\d+\b|\b\d+\s*\+|\bq\s?\d+\s*(?:w|wk|weeks?|d|days?|m|months?|h)?\b|\bevery\b|\beach\b|\b(?:weekly|monthly|daily)\b|\bsubsequent\b|\bongoing\b|\bcontinuous\b/i.test(
+    label
+  )
+}
+
 function mentionsNumber(text: string, value: number): boolean {
   const digits = String(value)
   const grouped = value >= 1000 ? value.toLocaleString('en-US') : digits
