@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "totalBlockedIdentifiers": 4641,
+  "blocklistSha256": "08c3893f58169d46ed1c0906e75d2608399acad6fd0050c328007fb89d7956b3",
+  "registryBreakdown": {
+    "NCT": 1099,
+    "ISRCTN": 94,
+    "PMC": 45,
+    "PMID": 1690,
+    "DOI": 1563,
+    "OTHER_REGISTRY": 150
+  },
+  "sourceFileCounts": {
+    "sft_train": 0,
+    "sft_val": 0,
+    "track_a_train": 3161,
+    "track_a_val": 1318,
+    "track_c_pmc_train_val": 63,
+    "track_d_train": 87,
+    "track_d_val": 12
+  },
+  "canaryHitsInTraining": [],
+  "minTrialYear": null
+}

@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ProtocolLens Studio · 本地 4B 临床方案审阅与 A2UI 工作台</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">PL</div>
+      <div class="brand-text">
+        <h1>ProtocolLens Studio</h1>
+        <span class="brand-sub">Two-Pane Protocol Review · Live Bézier Link · A2UI v0.8 · Thinking Chat</span>
+      </div>
+    </div>
+
+    <div class="toolbar-controls">
+      <div class="model-pill" id="modelStatusPill" title="点击重新探测本地 4B llama-server">
+        <span class="status-dot offline" id="llamaStatusDot"></span>
+        <span id="modelStatusText">离线演示引擎（未连真实 4B）</span>
+      </div>
+
+      <select id="engineMode" class="select-compact" title="选择推理引擎">
+        <option value="deterministic">离线确定性演示引擎</option>
+        <option value="local-4b" selected>直连本地 4B (llama-server)</option>
+      </select>
+
+      <select id="animSpeed" class="select-compact" title="批注动画节奏">
+        <option value="950">演示慢速</option>
+        <option value="650" selected>标准平滑</option>
+        <option value="260">快速扫描</option>
+      </select>
+
+      <button id="toggleInspectorBtn" class="btn btn-ghost">A2UI 协议监视器</button>
+      <button id="resetBtn" class="btn btn-secondary">重置</button>
+      <button id="startReviewBtn" class="btn btn-primary" disabled>开始处理</button>
+    </div>
+  </header>
+
+  <section class="workflow-bar">
+    <div class="steps-group">
+      <span class="step-pill active" id="step1Badge">① 选择 PDF 并预览</span>
+      <span class="step-arrow">→</span>
+      <span class="step-pill" id="step2Badge">② 勾选审阅能力</span>
+      <span class="step-arrow">→</span>
+      <span class="step-pill" id="step3Badge">③ 点击「开始处理」</span>
+    </div>
+
+    <div class="pillar-group" id="pillarGroup">
+      <label class="pillar-chip active"><input type="checkbox" value="p1_consistency" checked /> P1 · GBNF + Span-Pointer + 单位换算</label>
+      <label class="pillar-chip active"><input type="checkbox" value="p2_safety" checked /> P2 · CTCAE v6 + DailyMed SPL</label>
+      <label class="pillar-chip active"><input type="checkbox" value="p3_usdm" checked /> P3 · USDM v4 + SDTM 5 域</label>
+      <label class="pillar-chip active"><input type="checkbox" value="p4_vision_soa" checked /> P4 · 4B 视觉 SoA 扫描</label>
+      <label class="pillar-chip active"><input type="checkbox" value="p5_e6r3_omop" checked /> P5 · E6(R3)/CTIS + OMOP SQL</label>
+    </div>
+  </section>
+
+  <main class="workspace" id="workspace">
+    <!-- Dynamic Animated SVG Bézier Connector Layer (Synced on Scroll & Resize) -->
+    <svg id="connectorOverlay" class="connector-overlay" aria-hidden="true"></svg>
+
+    <!-- LEFT PANE: PDF Picker -> Preview -> Live Smooth-Scroll Annotation -->
+    <section class="pane pane-left">
+      <div class="pane-header">
+        <div class="left-header-controls">
+          <label class="btn btn-xs btn-secondary file-btn">
+            选择本地 PDF
+            <input type="file" id="pdfFileInput" accept=".pdf,application/pdf" hidden />
+          </label>
+          <button id="loadSampleBtn" class="btn btn-xs btn-ghost">载入示例方案套件</button>
+
+          <div class="doc-tabs" id="docTabs" hidden>
+            <button class="doc-tab active" data-doc="protocol">Protocol <span class="tab-count" id="count-protocol">0</span></button>
+            <button class="doc-tab" data-doc="soa">SoA 扫描件 <span class="tab-count" id="count-soa">0</span></button>
+            <button class="doc-tab" data-doc="icf">ICF <span class="tab-count" id="count-icf">0</span></button>
+          </div>
+        </div>
+
+        <div class="view-mode-switch" id="viewModeSwitch" hidden>
+          <button class="mode-btn active" id="modePdfBtn" data-mode="pdf">PDF 原件预览</button>
+          <button class="mode-btn" id="modeAnnotatedBtn" data-mode="annotated">批注审阅视图</button>
+        </div>
+      </div>
+
+      <div class="scan-banner" id="scanBanner" hidden>
+        <div class="scan-banner-left">
+          <span class="spinner" id="scanSpinner"></span>
+          <span class="done-icon" id="scanDoneIcon" hidden>✓</span>
+          <span id="scanBannerText">准备就绪</span>
+        </div>
+        <div class="scan-progress-track">
+          <div class="scan-progress-fill" id="scanProgressFill"></div>
+        </div>
+      </div>
+
+      <div class="document-stage" id="documentStage">
+        <div class="upload-stage" id="uploadStage">
+          <div class="dropzone" id="dropzone">
+            <div class="dropzone-icon">📄</div>
+            <h2>选择或拖拽临床方案 PDF 开始预览</h2>
+            <p>支持直接预览本地 PDF 原件并自动抽取正文文本；也可一键载入内置的 HCC Phase II 方案三件套（Protocol + SoA 扫描件 + ICF）。</p>
+            <div class="dropzone-actions">
+              <label class="btn btn-primary file-btn">
+                选择本地 PDF 文件
+                <input type="file" id="pdfFileInputHero" accept=".pdf,application/pdf" hidden />
+              </label>
+              <button id="loadSampleHeroBtn" class="btn btn-secondary">载入内置示例方案套件</button>
+            </div>
+            <div class="dropzone-note">① 预览文件后先不触发动画 → ② 勾选上方所需能力 → ③ 点击右上角「开始处理」启动审阅</div>
+          </div>
+        </div>
+
+        <div class="pdf-preview-wrap" id="pdfPreviewWrap" hidden>
+          <div class="pdf-preview-bar">
+            <span id="pdfFileNameLabel">未命名.pdf</span>
+            <span class="preview-ready-tag">预览就绪 · 勾选上方能力后点击「开始处理」</span>
+          </div>
+          <iframe id="pdfFrame" class="pdf-frame" title="PDF Preview"></iframe>
+        </div>
+
+        <div class="paper-sheet" id="paperSheet" hidden>
+          <div class="paper-meta">
+            <div>
+              <div class="paper-title" id="paperTitle">主方案 Protocol v2.1</div>
+              <div class="paper-subtitle" id="paperSubtitle">预览模式 · 等待点击「开始处理」</div>
+            </div>
+            <span class="preview-chip" id="paperStateChip">预览就绪</span>
+          </div>
+
+          <div class="soa-visual-card" id="soaVisualCard" hidden>
+            <div class="soa-visual-header">
+              <span>4B 原生视觉管线 (mmproj-F16) · SoA 扫描件区域检测</span>
+              <span class="soa-badge" id="soaVisionBadge">预览中</span>
+            </div>
+            <div class="soa-svg-stage" id="soaSvgStage"></div>
+          </div>
+
+          <article id="docCanvas" class="doc-canvas"></article>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT PANE: Clean Problem-First A2UI Workspace + Thinking Chat -->
+    <section class="pane pane-right">
+      <div class="pane-header">
+        <div class="right-tabs">
+          <button class="right-tab active" data-rtab="a2ui">
+            <span>审阅发现</span>
+            <span class="subtle-tag">A2UI v0.8</span>
+          </button>
+          <button class="right-tab" data-rtab="chat">
+            <span>4B 审阅对话</span>
+            <span class="subtle-tag">Thinking</span>
+          </button>
+        </div>
+        <div class="right-meta" id="rightMeta">请先选择 PDF 或载入示例</div>
+      </div>
+
+      <div class="a2ui-scroll" id="a2uiTabPanel">
+        <div id="a2uiSummaryHost" class="a2ui-summary-slot"></div>
+        <div id="a2uiFindingsHost" class="a2ui-findings-list">
+          <div class="empty-state" id="emptyState">
+            <div class="empty-icon">✦</div>
+            <h3>等待选择文档并启动处理</h3>
+            <p>左侧选择本地 PDF 或载入内置示例后，先浏览文档预览并勾选需要的能力模块，再点击右上角 <strong>「开始处理」</strong> 触发实时批注连线与审阅发现。</p>
+          </div>
+        </div>
+
+        <!-- End-to-End Review Closure & Export Bar -->
+        <div class="closure-bar" id="closureBar" hidden>
+          <div class="closure-top">
+            <div>
+              <div class="closure-title" id="closureTitle">审阅闭环控制台</div>
+              <div class="closure-sub" id="closureSub">采纳或核实上方发现后，可执行复检清零并导出交付包</div>
+            </div>
+            <span class="seal-badge" id="auditSealBadge" hidden>✓ 0 Conflicts · 审计链已封存</span>
+          </div>
+          <div class="closure-actions">
+            <button id="reverifyBtn" class="btn btn-primary">复检修订版文档</button>
+            <button id="exportReportBtn" class="btn btn-secondary">导出 QA 修订报告 (HTML/PDF)</button>
+            <button id="exportCleanBtn" class="btn btn-ghost">导出修订正文 (MD)</button>
+            <button id="exportUsdmBtn" class="btn btn-ghost">导出 USDM v4 JSON</button>
+            <button id="exportSqlBtn" class="btn btn-ghost">导出 OMOP SQL</button>
+            <button id="exportAuditBtn" class="btn btn-ghost">导出审计日志</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="chat-panel" id="chatTabPanel" hidden>
+        <div class="chat-messages" id="chatMessages">
+          <div class="chat-msg assistant">
+            <div class="chat-role">4B 审阅助手 <span class="chat-engine-tag" id="chatEngineTag">离线演示引擎</span></div>
+            <details class="thinking-box" open>
+              <summary>Thinking · 推理过程</summary>
+              <div class="thinking-body">已初始化临床方案审阅上下文。等待选择 PDF 并完成处理后，我将结合原文 Span-Pointer、CTCAE v6.0 / DailyMed SPL 规则库与 USDM/OMOP 输出回答追问；连接本地 4B llama-server 时将实时流式输出原生 &lt;think&gt; 思考链。</div>
+            </details>
+            <div class="chat-answer">左侧加载方案并点击「开始处理」后，你可以在这里直接追问任意条款冲突、药物洗脱期、采血量对账或 OMOP SQL 细节。</div>
+          </div>
+        </div>
+
+        <div class="chat-quick-bar">
+          <button class="quick-q" data-q="总结当前文档中最关键的数值冲突和修订建议">总结数值冲突</button>
+          <button class="quick-q" data-q="Amiodarone 和 QTcF 阈值有哪些安全风险？">分析 QTcF 与药物交互</button>
+          <button class="quick-q" data-q="帮我把 ICF 风险段落改写为 7 年级通俗语言">ICF 通俗改写</button>
+        </div>
+
+        <form class="chat-input-bar" id="chatForm">
+          <input type="text" id="chatInput" placeholder="输入问题追问当前文档（默认展开 Thinking 推理过程）..." autocomplete="off" />
+          <button type="submit" class="btn btn-primary" id="chatSendBtn">发送</button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <aside class="inspector-drawer" id="inspectorDrawer" hidden>
+    <div class="inspector-header">
+      <div>
+        <strong>A2UI v0.8 Protocol Wire Inspector</strong>
+        <span class="inspector-sub">surfaceUpdate / dataModelUpdate / beginRendering / userAction</span>
+      </div>
+      <div class="inspector-actions">
+        <span id="wireCount" class="wire-count">0 frames</span>
+        <button id="clearWireBtn" class="btn btn-xs btn-ghost">清空</button>
+        <button id="closeInspectorBtn" class="btn btn-xs btn-secondary">收起</button>
+      </div>
+    </div>
+    <div class="inspector-body" id="inspectorBody"></div>
+  </aside>
+
+  <script src="engine.js"></script>
+  <script src="a2ui.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
