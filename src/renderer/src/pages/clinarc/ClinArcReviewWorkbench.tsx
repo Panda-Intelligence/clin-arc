@@ -1193,7 +1193,9 @@ export const ClinArcReviewWorkbench = ({ onGoHome }: { onGoHome?: () => void } =
                         </span>
                         {slmOutcomeByFindingId[selectedFinding.findingId].latencyMs !== undefined ? (
                           <span>
-                            {slmOutcomeByFindingId[selectedFinding.findingId].latencyMs}ms
+                            {t('{{ms}} ms', {
+                              ms: slmOutcomeByFindingId[selectedFinding.findingId].latencyMs
+                            })}
                           </span>
                         ) : null}
                         {slmOutcomeByFindingId[selectedFinding.findingId].overrideBlocked ? (

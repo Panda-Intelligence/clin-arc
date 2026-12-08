@@ -21,6 +21,7 @@ import {
   type ClinArcSourceInputItem,
   type ClinArcWorkbenchFinding
 } from '../../shared/clinarc/ipc-contract.ts'
+import { CORE_RULE_CATEGORIES, type RuleCategory } from '../../shared/clinarc/rule-dsl.ts'
 import { ClinArcSessionStore, replaceLegacyRecoveryFile, type SessionKeyProtector } from './review/session-store.ts'
 import { ImmutableInputAuthority } from './immutable-input-authority.ts'
 import { DesktopLicenseAndRuleUpdater } from './license/desktop-license-and-rule-updater.ts'
@@ -48,7 +49,6 @@ import {
   type EdcDraftMatrixCell
 } from './edc/edc-draft-and-adapters.ts'
 import type { DocumentFactIrBundle } from '../../shared/clinarc/fact-ir.ts'
-import { ALL_RULE_CATEGORIES, type RuleCategory } from '../../shared/clinarc/rule-dsl.ts'
 import { DEFAULT_SLM_CONFIG } from './eval/blind-eval-and-slm-gate.ts'
 import { LlamaCppOrVllmDisambiguator } from './slm/disambiguator-adapter.ts'
 import {
@@ -284,15 +284,22 @@ export class ClinArcMainCoordinator {
       await this.#slmLifecycle.ensureRunning()
       this.#slmLifecycle.touchActivity()
     }
+    const packInfo = loadVersionedRulePack(this.#licenseManager.resolveActiveRulePackPath())
+    const contextCategory: RuleCategory | undefined =
+      CORE_RULE_CATEGORIES[finding.ruleId] ??
+      packInfo.pack.rules.find((r) => r.ruleId === finding.ruleId)?.category
+    if (!contextCategory) {
+      return {
+        findingId: finding.findingId,
+        state: finding.state,
+        note: `SLM not applicable: rule ${finding.ruleId} has no known category; routed to human reviewer.`,
+        usedLiveModel: false,
+        quoteVerified: false,
+        overrideBlocked: true
+      }
+    }
     const leftText = finding.verbatimQuotes[0] || finding.summary
     const rightText = finding.verbatimQuotes[1] || finding.remediationGuidance || finding.summary
-    const packInfo = loadVersionedRulePack(this.#licenseManager.resolveActiveRulePackPath())
-    const matchedCategory = packInfo.pack.rules.find((r) => r.ruleId === finding.ruleId)?.category
-    const contextCategory: RuleCategory =
-      matchedCategory ??
-      (ALL_RULE_CATEGORIES.includes(finding.ruleId as RuleCategory)
-        ? (finding.ruleId as RuleCategory)
-        : 'SOA_BODY_PROCEDURE_CONSISTENCY')
     const res = await this.#slmDisambiguator.disambiguateAsync({
       leftText,
       rightText,
