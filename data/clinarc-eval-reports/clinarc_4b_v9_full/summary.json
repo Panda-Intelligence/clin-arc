@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "generated_at_utc": "2026-12-07T00:05:14Z",
+  "offline_smoke": false,
+  "decontamination": {
+    "schemaVersion": 1,
+    "totalBlockedIdentifiers": 4641,
+    "blocklistSha256": "08c3893f58169d46ed1c0906e75d2608399acad6fd0050c328007fb89d7956b3",
+    "registryBreakdown": {
+      "NCT": 1099,
+      "ISRCTN": 94,
+      "PMC": 45,
+      "PMID": 1690,
+      "DOI": 1563,
+      "OTHER_REGISTRY": 150
+    },
+    "sourceFileCounts": {
+      "sft_train": 0,
+      "sft_val": 0,
+      "track_a_train": 3161,
+      "track_a_val": 1318,
+      "track_c_pmc_train_val": 63,
+      "track_d_train": 87,
+      "track_d_val": 12
+    },
+    "canaryHitsInTraining": [],
+    "minTrialYear": null
+  },
+  "tiers": {
+    "4b_llama_server": {
+      "endpoint": "http://localhost:18080/v1",
+      "backend_kind": "llama-server",
+      "model": "clinarc-slm-4b-v9-q8_0",
+      "max_context_tokens": 16384,
+      "concurrency": 2,
+      "benchmarks": {
+        "ifbench": {
+          "load_stats": {
+            "raw_loaded": 300,
+            "contaminated_dropped": 0,
+            "evaluated_count": 300,
+            "dropped_reasons_sample": []
+          },
+          "metrics": {
+            "primary_metric": "prompt_strict_accuracy",
+            "primary_score": 0.2833,
+            "instruction_strict_accuracy": 0.3285,
+            "prompt_correct": 85,
+            "prompt_total": 300,
+            "instruction_correct": 113,
+            "instruction_total": 344,
+            "wilson_95_ci": [
+              0.2353,
+              0.3368
+            ]
+          },
+          "performance": {
+            "evaluated_samples": 300,
+            "resumed_from_checkpoint": 0,
+            "newly_inferred": 300,
+            "error_count": 0,
+            "latency_p50_ms": 10432.01,
+            "latency_p95_ms": 86111.84,
+            "prompt_tokens": 25632,
+            "completion_tokens": 69406,
+            "wall_seconds_new_inference": 3109.0,
+            "throughput_completion_tok_per_s": 22.32
+          }
+        },
+        "lab_bench": {
+          "load_stats": {
+            "raw_loaded": 909,
+            "contaminated_dropped": 0,
+            "evaluated_count": 909,
+            "dropped_reasons_sample": []
+          },
+          "metrics": {
+            "primary_metric": "accuracy",
+            "primary_score": 0.2222,
+            "precision": 0.7799,
+            "coverage": 0.2849,
+            "correct": 202,
+            "attempted": 259,
+            "total": 909,
+            "subtasks": {
+              "DbQA": {
+                "accuracy": 0.0365,
+                "precision": 0.2923,
+                "coverage": 0.125,
+                "n": 520
+              },
+              "LitQA2": {
+                "accuracy": 0.8593,
+                "precision": 0.9553,
+                "coverage": 0.8995,
+                "n": 199
+              },
+              "ProtocolQA": {
+                "accuracy": 0.1019,
+                "precision": 0.8462,
+                "coverage": 0.1204,
+                "n": 108
+              },
+              "SuppQA": {
+                "accuracy": 0.0122,
+                "precision": 0.5,
+                "coverage": 0.0244,
+                "n": 82
+              }
+            },
+            "wilson_95_ci": [
+              0.1964,
+              0.2504
+            ]
+          },
+          "performance": {
+            "evaluated_samples": 909,
+            "resumed_from_checkpoint": 0,
+            "newly_inferred": 909,
+            "error_count": 0,
+            "latency_p50_ms": 2296.94,
+            "latency_p95_ms": 27732.11,
+            "prompt_tokens": 533632,
+            "completion_tokens": 4869,
+            "wall_seconds_new_inference": 2976.36,
+            "throughput_completion_tok_per_s": 1.64
+          }
+        },
+        "clinarc_blind_gate": {
+          "load_stats": {
+            "raw_loaded": 1811,
+            "contaminated_dropped": 0,
+            "evaluated_count": 1811,
+            "dropped_reasons_sample": []
+          },
+          "metrics": {
+            "primary_metric": "tristate_and_extract_accuracy",
+            "primary_score": 0.7863,
+            "schema_valid_rate": 0.979,
+            "verbatim_quote_grounding_rate": 0.9622,
+            "conflict_recall": 0.9931,
+            "clean_false_positive_rate": null,
+            "degraded_abstention_recall": 1.0,
+            "total": 1811,
+            "wilson_95_ci": [
+              0.7668,
+              0.8046
+            ],
+            "fact_ir_v9_normalized_accuracy": 0.9475
+          },
+          "performance": {
+            "evaluated_samples": 1811,
+            "resumed_from_checkpoint": 0,
+            "newly_inferred": 1811,
+            "error_count": 0,
+            "latency_p50_ms": 4762.12,
+            "latency_p95_ms": 13295.35,
+            "prompt_tokens": 468594,
+            "completion_tokens": 176445,
+            "wall_seconds_new_inference": 5843.59,
+            "throughput_completion_tok_per_s": 30.19
+          }
+        }
+      }
+    }
+  }
+}
