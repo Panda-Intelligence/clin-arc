@@ -489,6 +489,27 @@ export class ClinArcMainCoordinator {
       }))
     }))
 
+    // Most protocols carry the schedule of activities as a table inside the protocol. When no
+    // separate SoA file is supplied, the schedule tables recognized in the protocol are evaluated
+    // as the SoA (and removed from the protocol view, so a fact is never compared with itself).
+    if (!ruleDocs.some((d) => d.role === 'SOA')) {
+      const protocolIndex = ruleDocs.findIndex((d) => d.role === 'PROTOCOL')
+      const protocol = ruleDocs[protocolIndex]
+      const scheduleFacts = protocol?.facts.filter((f) => f.evidence.tableId !== undefined) ?? []
+      if (protocol && scheduleFacts.length > 0) {
+        ruleDocs[protocolIndex] = {
+          ...protocol,
+          facts: protocol.facts.filter((f) => f.evidence.tableId === undefined)
+        }
+        ruleDocs.push({
+          ...protocol,
+          role: 'SOA',
+          facts: scheduleFacts,
+          derivedFromProtocol: true
+        })
+      }
+    }
+
     const rawFindings = evaluateConsistencyBundle(packInfo, ruleDocs)
     const findingsMap = new Map<string, ClinArcWorkbenchFinding>()
     for (const rf of rawFindings) {

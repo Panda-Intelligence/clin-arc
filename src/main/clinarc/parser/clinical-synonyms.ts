@@ -429,6 +429,38 @@ export function detectMentionedProceduresInProse(
   return results
 }
 
+/**
+ * Sentences that report numbers for some other population or study: prior or published trials,
+ * interim looks, evaluable/per-protocol subsets, single cohorts. Their N, ratio or arm count is not
+ * the planned enrollment of this study, so comparing them across documents gives false conflicts.
+ */
+const NON_ENROLLMENT_CONTEXT = new RegExp(
+  [
+    String.raw`\b(?:previous|prior|earlier|published|another|other|completed|parent|pivotal)\s+(?:\w+\s+){0,2}(?:stud(?:y|ies)|trials?)\b`,
+    String.raw`\bet\s+al\b|\(Study\s+[A-Z0-9]`,
+    String.raw`\bin\s+an?\s+(?:[\w,-]+\s+){0,5}(?:trial|study)\b`,
+    String.raw`\b(?:was|were|has\s+been|have\s+been)\s+(?:also\s+)?(?:conducted|performed|completed|compared|enrolled|randomi[sz]ed)\b`,
+    String.raw`\binterim\b|\bevaluable\b|\bconfidence\s+(?:interval|bound)|\bout\s+of\s+\d+`,
+    String.raw`\bper[- ]protocol\s+(?:population|set)\b|\bsafety\s+(?:population|set|run-?in|lead-?in)\b`,
+    String.raw`\bcohorts?\s*(?:\d+|[A-H]\b|[IVX]+\b)|\bgroups?\s+[A-H](?=\s|and\b|,)|\bstrat(?:a|um)\b`,
+    String.raw`\b(?:each|either|per)\s+(?:group|arm|cohort|stratum)\b|\bthe\s+first\s+(?:approximately\s+)?\d+`,
+    String.raw`\bpart\s+(?:[A-D]|\d)\b|\bstage\s+(?:\d|I{1,3})\b|\bphase\s*(?:\d|I{1,3})\s+portion\b|\bportions?\s+of\s+the\s+study\b`
+  ].join('|'),
+  'i'
+)
+
+/** A participant count is compared only when the sentence states enrollment or the sample size. */
+const ENROLLMENT_CUE = /\b(?:enrol|randomi[sz]|planned\s+number|sample\s+size|total\s+of|N\s*=)/i
+
+/** Blood volumes given per draw, tube or visit; they are not the cumulative study total. */
+const PER_SAMPLE_VOLUME =
+  /\b(?:each|per\s+(?:sample|draw|tube|visit|time\s*point|collection|occasion)|at\s+every|at\s+each)\b/i
+
+function sentencesOf(paragraph: string): string[] {
+  // PDF text often drops the space after a full stop ("conducted.Population"), so none is required.
+  return paragraph.split(/(?<=[a-z0-9)\]][.;!?])\s*(?=[A-Z(])/).filter((s) => s.trim().length > 0)
+}
+
 export interface ExtractedStudyBurdenMetrics {
   readonly totalVisits?: number
   readonly totalBloodVolumeMl?: number
@@ -459,13 +491,18 @@ export function extractParticipantBurdenFromProse(paragraph: string): ExtractedS
     /\bblood\b[^.]{0,60}\b(?:total(?:\s+of)?|approximately|about|volume\s+of)\s*(\d+(?:\.\d+)?)\s*mL\b/i,
     /\bcumulative\s+blood\s+volume[^.]{0,40}?(\d+(?:\.\d+)?)\s*mL\b/i
   ]
-  for (const re of bloodPatterns) {
-    const m = paragraph.match(re)
-    if (m?.[1]) {
-      const ml = Number.parseFloat(m[1])
-      if (Number.isFinite(ml) && ml > 0 && ml <= 5000) {
-        totalBloodVolumeMl = ml
-        break
+  bloodSearch: for (const sentence of sentencesOf(paragraph)) {
+    if (PER_SAMPLE_VOLUME.test(sentence) && !/\b(?:total|cumulative|overall)\b/i.test(sentence)) {
+      continue
+    }
+    for (const re of bloodPatterns) {
+      const m = sentence.match(re)
+      if (m?.[1]) {
+        const ml = Number.parseFloat(m[1])
+        if (Number.isFinite(ml) && ml > 0 && ml <= 5000) {
+          totalBloodVolumeMl = ml
+          break bloodSearch
+        }
       }
     }
   }
@@ -480,6 +517,23 @@ export interface ExtractedSampleSizeAndArms {
 }
 
 export function extractSampleSizeAndArmsFromProse(paragraph: string): ExtractedSampleSizeAndArms {
+  let sampleSizeN: number | undefined
+  let armRatio: string | undefined
+  let armCount: number | undefined
+  for (const sentence of sentencesOf(paragraph)) {
+    if (NON_ENROLLMENT_CONTEXT.test(sentence)) continue
+    const found = extractSampleSizeAndArmsFromSentence(sentence)
+    if (ENROLLMENT_CUE.test(sentence)) sampleSizeN ??= found.sampleSizeN
+    if (armRatio === undefined && found.armRatio !== undefined) {
+      armRatio = found.armRatio
+      armCount = found.armCount
+    }
+    armCount ??= found.armCount
+  }
+  return { sampleSizeN, armRatio, armCount }
+}
+
+function extractSampleSizeAndArmsFromSentence(paragraph: string): ExtractedSampleSizeAndArms {
   let sampleSizeN: number | undefined
   let armRatio: string | undefined
   let armCount: number | undefined
