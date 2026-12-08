@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { Banner, Button, Loader, Surface, Text, Toasty } from '@cloudflare/kumo'
 import { SponsorProvisioning } from './SponsorProvisioning.tsx'
+import { LeadInbox } from './LeadInbox.tsx'
 import { ControlPlaneDashboard } from './ControlPlaneDashboard.tsx'
 import { dashboardErrorMessage, isAdminSessionMismatch, requestAdminJson } from './admin-client.ts'
 
@@ -198,6 +199,7 @@ export function AdminApp(): ReactElement {
           signOutPending={signingOut}
         />
         <SponsorProvisioning csrfToken={session.csrfToken ?? ''} onUnauthorized={expireSession} onSessionMismatch={recoverSession} isCurrent={isSessionCurrent} />
+        <LeadInbox csrfToken={session.csrfToken ?? ''} onUnauthorized={expireSession} onSessionMismatch={recoverSession} isCurrent={isSessionCurrent} />
       </Toasty>
     )
 

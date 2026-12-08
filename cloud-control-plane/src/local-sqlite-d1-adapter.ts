@@ -97,7 +97,9 @@ export class LocalSqliteD1Adapter implements D1DatabaseLike {
       '0006_admin_oauth.sql',
       '0007_billing_event_order.sql',
       '0008_sponsor_workspace.sql',
-      '0009_sponsor_access_audit.sql'
+      '0009_sponsor_access_audit.sql',
+      '0010_lead_intake.sql',
+      '0011_pilot_accounts.sql'
     ]
     this.#db.exec('CREATE TABLE IF NOT EXISTS clinarc_local_migrations (name TEXT PRIMARY KEY)')
     for (const file of files) {

@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react'
 import { Button, Surface, Text } from '@cloudflare/kumo'
 import { requestAdminJson } from './admin-client.ts'
+import { PilotProvisioning } from './PilotProvisioning.tsx'
 
 export function SponsorProvisioning({
   csrfToken,
@@ -46,6 +47,12 @@ export function SponsorProvisioning({
   }
   return (
     <Surface className="mx-auto mb-8 grid max-w-5xl gap-3 rounded-xl p-5">
+      <PilotProvisioning
+        csrfToken={csrfToken}
+        onUnauthorized={onUnauthorized}
+        onSessionMismatch={onSessionMismatch}
+        isCurrent={isCurrent}
+      />
       <Text as="h2" variant="heading3">
         Sponsor workspaces
       </Text>

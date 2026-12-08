@@ -19,6 +19,8 @@ import { parseStripeSubscriptionEvent, shouldApplyStripeUpdate } from './stripe-
 
 export type SubscriptionStatus = 'trialing' | 'active' | 'past_due' | 'canceled'
 
+export const MAX_FINETUNE_CORPUS_QUEUE_RECORDS = 10_000
+
 export type LicenseRightStatus =
   'PERMITTED' | 'PROHIBITED' | 'REQUIRES_WRITTEN_LICENSE' | 'PENDING_COUNSEL_REVIEW'
 
@@ -412,7 +414,7 @@ export class MinimalControlPlaneService {
   readonly #ledgerEntries = new Map<string, ControlPlaneLedgerEntry>()
   readonly #signedRulePacks = new Map<string, SignedRulePackManifest>()
   readonly #rulePackBlobs = new Map<string, Uint8Array>()
-  readonly #finetuneQueue: string[] = []
+  readonly #finetuneQueue = new Set<string>()
   readonly #privateKey: KeyObject
   readonly #publicKey: KeyObject
   readonly #signingKeyMode: 'pinned-secret' | 'ephemeral-dev'
@@ -778,11 +780,21 @@ export class MinimalControlPlaneService {
     this.#ledgerCanTrain.set(entry.sourceId, entry.canTrain)
   }
 
-  enqueueFinetuneCorpus(sourceId: string, recordId: string): { readonly statusHttp: 200 | 403 } {
+  enqueueFinetuneCorpus(
+    sourceId: string,
+    recordId: string,
+    audit?: Parameters<MinimalControlPlaneService['recordAdminAuditEvent']>[0]
+  ): { readonly statusHttp: 200 | 403 | 429 } {
     if (this.#ledgerCanTrain.get(sourceId) !== 'PERMITTED') {
       return { statusHttp: 403 }
     }
-    this.#finetuneQueue.push(`${sourceId}:${recordId}`)
+    const queueKey = `${sourceId}:${recordId}`
+    if (this.#finetuneQueue.has(queueKey)) return { statusHttp: 200 }
+    if (this.#finetuneQueue.size >= MAX_FINETUNE_CORPUS_QUEUE_RECORDS) {
+      return { statusHttp: 429 }
+    }
+    this.#finetuneQueue.add(queueKey)
+    if (audit) this.recordAdminAuditEvent(audit)
     return { statusHttp: 200 }
   }
 
@@ -912,7 +924,7 @@ export class MinimalControlPlaneService {
       },
       ledger: {
         entries: Array.from(this.#ledgerEntries.values()),
-        finetuneQueueLength: this.#finetuneQueue.length,
+        finetuneQueueLength: this.#finetuneQueue.size,
         slmGateStatus: 'STAY_RULE_ONLY_DEFAULT'
       }
     }
@@ -932,7 +944,7 @@ export class MinimalControlPlaneService {
   }
 
   get finetuneQueueLength(): number {
-    return this.#finetuneQueue.length
+    return this.#finetuneQueue.size
   }
 }
 

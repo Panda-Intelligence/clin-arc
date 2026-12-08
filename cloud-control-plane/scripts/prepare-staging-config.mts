@@ -10,6 +10,7 @@ interface StagingConfiguration {
   compatibility_flags: string[]
   workers_dev: boolean
   preview_urls: boolean
+  triggers: { crons: string[] }
   routes: { pattern: string; custom_domain: boolean }[]
   vars: { ADMIN_PUBLIC_ORIGIN: string; ALLOW_LOCAL_PREVIEW_NO_AUTH: string }
   assets: { directory: string; binding: string; run_worker_first: string[] }
@@ -40,6 +41,7 @@ export function stagingConfiguration(
     compatibility_flags: ['nodejs_compat'],
     workers_dev: false,
     preview_urls: false,
+    triggers: { crons: ['17 3 * * *'] },
     routes: bindDomain ? [{ pattern: 'app.clinarc.io', custom_domain: true }] : [],
     vars: { ADMIN_PUBLIC_ORIGIN: 'https://app.clinarc.io', ALLOW_LOCAL_PREVIEW_NO_AUTH: '0' },
     assets: {

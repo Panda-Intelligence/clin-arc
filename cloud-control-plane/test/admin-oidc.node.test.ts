@@ -285,6 +285,24 @@ for (const provider of ['google', 'microsoft'] as const) {
         403
       )
       assert.equal((await mutation({ origin, 'x-clinarc-csrf': data.csrfToken })).status, 400)
+      await f.db.prepare("INSERT INTO public_corpus_ledger VALUES ('PMC-CC0', 'PERMITTED', 'Synthetic fixture')").run()
+      for (const path of ['/v1/public-trials/finetune-export', '/v1/admin/public-trials/finetune-export']) {
+        const enqueue = (headers: Record<string, string>): Promise<Response> =>
+          coldWorker.fetch(new Request(origin + path, {
+            method: 'POST',
+            headers: { cookie, 'content-type': 'application/json', ...headers },
+            body: JSON.stringify({ sourceId: 'PMC-CC0', recordId: 'PMC1234' })
+          }), f.env)
+        const missingCsrf = await enqueue({})
+        assert.equal(missingCsrf.status, 403)
+        assert.deepEqual(await missingCsrf.json(), { error: 'INVALID_CSRF' })
+        assert.equal((await enqueue({ origin: 'https://attacker.test', 'x-clinarc-csrf': data.csrfToken })).status, 403)
+        assert.equal((await enqueue({ origin, 'x-clinarc-csrf': data.csrfToken })).status, 200)
+      }
+      assert.equal((await f.db.prepare('SELECT * FROM finetune_corpus_queue').all()).results.length, 1)
+      const corpusAudit = await f.db.prepare("SELECT summary FROM admin_audit_events WHERE action_type = 'ENQUEUE_PUBLIC_CORPUS'").all<{ summary: string }>()
+      assert.equal(corpusAudit.results.length, 1)
+      assert.match(corpusAudit.results[0].summary, new RegExp(provider))
       const replay = await f.callback(pending.state, pending.cookie)
       assert.match(replay.headers.get('location') ?? '', /auth_error=invalid_state$/)
       const failedLogout = await coldWorker.fetch(

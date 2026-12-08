@@ -10,7 +10,12 @@ asar: true
 electronDist: node_modules/electron/dist
 npmRebuild: false
 extraMetadata:
+  name: clinarc
+  homepage: https://clinarc.io
   main: ./out/clinarc/main/index.js
+  bin: null
+  dependencies: null
+  overrides: null
 publish: null
 
 directories:

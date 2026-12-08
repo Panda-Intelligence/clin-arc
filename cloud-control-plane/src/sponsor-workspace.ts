@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { sponsorAccessAudit } from './sponsor-access-audit.ts'
+import { adminPilotAccounts, sponsorPilotAccount, type PilotRelease } from './pilot-accounts.ts'
 import type { D1DatabaseLike, D1PreparedStatementLike, D1RunResult } from './d1-r2-storage.ts'
 
 const COOKIE = '__Host-clinarc_sponsor'
@@ -38,6 +39,7 @@ interface Context {
   now: number
   origin: string
   auditActor: string
+  release: PilotRelease
   readBody: (
     r: Request,
     size: number
@@ -81,6 +83,8 @@ export async function sponsorWorkspace(request: Request, ctx: Context): Promise<
   } else if (request.method !== 'GET') return reject('METHOD_NOT_ALLOWED', 405)
 
   if (admin) {
+    const pilot = await adminPilotAccounts(request, body, ctx)
+    if (pilot) return pilot
     const orgPath = '/v1/admin/sponsor/organizations'
     if (!post && action === orgPath)
       return reply({
@@ -173,6 +177,8 @@ export async function sponsorWorkspace(request: Request, ctx: Context): Promise<
     request.headers.get('x-clinarc-sponsor-csrf') !== actor.csrf
   )
     return reject('SPONSOR_SESSION_CHANGED', 403)
+  const pilot = await sponsorPilotAccount(request, body, ctx, actor, sessionHash)
+  if (pilot) return pilot
   if (!post && action === '/v1/sponsor/session') return reply(actor)
   if (post && action === '/v1/sponsor/logout' && exact(body)) {
     await query('DELETE FROM sponsor_sessions WHERE token_hash=?', sessionHash).run()

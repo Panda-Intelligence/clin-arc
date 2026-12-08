@@ -1,0 +1,148 @@
+name: ClinArc Release Candidate
+
+on:
+  push:
+    branches: ['clinarc/**']
+    paths:
+      - '.github/workflows/clinarc-release-candidate.yml'
+      - 'scripts/clinarc-release-candidate.*'
+      - 'electron-builder.clinarc.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Internal artifacts or approved signed pilot candidate (neither publishes)
+        required: true
+        type: choice
+        default: internal
+        options:
+          - internal
+          - signed
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clinarc-candidate-${{ github.ref }}-${{ inputs.mode || 'internal' }}
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    name: ${{ matrix.platform }} / ${{ inputs.mode || 'internal' }}
+    environment: ${{ inputs.mode == 'signed' && 'clinarc-release-signing' || 'clinarc-internal-candidate' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            runner: macos-15
+            target: mac
+            arch: arm64
+          - platform: macos-x64
+            runner: macos-15-intel
+            target: mac
+            arch: x64
+          - platform: windows-x64
+            runner: windows-2022
+            target: win
+            arch: x64
+    env:
+      CLINARC_EDITION: ${{ inputs.mode == 'signed' && 'pilot' || 'demo' }}
+      CLINARC_PILOT_PUBLIC_KEY_PEM: ${{ vars.CLINARC_PILOT_PUBLIC_KEY_PEM }}
+      CLINARC_RELEASE_APPROVED_SHA: ${{ vars.CLINARC_RELEASE_APPROVED_SHA }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Prepare internal configuration without signing secrets
+        if: inputs.mode != 'signed'
+        run: node scripts/clinarc-release-candidate.mjs prepare internal ${{ matrix.platform }}
+      - name: Check signed-candidate authorization and credentials
+        if: inputs.mode == 'signed'
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          CLINARC_WINDOWS_CERT_THUMBPRINT: ${{ vars.CLINARC_WINDOWS_CERT_THUMBPRINT }}
+        run: node scripts/clinarc-release-candidate.mjs prepare signed ${{ matrix.platform }}
+      - name: Install locked build dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install lockfile-selected Electron
+        run: node node_modules/electron/install.js
+      - name: Compile the dedicated ClinArc application
+        run: ./node_modules/.bin/electron-vite build --config electron.clinarc.vite.config.ts
+      - name: Package internal installers without signing secrets
+        if: inputs.mode != 'signed'
+        run: ./node_modules/.bin/electron-builder --config out/clinarc-release/config.json --${{ matrix.target }} --${{ matrix.arch }} --publish never
+      - name: Sign and package the approved pilot candidate
+        if: inputs.mode == 'signed'
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: ./node_modules/.bin/electron-builder --config out/clinarc-release/config.json --${{ matrix.target }} --${{ matrix.arch }} --publish never
+      - name: Verify internal package inventory and create checksums
+        if: inputs.mode != 'signed'
+        run: node scripts/clinarc-release-candidate.mjs verify internal ${{ matrix.platform }}
+      - name: Verify signing, notarization, package inventory and checksums
+        if: inputs.mode == 'signed'
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          CLINARC_WINDOWS_CERT_THUMBPRINT: ${{ vars.CLINARC_WINDOWS_CERT_THUMBPRINT }}
+        run: node scripts/clinarc-release-candidate.mjs verify signed ${{ matrix.platform }}
+      - name: Exercise the packaged desktop on the isolated runner
+        env:
+          CANDIDATE_MODE: ${{ inputs.mode || 'internal' }}
+          CANDIDATE_PLATFORM: ${{ matrix.platform }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { spawnSync } from 'node:child_process'
+          import { join } from 'node:path'
+          const platform = process.env.CANDIDATE_PLATFORM
+          const root = join('dist-clinarc-candidate', platform)
+          const binary = platform === 'windows-x64'
+            ? join(root, 'win-unpacked', 'ClinArc.exe')
+            : join(root, platform === 'macos-arm64' ? 'mac-arm64' : 'mac', 'ClinArc.app', 'Contents', 'MacOS', 'ClinArc')
+          const scripts = process.env.CANDIDATE_MODE === 'signed'
+            ? [['scripts/clinarc-installed-smoke.mjs', binary, '--pilot']]
+            : [['scripts/clinarc-installed-smoke.mjs', binary], ['scripts/clinarc-installed-sponsor-smoke.mjs', binary]]
+          for (const args of scripts) {
+            const result = spawnSync(process.execPath, args, { stdio: 'inherit', env: process.env })
+            if (result.status !== 0) process.exit(result.status ?? 1)
+          }
+          NODE
+      - name: Retain reviewable candidate artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClinArc-${{ matrix.platform }}-${{ inputs.mode || 'internal' }}-${{ github.sha }}
+          path: |
+            dist-clinarc-candidate/${{ matrix.platform }}/ClinArc-*.dmg
+            dist-clinarc-candidate/${{ matrix.platform }}/ClinArc-*.zip
+            dist-clinarc-candidate/${{ matrix.platform }}/ClinArc-*.exe
+            dist-clinarc-candidate/${{ matrix.platform }}/SHA256SUMS.txt
+            dist-clinarc-candidate/${{ matrix.platform }}/candidate-receipt.json
+          if-no-files-found: error
+          retention-days: 14

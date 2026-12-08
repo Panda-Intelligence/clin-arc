@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Button, Surface, Text } from '@cloudflare/kumo'
 import '../dashboard/app.css'
+import { PilotSeats, type PilotAccountSnapshot } from './PilotSeats.tsx'
 
 type Role = 'editor' | 'viewer'
 interface Account {
@@ -80,20 +81,24 @@ interface WorkspaceSnapshot {
   studies: Study[]
   members: Grant[]
   history: AccessHistory
+  pilot: PilotAccountSnapshot | null
 }
 
 async function loadWorkspace(): Promise<WorkspaceSnapshot> {
   const current = await api<Account>('session')
-  const [data, group, history] = await Promise.all([
+  const [data, group, history, pilot] = await Promise.all([
     api<{ studies: Study[] }>('studies', current.csrf),
     current.orgRole === 'owner'
       ? api<{ members: Grant[] }>('members', current.csrf)
       : Promise.resolve({ members: [] }),
     current.orgRole === 'owner'
       ? api<AccessHistory>('audit', current.csrf)
-      : Promise.resolve({ events: [], nextBefore: null })
+      : Promise.resolve({ events: [], nextBefore: null }),
+    current.orgRole === 'owner'
+      ? api<PilotAccountSnapshot>('account', current.csrf)
+      : Promise.resolve(null)
   ])
-  return { current, studies: data.studies, members: group.members, history }
+  return { current, studies: data.studies, members: group.members, history, pilot }
 }
 
 export function SponsorApp(): ReactElement {
@@ -104,6 +109,7 @@ export function SponsorApp(): ReactElement {
     return () => window.removeEventListener('hashchange', capture)
   }, [])
   const [account, setAccount] = useState<Account | null>(null)
+  const [pilot, setPilot] = useState<PilotAccountSnapshot | null>(null)
   const [studies, setStudies] = useState<Study[]>([])
   const [audit, setAudit] = useState<AccessHistory>({ events: [], nextBefore: null })
   const [members, setMembers] = useState<Grant[]>([])
@@ -120,6 +126,7 @@ export function SponsorApp(): ReactElement {
   const [error, setError] = useState('')
   const clear = useCallback((): void => {
     setAccount(null)
+    setPilot(null)
     setStudies([])
     setMembers([])
     setAudit({ events: [], nextBefore: null })
@@ -129,8 +136,15 @@ export function SponsorApp(): ReactElement {
     setRegistry('')
     setVersions([])
   }, [])
-  function applyWorkspace({ current, studies, members, history }: WorkspaceSnapshot): Account {
+  function applyWorkspace({
+    current,
+    studies,
+    members,
+    history,
+    pilot
+  }: WorkspaceSnapshot): Account {
     setAccount(current)
+    setPilot(pilot)
     setStudies(studies)
     setMembers(members)
     setAudit(history)
@@ -241,6 +255,11 @@ export function SponsorApp(): ReactElement {
       )}
       {account && (
         <>
+          <PilotSeats
+            snapshot={pilot}
+            busy={busy}
+            releaseSeat={(seatId) => void action('seats/release', { seatId })}
+          />
           <Text>
             Organization {account.orgId} · {account.orgRole}
           </Text>
