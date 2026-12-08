@@ -300,11 +300,15 @@ test('Undisclosed blood-based procedures need review when the ICF describes bloo
         .map((f) => [f.summary.includes('pk_blood_sample') ? 'pk' : 'lp', f.state])
     )
 
-  const withBlood = disclosureFindings(
-    'Blood samples will be taken to see how much drug is in your blood.'
-  )
+  const withBlood = disclosureFindings('Blood samples will be taken for routine safety tests.')
   assert.equal(withBlood.get('pk'), 'NEEDS_HUMAN_VERIFICATION')
   assert.equal(withBlood.get('lp'), 'CONFLICT')
+
+  const layPk = disclosureFindings(
+    'Blood samples will be taken to see how much drug is in your blood.'
+  )
+  assert.equal(layPk.has('pk'), false)
+  assert.equal(layPk.get('lp'), 'CONFLICT')
 
   const noBlood = disclosureFindings('You will complete questionnaires at each visit.')
   assert.equal(noBlood.get('pk'), 'CONFLICT')

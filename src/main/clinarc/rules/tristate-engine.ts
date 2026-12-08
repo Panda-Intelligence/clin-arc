@@ -224,10 +224,13 @@ export function evaluateConsistencyBundle(
       const proto = docs.find((d) => d.role === 'PROTOCOL')
       const soa = docs.find((d) => d.role === 'SOA')
       if (!proto || !soa) continue
-      for (const pf of proto.facts.filter((f) => f.visitLabel)) {
+      // Only visits whose window is stated on both sides are compared; a visit named without a
+      // window ("Visit 1: Screening") says nothing about its timing.
+      for (const pf of proto.facts.filter((f) => f.visitLabel && f.windowLower !== undefined)) {
         const sf = soa.facts.find(
           (f) =>
-            f.visitLabel?.toLowerCase() === pf.visitLabel?.toLowerCase() &&
+            f.windowLower !== undefined &&
+            visitIdentity(f.visitLabel) === visitIdentity(pf.visitLabel) &&
             (normKey(f.key) === normKey(pf.key) ||
               pf.key.startsWith('visit_') ||
               Boolean(f.anchorEvent))
@@ -348,6 +351,13 @@ export function evaluateConsistencyBundle(
         // purpose in lay terms ("how much study drug is in your blood"), so a named purpose is
         // not reliably matchable; only an ICF that never mentions blood sampling is a conflict.
         const bloodBased = BLOOD_BASED_PROCEDURE_KEYS.has(sKey)
+        // ICFs explain pharmacokinetics in lay terms ("how much study drug is in your blood").
+        if (
+          sKey === 'pk_blood_sample' &&
+          icf.facts.some((f) => LAY_PK_DISCLOSURE.test(f.evidence.verbatimQuote))
+        ) {
+          continue
+        }
         const bloodDisclosed =
           bloodBased && icf.facts.some((f) => BLOOD_DRAW_DISCLOSURE.test(f.evidence.verbatimQuote))
         findings.push(
@@ -832,6 +842,14 @@ function isMultiPartDesign(facts: readonly RuleFactItem[]): boolean {
     }
   }
   return labels.size >= 2
+}
+
+const LAY_PK_DISCLOSURE =
+  /\b(?:how\s+much|levels?\s+of|amount\s+of|concentrations?\s+of)\b[^.]{0,80}\b(?:in|present\s+in)\s+your\s+(?:blood|body)\b|\bdrug\s+(?:levels?|concentrations?)\b/i
+
+/** "Visit 3 (Day 15 ± 3 days)" and "Visit 3" name the same visit; the window is compared separately. */
+function visitIdentity(label: string | undefined): string {
+  return (label ?? '').toLowerCase().split(/[(:±]/)[0].replace(/\s+/g, ' ').trim()
 }
 
 const BLOOD_BASED_PROCEDURE_KEYS = new Set([
