@@ -63,6 +63,39 @@ function inferProseRequirementLevel(para: string): 'REQUIRED' | 'CONDITIONAL' | 
   return 'REQUIRED'
 }
 
+export function isLikelySoaTable(
+  slices: readonly RawTablePageSlice[],
+  documentRole: ClinicalDocumentRole
+): boolean {
+  if (documentRole === 'SOA') return true
+
+  const headers = slices.find((s) => s.headers && s.headers.length > 0)?.headers ?? []
+  const allRows = slices.flatMap((s) => s.rows)
+  if (headers.length < 3 || allRows.length === 0) return false
+
+  const flatCells = [...headers, ...allRows.flat()].map((c) => c.trim()).filter(Boolean)
+  const tocDotLeaderCount = flatCells.filter((c) => /\.{5,}\s*\d+$/.test(c)).length
+  if (tocDotLeaderCount >= 2) return false
+
+  const headerJoined = headers.join(' ')
+  if (/\b(?:signature|printed\s+name|abbreviation|acronym)\b/i.test(headerJoined)) {
+    return false
+  }
+
+  const visitHeaderHits = headers
+    .slice(1)
+    .filter((h) =>
+      /\b(?:screening|baseline|day\s*-?\d+|week\s*\d+|visit\s*\d+|cycle\s*\d+|c\d+d\d+|eot|end\s+of\s+(?:treatment|therapy)|follow[- ]?up|unscheduled)\b/i.test(
+        h
+      )
+    ).length
+  const scheduleMarkHits = allRows
+    .flatMap((r) => r.slice(1))
+    .filter((cell) => /^(?:\(?x\)?|yes|✓|✔|optional|x\d+|x\[[^\]]+\])$/i.test(cell.trim())).length
+
+  return visitHeaderHits >= 2 || scheduleMarkHits >= 3
+}
+
 export function parseClinicalDocumentToFactIr(
   input: StructuredDocumentParseInput
 ): DocumentFactIrBundle {
@@ -284,6 +317,9 @@ export function parseClinicalDocumentToFactIr(
   }
 
   for (const [tableId, slices] of byTable.entries()) {
+    if (!isLikelySoaTable(slices, input.documentRole)) {
+      continue
+    }
     const footnotes = new Map<string, { marker: string; text: string; isConditional: boolean }>()
     for (const s of slices) {
       for (const [k, v] of parseFootnoteBlock(s.footnoteLines ?? [])) {
