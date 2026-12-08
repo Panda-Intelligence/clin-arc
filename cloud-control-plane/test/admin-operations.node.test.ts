@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  MinimalControlPlaneService, generatePinnedEd25519KeyPairPem,
+  MinimalControlPlaneService, MAX_FINETUNE_CORPUS_QUEUE_RECORDS, generatePinnedEd25519KeyPairPem,
   verifySignedRulePackBytes, validateMinimalTelemetryAtIngress,
   type ControlPlaneAdminOverview
 } from '../src/control-plane-core.ts'
@@ -506,4 +506,98 @@ test('Release between existing-device lookup and refresh cannot return a success
   assert.equal(state.activatedSeats[0].seatId, activated.seatId)
   assert.notEqual(activated.seatId, original.seatId)
   assert.equal(state.seatActivations[0].redeemedSeats, 1)
+})
+
+for (const mode of ['memory', 'd1'] as const) {
+  test(`${mode}: public corpus queue requires operator authorization, bounded identifiers and cleared training rights`, async (t) => {
+    const { worker, env, d1, service } = await setup(mode)
+    t.after(() => d1?.close())
+    if (d1) {
+      await d1.prepare("INSERT INTO public_corpus_ledger VALUES ('PMC-CC0', 'PERMITTED', 'Synthetic permission fixture')").run()
+      await d1.prepare("INSERT INTO public_corpus_ledger VALUES ('BLOCKED', 'PENDING_COUNSEL_REVIEW', 'Synthetic fixture')").run()
+    } else {
+      service.registerLedgerSource('PMC-CC0', 'PERMITTED')
+      service.registerLedgerSource('BLOCKED', 'PENDING_COUNSEL_REVIEW')
+    }
+    const paths = ['/v1/public-trials/finetune-export', '/v1/admin/public-trials/finetune-export']
+    const body = { sourceId: 'PMC-CC0', recordId: 'PMC1234' }
+    for (const path of paths) {
+      const anonymous = await worker.fetch(new Request(origin + path, {
+        method: 'POST', body: '{invalid-json'
+      }), { ...env, REQUIRE_PINNED_ED25519: '1', ED25519_PRIVATE_KEY_PEM: undefined })
+      assert.equal(anonymous.status, 401)
+      assert.deepEqual(await anonymous.json(), { error: 'UNAUTHORIZED_ADMIN' })
+      assert.equal((await request(worker, env, path, body, false)).status, 401)
+      const wrongToken = await worker.fetch(new Request(origin + path, {
+        method: 'POST', headers: { authorization: 'Bearer incorrect-token' }, body: JSON.stringify(body)
+      }), env)
+      assert.equal(wrongToken.status, 401)
+      const wrongMethod = await worker.fetch(new Request(origin + path, {
+        headers: { authorization: `Bearer ${adminToken}` }
+      }), env)
+      assert.equal(wrongMethod.status, 405)
+      for (const invalid of [
+        {}, [], null, { ...body, documentQuote: 'DO_NOT_PERSIST_CLINICAL_TEXT' },
+        { ...body, recordId: '../private-document' }, { ...body, recordId: 'source:collision' },
+        { ...body, recordId: 'a'.repeat(129) }, { ...body, sourceId: 'a'.repeat(65) },
+        { ...body, recordId: '' }, { ...body, recordId: 123 }
+      ]) {
+        assert.equal((await request(worker, env, path, invalid)).status, 400)
+      }
+      assert.equal((await request(worker, env, path, { ...body, extra: 'x'.repeat(40000) })).status, 413)
+      assert.equal((await request(worker, env, path, { ...body, sourceId: 'BLOCKED' })).status, 403)
+      assert.equal((await request(worker, env, path, { ...body, sourceId: 'UNKNOWN' })).status, 403)
+    }
+    assert.equal((await overview(worker, env)).ledger.finetuneQueueLength, 0)
+    for (const path of paths) {
+      const accepted = await request(worker, env, path, body)
+      assert.equal(accepted.status, 200)
+      assert.equal(accepted.headers.get('cache-control'), 'no-store')
+    }
+    const state = await overview(worker, env)
+    assert.equal(state.ledger.finetuneQueueLength, 1)
+    assert.equal(state.adminAuditEvents.filter((row) => row.actionType === 'ENQUEUE_PUBLIC_CORPUS').length, 1)
+    assert.equal(JSON.stringify(state).includes('DO_NOT_PERSIST_CLINICAL_TEXT'), false)
+  })
+
+  test(`${mode}: public corpus queue bounds unique records and permits idempotent replay at capacity`, async (t) => {
+    const { worker, env, d1, service } = await setup(mode)
+    t.after(() => d1?.close())
+    if (d1) {
+      await d1.prepare("INSERT INTO public_corpus_ledger VALUES ('PMC-CC0', 'PERMITTED', 'Synthetic fixture')").run()
+      await d1.prepare(`WITH RECURSIVE numbers(n) AS (
+        SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < ?1
+      ) INSERT INTO finetune_corpus_queue (queue_key, source_id, record_id, enqueued_at_sec)
+        SELECT 'PMC-CC0:PMC' || n, 'PMC-CC0', 'PMC' || n, 1 FROM numbers`)
+        .bind(MAX_FINETUNE_CORPUS_QUEUE_RECORDS).run()
+    } else {
+      service.registerLedgerSource('PMC-CC0', 'PERMITTED')
+      for (let i = 1; i <= MAX_FINETUNE_CORPUS_QUEUE_RECORDS; i += 1) {
+        assert.equal(service.enqueueFinetuneCorpus('PMC-CC0', `PMC${i}`).statusHttp, 200)
+      }
+    }
+    const path = '/v1/admin/public-trials/finetune-export'
+    const full = await request(worker, env, path, { sourceId: 'PMC-CC0', recordId: 'NEW_RECORD' })
+    assert.equal(full.status, 429)
+    assert.deepEqual(await full.json(), { error: 'PUBLIC_CORPUS_QUEUE_FULL' })
+    assert.equal((await request(worker, env, path, { sourceId: 'PMC-CC0', recordId: 'PMC1' })).status, 200)
+    const state = await overview(worker, env)
+    assert.equal(state.ledger.finetuneQueueLength, MAX_FINETUNE_CORPUS_QUEUE_RECORDS)
+    assert.equal(state.adminAuditEvents.length, 0)
+  })
+}
+
+test('D1 public corpus insertion rolls back when its operator audit cannot commit', async (t) => {
+  const { worker, env, d1 } = await setup('d1')
+  assert.ok(d1)
+  t.after(() => d1.close())
+  await d1.prepare("INSERT INTO public_corpus_ledger VALUES ('PMC-CC0', 'PERMITTED', 'Synthetic fixture')").run()
+  await d1.prepare(`CREATE TRIGGER reject_corpus_audit BEFORE INSERT ON admin_audit_events
+    WHEN NEW.action_type = 'ENQUEUE_PUBLIC_CORPUS'
+    BEGIN SELECT RAISE(ABORT, 'fixture audit failure'); END`).run()
+  const response = await request(worker, env, '/v1/admin/public-trials/finetune-export',
+    { sourceId: 'PMC-CC0', recordId: 'PMC1234' })
+  assert.equal(response.status, 503)
+  assert.deepEqual(await response.json(), { error: 'CONTROL_PLANE_UNAVAILABLE' })
+  assert.equal((await d1.prepare('SELECT * FROM finetune_corpus_queue').all()).results.length, 0)
 })

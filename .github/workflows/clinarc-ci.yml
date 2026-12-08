@@ -74,3 +74,46 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+      - name: Install Chromium for the sponsor workspace browser test
+        run: npx playwright install --with-deps chromium
+
+      - name: Sponsor invitation, study updates and revocation in Chromium
+        run: npm run test:sponsor-browser
+        env:
+          CI: 'true'
+
+  packaged-desktop:
+    name: Packaged ClinArc round trip (macOS)
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+      - run: node node_modules/electron/install.js
+      - run: npx electron-vite build
+
+      - name: Package with an ad-hoc identity (no signing credentials)
+        env:
+          CSC_FOR_PULL_REQUEST: 'true'
+        run: npx electron-builder --config electron-builder.yml --mac --dir --config.mac.identity=- --config.mac.hardenedRuntime=false
+
+      - name: Packaged import, decision, export, cold reopen, study design and references
+        shell: bash
+        run: |
+          app=$(find dist-clinarc -name ClinArc.app -type d -print -quit)
+          test -n "$app"
+          codesign --verify --deep --strict "$app"
+          node scripts/clinarc-installed-smoke.mjs "$app/Contents/MacOS/ClinArc"
+          node scripts/clinarc-installed-sponsor-smoke.mjs "$app/Contents/MacOS/ClinArc"
+          node scripts/clinarc-installed-reference-smoke.mjs "$app/Contents/MacOS/ClinArc"

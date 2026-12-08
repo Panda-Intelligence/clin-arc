@@ -7,6 +7,8 @@ productName: ClinArc
 copyright: Copyright © 2026 ClinArc
 asar: true
 npmRebuild: false
+# Release runners install the lockfile-selected Electron runtime before packaging.
+electronDist: node_modules/electron/dist
 publish: null
 
 directories:
@@ -46,7 +48,8 @@ mac:
     - dmg
     - zip
   artifactName: ClinArc-${version}-mac-${arch}.${ext}
-  entitlementsInherit: build/entitlements.mac.plist
+  entitlements: build/entitlements.clinarc.plist
+  entitlementsInherit: build/entitlements.clinarc.plist
   extendInfo:
     CFBundleName: ClinArc
     CFBundleDisplayName: ClinArc

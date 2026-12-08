@@ -4,11 +4,11 @@
 
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell } from 'electron'
-import { licensingModeOf, readBuildConfig } from './build-config.ts'
+import { readBuildConfig, resolveLicensing } from './build-config.ts'
 import { SettingsStore } from './settings-store.ts'
-import { loadOrCreateDeviceStateKey } from './state-key.ts'
 import { UsageCounterSender } from './usage-counters.ts'
 import { ClinArcMainCoordinator, registerClinArcIpcHandlers } from './clinarc/ipc-handlers.ts'
+import { registerSponsorDesign } from './clinarc/sponsor/design-ipc.ts'
 import {
   CLINARC_PRODUCT_PROFILE,
   resolveClinArcBundledRulePackPath,
@@ -19,6 +19,9 @@ import { isRendererRequestAllowed } from './renderer-network-policy.ts'
 const DEV_RENDERER_URL = process.env.ELECTRON_RENDERER_URL
 
 app.setName(CLINARC_PRODUCT_PROFILE.productName)
+// Chromium's own background services (component updates, safe-browsing lists, ...) are not needed.
+app.commandLine.appendSwitch('disable-background-networking')
+app.commandLine.appendSwitch('disable-component-update')
 if (process.platform === 'win32') app.setAppUserModelId(CLINARC_PRODUCT_PROFILE.appId)
 
 if (!app.requestSingleInstanceLock()) {
@@ -57,12 +60,9 @@ function createMainWindow(): BrowserWindow {
   })
 
   window.once('ready-to-show', () => window.show())
-  // The renderer never navigates or opens windows; external links go to the system browser only
-  // when they are https.
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) void shell.openExternal(url)
-    return { action: 'deny' }
-  })
+  // The renderer never navigates or opens windows. Outbound links go only through the validated
+  // study-reference IPC (allow-listed registry and instrument destinations), never window.open.
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event, url) => {
     if (!DEV_RENDERER_URL || !url.startsWith(DEV_RENDERER_URL)) event.preventDefault()
   })
@@ -79,7 +79,8 @@ const BUILD_CONFIG = readBuildConfig({
   MAIN_VITE_CLINARC_CONTROL_PLANE_ORIGIN: import.meta.env.MAIN_VITE_CLINARC_CONTROL_PLANE_ORIGIN,
   MAIN_VITE_CLINARC_PUBLIC_KEY_PEM: import.meta.env.MAIN_VITE_CLINARC_PUBLIC_KEY_PEM
 })
-const LICENSING_MODE = licensingModeOf(BUILD_CONFIG)
+const LICENSING = resolveLicensing(BUILD_CONFIG)
+const LICENSING_MODE = LICENSING.mode
 const LICENSE_MAINTENANCE_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 function createCoordinator(
@@ -93,24 +94,18 @@ function createCoordinator(
     appPath: app.getAppPath(),
     userDataPath
   })
-  const stateKey = loadOrCreateDeviceStateKey(join(userDataPath, 'clinarc-state.key'), safeStorage)
-  if (!stateKey.osProtected) {
-    console.warn(
-      'OS credential store unavailable; session key is protected by file permissions only.'
-    )
-  }
   const licensed = LICENSING_MODE === 'LICENSED'
   return new ClinArcMainCoordinator({
     appVersion: app.getVersion(),
-    stateEncryptionKey: stateKey.key,
+    // Review rounds are encrypted with a key wrapped by the OS credential store.
+    sessionKeyProtector: safeStorage,
     licensingMode: LICENSING_MODE,
     enforceActivationGate: licensed,
     allowTrustOnFirstUse: false,
     ...(licensed
       ? {
-          pinnedPublicKeyPem: BUILD_CONFIG.rulePackPublicKeyPem,
-          defaultControlPlaneOrigin: BUILD_CONFIG.controlPlaneOrigin,
-          lockControlPlaneOrigin: true
+          pinnedPublicKeyPem: LICENSING.publicKeyPem,
+          pinnedControlPlaneOrigin: LICENSING.controlPlaneOrigin
         }
       : {}),
     eventSink: counters
@@ -179,13 +174,12 @@ void app
     lockDownRendererNetwork()
 
     const settings = new SettingsStore(join(app.getPath('userData'), 'clinarc-settings.json'))
-    const counters =
-      LICENSING_MODE === 'LICENSED' && BUILD_CONFIG.controlPlaneOrigin
-        ? new UsageCounterSender({
-            origin: BUILD_CONFIG.controlPlaneOrigin,
-            isEnabled: () => settings.get().shareUsageCounters
-          })
-        : undefined
+    const counters = LICENSING.controlPlaneOrigin
+      ? new UsageCounterSender({
+          origin: LICENSING.controlPlaneOrigin,
+          isEnabled: () => settings.get().shareUsageCounters
+        })
+      : undefined
     const coordinator = createCoordinator(settings, counters)
     const maintenanceTimer = scheduleLicenseMaintenance(coordinator)
     app.once('will-quit', () => {
@@ -193,9 +187,24 @@ void app
       void counters?.flush()
       void coordinator.dispose()
     })
+    // Only the app's own top-level page may call ClinArc IPC.
+    const handle = (
+      channel: string,
+      listener: (event: unknown, payload: never) => unknown
+    ): void => {
+      ipcMain.handle(channel, (event, payload) => {
+        if (
+          !mainWindow ||
+          event.sender !== mainWindow.webContents ||
+          event.senderFrame !== mainWindow.webContents.mainFrame
+        ) {
+          throw new Error('ClinArc is unavailable to this frame.')
+        }
+        return listener(event, payload as never)
+      })
+    }
     registerClinArcIpcHandlers(
-      (channel, listener) =>
-        ipcMain.handle(channel, (event, payload) => listener(event, payload as never)),
+      handle,
       coordinator,
       {
         showOpenDialog: (options) =>
@@ -209,6 +218,11 @@ void app
         openPath: (path) => shell.openPath(path),
         settings: { get: () => settings.get(), update: (patch) => settings.update(patch) }
       }
+    )
+    registerSponsorDesign(
+      handle,
+      app.getPath('userData'),
+      () => coordinator.getLicenseStatus().readOnlyDegraded
     )
 
     mainWindow = createMainWindow()

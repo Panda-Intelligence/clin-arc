@@ -1,8 +1,22 @@
 // Exposes only the typed ClinArc bridge to the sandboxed renderer.
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { CLINARC_IPC_CHANNELS, type ClinArcBridgeApi } from '../shared/clinarc/ipc-contract'
+import {
+  CLINARC_IPC_CHANNELS,
+  designChannels,
+  type ClinArcBridgeApi
+} from '../shared/clinarc/ipc-contract'
 
 const clinarcBridge: ClinArcBridgeApi = {
+  sponsorDesign: {
+    openStudyReference: (reference) =>
+      ipcRenderer.invoke(designChannels.openStudyReference, reference),
+    list: () => ipcRenderer.invoke(designChannels.list),
+    read: (req) => ipcRenderer.invoke(designChannels.read, req),
+    save: (req) => ipcRenderer.invoke(designChannels.save, req),
+    export: (req) => ipcRenderer.invoke(designChannels.export, req),
+    suggestSummary: (req) => ipcRenderer.invoke(designChannels.suggestSummary, req),
+    searchRegistry: (req) => ipcRenderer.invoke(designChannels.searchRegistry, req)
+  },
   runPreCheck: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.runPreCheck, req),
   recordDisposition: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.recordDisposition, req),
   exportQaReport: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.exportQaReport, req),

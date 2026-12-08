@@ -2,9 +2,13 @@
 
 ClinArc is a local-first desktop app that reads clinical study documents (protocol, schedule of
 activities, informed consent form) on the user's computer and writes QA review reports. Source
-documents never leave the device. The only network traffic is to the licensing control plane in
-licensed builds: seat activation, lease renewal, signed rule-pack downloads and optional
-content-free rule counters.
+documents never leave the device. All network traffic originates in the main process:
+
+- the licensing control plane in licensed builds (seat activation, lease renewal, signed rule-pack
+  downloads and optional content-free rule counters);
+- the public ClinicalTrials.gov API when a user searches comparator studies in the study design
+  workspace (search terms only);
+- a local model on `127.0.0.1` (Ollama) for public evidence summaries, if the user runs one.
 
 ## Security boundaries
 

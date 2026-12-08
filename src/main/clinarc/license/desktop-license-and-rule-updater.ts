@@ -126,6 +126,8 @@ export class DesktopLicenseAndRuleUpdater {
     readonly defaultControlPlaneOrigin?: string
     /** Ignore renderer-supplied origins and always use the default. */
     readonly lockControlPlaneOrigin?: boolean
+    /** Shorthand for defaultControlPlaneOrigin + lockControlPlaneOrigin. */
+    readonly pinnedControlPlaneOrigin?: string
     /**
      * Accept a signing key supplied by the server when none is pinned. Only for tests and local
      * development; release builds pin the key so a hostile server cannot sign its own packs.
@@ -142,8 +144,11 @@ export class DesktopLicenseAndRuleUpdater {
     this.#enforceActivationGate = options.enforceActivationGate ?? false
     this.#clockNowSec = options.clockNowSec ?? (() => Math.floor(Date.now() / 1000))
     this.#defaultControlPlaneOrigin =
-      options.defaultControlPlaneOrigin ?? DEFAULT_LOCAL_CONTROL_PLANE_ORIGIN
-    this.#lockControlPlaneOrigin = options.lockControlPlaneOrigin ?? false
+      options.pinnedControlPlaneOrigin ??
+      options.defaultControlPlaneOrigin ??
+      DEFAULT_LOCAL_CONTROL_PLANE_ORIGIN
+    this.#lockControlPlaneOrigin =
+      Boolean(options.pinnedControlPlaneOrigin) || (options.lockControlPlaneOrigin ?? false)
     this.#allowTrustOnFirstUse = options.allowTrustOnFirstUse ?? true
     this.#licensingMode = options.licensingMode
     mkdirSync(this.#storageDir, { recursive: true })
@@ -173,7 +178,12 @@ export class DesktopLicenseAndRuleUpdater {
 
   #resolveOrigin(state: PersistedDesktopLicenseState, requested?: string): string {
     if (this.#lockControlPlaneOrigin) {
-      return this.#normalizeAndValidateOrigin(this.#defaultControlPlaneOrigin)
+      const pinned = this.#normalizeAndValidateOrigin(this.#defaultControlPlaneOrigin)
+      // Refuse, rather than silently ignore, a different origin supplied by the renderer.
+      if (requested?.trim() && new URL(requested.trim()).origin !== pinned) {
+        throw new Error('The licensed build must use its configured control-plane origin.')
+      }
+      return pinned
     }
     return this.#normalizeAndValidateOrigin(requested?.trim() || state.controlPlaneOrigin)
   }
@@ -277,6 +287,7 @@ export class DesktopLicenseAndRuleUpdater {
 
     const resp = await this.#fetchFn(targetUrl, {
       method: 'POST',
+      redirect: 'error',
       headers: { 'content-type': 'application/json' },
       body: bodyText
     })
@@ -352,6 +363,7 @@ export class DesktopLicenseAndRuleUpdater {
     try {
       const resp = await this.#fetchFn(targetUrl, {
         method: 'POST',
+        redirect: 'error',
         headers: { 'content-type': 'application/json' },
         body: bodyText
       })
@@ -408,7 +420,7 @@ export class DesktopLicenseAndRuleUpdater {
     const manifestUrl = `${origin}/v1/updates/manifest`
     this.#assertEgressAllowed(origin, { url: manifestUrl, method: 'GET' })
 
-    const manifestResp = await this.#fetchFn(manifestUrl)
+    const manifestResp = await this.#fetchFn(manifestUrl, { redirect: 'error' })
     if (!manifestResp.ok) {
       throw new Error(`Rule-pack manifest check failed: HTTP_${manifestResp.status}`)
     }
@@ -451,7 +463,7 @@ export class DesktopLicenseAndRuleUpdater {
 
     const packUrl = `${origin}/v1/updates/rule-pack/${encodeURIComponent(desiredVersion)}`
     this.#assertEgressAllowed(origin, { url: packUrl, method: 'GET' })
-    const packResp = await this.#fetchFn(packUrl)
+    const packResp = await this.#fetchFn(packUrl, { redirect: 'error' })
     if (!packResp.ok) {
       throw new Error(`Signed rule-pack download failed: HTTP_${packResp.status}`)
     }
@@ -552,7 +564,9 @@ export class DesktopLicenseAndRuleUpdater {
         readFileSync(this.stateFilePath, 'utf8')
       ) as PersistedDesktopLicenseState
       if (parsed.schemaVersion === 1 && typeof parsed.controlPlaneOrigin === 'string') {
-        return parsed
+        return this.#lockControlPlaneOrigin
+          ? { ...parsed, controlPlaneOrigin: this.#defaultControlPlaneOrigin }
+          : parsed
       }
     } catch {
       // Fall through to clean default

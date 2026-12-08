@@ -13,7 +13,7 @@ import type {
   SubscriptionStatus,
   TelemetryAggregateBucket
 } from './control-plane-core.ts'
-import { verifyLicenseLeaseOffline } from './control-plane-core.ts'
+import { MAX_FINETUNE_CORPUS_QUEUE_RECORDS, verifyLicenseLeaseOffline } from './control-plane-core.ts'
 
 // Worker-standard Cloudflare D1 & R2 minimal binding interfaces (zero Node-only runtime APIs)
 
@@ -698,25 +698,34 @@ export class CloudflareD1AndR2Store {
   async enqueueFinetuneCorpus(
     sourceId: string,
     recordId: string,
-    nowSec: number
-  ): Promise<{ readonly statusHttp: 200 | 403 }> {
+    nowSec: number,
+    audit?: AdminAuditInput
+  ): Promise<{ readonly statusHttp: 200 | 403 | 429 }> {
+    const queueKey = `${sourceId}:${recordId}`
+    // Recheck training permission and queue capacity in the mutation itself.
+    // Audit insertion shares this transaction and occurs only for a newly queued record.
+    await this.#runMutation(
+      this.#db
+        .prepare(
+          `INSERT INTO finetune_corpus_queue (queue_key, source_id, record_id, enqueued_at_sec)
+           SELECT ?1, ?2, ?3, ?4
+           WHERE EXISTS (SELECT 1 FROM public_corpus_ledger WHERE source_id = ?2 AND can_train = 'PERMITTED')
+             AND (SELECT COUNT(*) FROM finetune_corpus_queue) < ?5
+           ON CONFLICT(queue_key) DO NOTHING`
+        )
+        .bind(queueKey, sourceId, recordId, nowSec, MAX_FINETUNE_CORPUS_QUEUE_RECORDS),
+      audit
+    )
     const ledgerRow = await this.#db
       .prepare('SELECT can_train FROM public_corpus_ledger WHERE source_id = ?1')
       .bind(sourceId)
       .first<{ can_train: string }>()
-    if (!ledgerRow || ledgerRow.can_train !== 'PERMITTED') {
-      return { statusHttp: 403 }
-    }
-    const queueKey = `${sourceId}:${recordId}`
-    await this.#db
-      .prepare(
-        `INSERT INTO finetune_corpus_queue (queue_key, source_id, record_id, enqueued_at_sec)
-         VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT(queue_key) DO NOTHING`
-      )
-      .bind(queueKey, sourceId, recordId, nowSec)
-      .run()
-    return { statusHttp: 200 }
+    if (!ledgerRow || ledgerRow.can_train !== 'PERMITTED') return { statusHttp: 403 }
+    const queued = await this.#db
+      .prepare('SELECT queue_key FROM finetune_corpus_queue WHERE queue_key = ?1')
+      .bind(queueKey)
+      .first()
+    return { statusHttp: queued ? 200 : 429 }
   }
 
   async buildAdminOverview(options: {

@@ -28,6 +28,10 @@ const API_ERRORS: Readonly<Record<string, string>> = {
   RULE_PACK_VERSION_MISMATCH: 'The rule-pack version must match the requested release version.',
   SIGNING_KEY_NOT_CONFIGURED: 'The control-plane signing key is not configured.',
   RULE_PACK_STORAGE_NOT_CONFIGURED: 'Rule-pack storage is not configured. Nothing was published.',
+  LEAD_INTAKE_UNAVAILABLE: 'Contact requests are temporarily unavailable. Refresh before retrying.',
+  LEAD_NOT_FOUND: 'This contact request has expired or was removed. Refresh the inbox.',
+  INVALID_LEAD_QUERY: 'Refresh the contact request list and try again.',
+  INVALID_LEAD_STATUS: 'Select a valid status for this contact request.',
   INVALID_JSON: 'The request was not valid JSON.',
   INVALID_CHANNEL: 'Select the stable or canary release channel.',
   INVALID_RELEASE_CHANNEL: 'Select the stable or canary release channel.'

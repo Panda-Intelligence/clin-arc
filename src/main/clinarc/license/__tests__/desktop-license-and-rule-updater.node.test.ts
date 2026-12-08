@@ -10,10 +10,66 @@ import {
 import { createControlPlaneWorker } from '../../../../../cloud-control-plane/src/worker.ts'
 import { CLINARC_IPC_CHANNELS } from '../../../../shared/clinarc/ipc-contract.ts'
 import { ClinArcMainCoordinator, registerClinArcIpcHandlers } from '../../ipc-handlers.ts'
+import { readBuildConfig, resolveLicensing } from '../../../build-config.ts'
 import { DesktopLicenseAndRuleUpdater } from '../desktop-license-and-rule-updater.ts'
 
 const HTTPS_CONTROL_ORIGIN = ['https', '//control.clinarc.uk'].join(':')
 const INSECURE_HTTP_EXTERNAL = ['http', '//insecure.clinarc.uk'].join(':')
+
+test('pilot build fixes the issuer and key, locks unactivated writes and preserves demo access', async () => {
+  const key = generatePinnedEd25519KeyPairPem()
+  const resolve = (pem?: string): ReturnType<typeof resolveLicensing> =>
+    resolveLicensing(readBuildConfig(pem ? { MAIN_VITE_CLINARC_PUBLIC_KEY_PEM: pem } : {}))
+  assert.throws(() => resolve(key.privateKeyPem), /public key/i)
+  assert.equal(resolve().mode, 'EVALUATION')
+  const licensed = resolve(key.publicKeyPem)
+  const policy = {
+    enforceActivationGate: true,
+    pinnedControlPlaneOrigin: licensed.controlPlaneOrigin,
+    pinnedPublicKeyPem: licensed.publicKeyPem
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'clinarc-pilot-'))
+  try {
+    let networkRequests = 0
+    const coordinator = new ClinArcMainCoordinator({
+      sessionIndexDir: dir,
+      ...policy,
+      fetchFn: async () => {
+        networkRequests++
+        throw new Error('Unexpected network request.')
+      }
+    })
+    const status = coordinator.getLicenseStatus()
+    assert.equal(status.controlPlaneOrigin, 'https://app.clinarc.io')
+    assert.equal(status.entitledForPreCheck, false)
+    assert.equal(status.readOnlyDegraded, true)
+    assert.throws(
+      () =>
+        coordinator.recordDisposition({
+          sessionId: 'review',
+          findingId: '1',
+          action: 'DEFER_WITH_NOTE',
+          actorAlias: 'reviewer',
+          rationale: 'review'
+        }),
+      /READ_ONLY/
+    )
+    await assert.rejects(
+      coordinator.activateSeat({
+        activationCode: 'CLINARC-ACT-AAAA-BBBB-CCCC',
+        controlPlaneOrigin: HTTPS_CONTROL_ORIGIN
+      }),
+      /configured control-plane origin/
+    )
+    await assert.rejects(
+      coordinator.syncRulePackUpdate({ controlPlaneOrigin: HTTPS_CONTROL_ORIGIN }),
+      /configured control-plane origin/
+    )
+    assert.equal(networkRequests, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test('Desktop seat activation, 72h Ed25519 offline lease persistence, expired read-only degradation, and signed rule-pack hot-update work end-to-end', async () => {
   const root = mkdtempSync(join(tmpdir(), 'clinarc-w8-license-'))

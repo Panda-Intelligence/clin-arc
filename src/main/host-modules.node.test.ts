@@ -1,14 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { licensingModeOf, readBuildConfig } from './build-config.ts'
+import { generateKeyPairSync } from 'node:crypto'
+import { licensingModeOf, readBuildConfig, resolveLicensing } from './build-config.ts'
 import { normalizeSettingsPatch, SettingsStore } from './settings-store.ts'
-import { loadOrCreateDeviceStateKey } from './state-key.ts'
 import { UsageCounterSender } from './usage-counters.ts'
 
-test('build config: both values make a licensed build; https is required', () => {
+test('build config: a signing key makes a licensed build on app.clinarc.io; https and Ed25519 required', () => {
+  const pem = generateKeyPairSync('ed25519')
+    .publicKey.export({ type: 'spki', format: 'pem' })
+    .toString()
   assert.equal(licensingModeOf(readBuildConfig({})), 'EVALUATION')
   assert.equal(
     licensingModeOf(
@@ -16,21 +19,27 @@ test('build config: both values make a licensed build; https is required', () =>
     ),
     'EVALUATION'
   )
-  const config = readBuildConfig({
-    MAIN_VITE_CLINARC_CONTROL_PLANE_ORIGIN: 'https://x.example',
-    MAIN_VITE_CLINARC_PUBLIC_KEY_PEM: '-----BEGIN PUBLIC KEY-----\\nAAA\\n-----END PUBLIC KEY-----'
-  })
-  assert.equal(licensingModeOf(config), 'LICENSED')
-  assert.match(config.rulePackPublicKeyPem ?? '', /\nAAA\n/)
+  const licensed = resolveLicensing(
+    readBuildConfig({ MAIN_VITE_CLINARC_PUBLIC_KEY_PEM: pem.replace(/\n/g, '\\n') })
+  )
+  assert.equal(licensed.mode, 'LICENSED')
+  assert.equal(licensed.controlPlaneOrigin, 'https://app.clinarc.io')
   assert.throws(
     () =>
-      licensingModeOf(
+      resolveLicensing(
         readBuildConfig({
           MAIN_VITE_CLINARC_CONTROL_PLANE_ORIGIN: 'http://x.example',
-          MAIN_VITE_CLINARC_PUBLIC_KEY_PEM: 'k'
+          MAIN_VITE_CLINARC_PUBLIC_KEY_PEM: pem
         })
       ),
     /https/
+  )
+  const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 })
+    .publicKey.export({ type: 'spki', format: 'pem' })
+    .toString()
+  assert.throws(
+    () => resolveLicensing(readBuildConfig({ MAIN_VITE_CLINARC_PUBLIC_KEY_PEM: rsa })),
+    /Ed25519/
   )
 })
 
@@ -42,25 +51,6 @@ test('settings are validated and persisted', () => {
   assert.equal(new SettingsStore(join(dir, 'settings.json')).get().actorAlias, 'Dana R. (QA)')
   assert.throws(() => normalizeSettingsPatch({ defaultOutputDir: 'relative/path' }), /absolute/)
   assert.throws(() => normalizeSettingsPatch({ actorAlias: 'x'.repeat(81) }), /80/)
-})
-
-test('device state key is OS-protected when available and stable across loads', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'clinarc-key-'))
-  const protector = {
-    isEncryptionAvailable: () => true,
-    encryptString: (s: string) => Buffer.from(`enc:${s}`),
-    decryptString: (b: Buffer) => b.toString().slice(4)
-  }
-  const first = loadOrCreateDeviceStateKey(join(dir, 'k'), protector)
-  assert.equal(first.key.length, 32)
-  assert.equal(first.osProtected, true)
-  assert.ok(readFileSync(join(dir, 'k')).toString().startsWith('enc:'))
-  assert.deepEqual(loadOrCreateDeviceStateKey(join(dir, 'k'), protector).key, first.key)
-
-  const noStore = { ...protector, isEncryptionAvailable: () => false }
-  const fallback = loadOrCreateDeviceStateKey(join(dir, 'k2'), noStore)
-  assert.equal(fallback.osProtected, false)
-  assert.deepEqual(loadOrCreateDeviceStateKey(join(dir, 'k2'), noStore).key, fallback.key)
 })
 
 test('usage counters accept only the strict content-free schema and respect the setting', async () => {

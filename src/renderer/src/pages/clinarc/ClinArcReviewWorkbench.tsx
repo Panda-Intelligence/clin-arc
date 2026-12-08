@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Download, KeyRound, Plus, Settings } from 'lucide-react'
+import { ClipboardList, Download, KeyRound, Plus, Settings } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ErrorNotice } from '@/components/error-notice'
 import { describeError, type UserFacingError } from '@/lib/errors'
@@ -23,6 +23,7 @@ import { SessionList } from './SessionList'
 import { SettingsDialog } from './SettingsDialog'
 import { SourcePane } from './SourcePane'
 import { SourceSetup, type SourcePaths } from './SourceSetup'
+import { SponsorDesignWorkbench } from './SponsorDesignWorkbench'
 
 const EMPTY_PATHS: SourcePaths = { PROTOCOL: '', SOA: '', ICF: '' }
 const newSessionId = (): string => `session-${new Date().toISOString().replace(/[:.]/g, '-')}`
@@ -47,6 +48,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [licenseOpen, setLicenseOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
+  const [showStudyDesign, setShowStudyDesign] = useState(false)
   const generationRef = useRef(0)
 
   const firstRun = settings !== null && !settings.actorAlias
@@ -216,6 +218,15 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
 
   const blockers = snapshot?.parseBlindSpots ?? []
 
+  if (showStudyDesign) {
+    return (
+      <SponsorDesignWorkbench
+        readOnly={license?.readOnlyDegraded ?? true}
+        onBack={() => setShowStudyDesign(false)}
+      />
+    )
+  }
+
   return (
     <main className="flex h-svh flex-col overflow-hidden bg-bg-10 text-foreground">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-5 py-3">
@@ -252,6 +263,10 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
               </Button>
             </>
           ) : null}
+          <Button type="button" variant="outline" onClick={() => setShowStudyDesign(true)}>
+            <ClipboardList aria-hidden="true" />
+            {t('Study design workspace')}
+          </Button>
           {license ? (
             <Button type="button" variant="ghost" onClick={() => setLicenseOpen(true)}>
               <KeyRound aria-hidden="true" />

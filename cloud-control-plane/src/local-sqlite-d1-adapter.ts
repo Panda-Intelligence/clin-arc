@@ -38,13 +38,19 @@ class SqlitePreparedStatementAdapter implements D1PreparedStatementLike {
     return this.#db === db
   }
 
+  // D1 reports all rows affected by the statement, including triggers and foreign-key cascades.
+  private totalChanges(): number {
+    const row = this.#db.prepare('SELECT total_changes() AS count').get()
+    return Number(row?.count ?? 0)
+  }
+
   executeBatchStatement(): D1BatchResult {
+    const before = this.totalChanges()
     const rows = this.#db.prepare(this.#sql).all(...(this.#params as never[])) as Record<
       string,
       unknown
     >[]
-    const changes = this.#db.prepare('SELECT changes() AS count').get() as { count: number }
-    return { success: true, results: rows, meta: { changes: Number(changes.count) } }
+    return { success: true, results: rows, meta: { changes: this.totalChanges() - before } }
   }
 
   async first<T = Record<string, unknown>>(colName?: string): Promise<T | null> {
@@ -59,10 +65,11 @@ class SqlitePreparedStatementAdapter implements D1PreparedStatementLike {
 
   async run(): Promise<D1RunResult> {
     const stmt = this.#db.prepare(this.#sql)
-    const res = stmt.run(...(this.#params as never[]))
+    const before = this.totalChanges()
+    stmt.run(...(this.#params as never[]))
     return {
       success: true,
-      meta: { changes: Number(res.changes ?? 0) }
+      meta: { changes: this.totalChanges() - before }
     }
   }
 
@@ -88,7 +95,11 @@ export class LocalSqliteD1Adapter implements D1DatabaseLike {
       '0004_admin_audit_events.sql',
       '0005_seat_accounting_and_rule_objects.sql',
       '0006_admin_oauth.sql',
-      '0007_billing_event_order.sql'
+      '0007_billing_event_order.sql',
+      '0008_sponsor_workspace.sql',
+      '0009_sponsor_access_audit.sql',
+      '0010_lead_intake.sql',
+      '0011_pilot_accounts.sql'
     ]
     this.#db.exec('CREATE TABLE IF NOT EXISTS clinarc_local_migrations (name TEXT PRIMARY KEY)')
     for (const file of files) {

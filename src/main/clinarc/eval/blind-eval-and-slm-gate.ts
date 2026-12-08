@@ -14,69 +14,105 @@ export interface BlindEvalCase {
     'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION' | 'INSUFFICIENT_EVIDENCE' | 'NONE'
   readonly parseStatus: 'PARSED_CLEAN' | 'PARSE_DEGRADED' | 'PARSE_FAILED'
   readonly hasRuleForCategory: boolean
+  readonly reviewedErrorCause?: ErrorAttributionClass
+}
+
+export interface BlindEvalCounts {
+  truePositive: number
+  falsePositive: number
+  falseNegative: number
 }
 
 export interface BlindEvalSummary {
   readonly totalCases: number
-  readonly fatalConflictRecall: number
-  readonly precision: number
-  readonly parseDegradationCoverage: number
-  readonly errorCounts: Readonly<Record<ErrorAttributionClass, number>>
-  readonly genuineSemanticAmbiguityRatio: number
+  readonly conflictRecall: number | null
+  readonly conflictPrecision: number | null
+  /** Compatibility alias, scoring strictly definite conflicts. */
+  readonly fatalConflictRecall: number | null
+  readonly precision: number | null
+  readonly parseDegradationCoverage: number | null
+  readonly blindSpots: { expected: number; surfaced: number }
+  readonly conflicts: BlindEvalCounts
+  readonly humanVerification: BlindEvalCounts
+  readonly actionableAlerts: BlindEvalCounts
+  readonly errorCounts: Readonly<Record<ErrorAttributionClass | 'UNADJUDICATED', number>>
+  readonly genuineSemanticAmbiguityRatio: number | null
 }
 
-export function runBlindEvaluation(cases: readonly BlindEvalCase[]): BlindEvalSummary {
-  let tp = 0
-  let fp = 0
-  let fn = 0
-  let degradedTotal = 0
-  let degradedSurfaced = 0
-  const errorCounts: Record<ErrorAttributionClass, number> = {
+function countState(counts: BlindEvalCounts, expected: boolean, actual: boolean): void {
+  if (expected && actual) counts.truePositive++
+  else if (expected) counts.falseNegative++
+  else if (actual) counts.falsePositive++
+}
+
+function ratio(numerator: number, denominator: number): number | null {
+  return denominator === 0 ? null : numerator / denominator
+}
+
+/** Each row represents one matched gold/predicted finding, or one unmatched finding. */
+export function runBlindEvaluation(
+  rows: readonly BlindEvalCase[],
+  coverage?: { expected: number; surfaced: number },
+  corpusCaseIds?: readonly string[]
+): BlindEvalSummary {
+  const emptyCounts = (): BlindEvalCounts => ({
+    truePositive: 0,
+    falsePositive: 0,
+    falseNegative: 0
+  })
+  const conflicts = emptyCounts()
+  const humanVerification = emptyCounts()
+  const actionableAlerts = emptyCounts()
+  const degradedRows = rows.filter((r) => r.parseStatus !== 'PARSED_CLEAN')
+  const blindSpots = coverage ?? {
+    expected: degradedRows.length,
+    surfaced: degradedRows.filter((r) => r.actualFindingState === 'INSUFFICIENT_EVIDENCE').length
+  }
+  const errorCounts = {
     PARSER_LAYOUT_ERROR: 0,
     RULE_COVERAGE_GAP: 0,
-    GENUINE_SEMANTIC_AMBIGUITY: 0
+    GENUINE_SEMANTIC_AMBIGUITY: 0,
+    UNADJUDICATED: 0
   }
-
-  for (const c of cases) {
-    if (c.parseStatus !== 'PARSED_CLEAN') {
-      degradedTotal += 1
-      if (c.actualFindingState === 'INSUFFICIENT_EVIDENCE') degradedSurfaced += 1
-    }
-
-    const expectedPositive = c.expectedFindingState !== 'NONE'
-    const actualPositive =
-      c.actualFindingState === 'CONFLICT' || c.actualFindingState === 'NEEDS_HUMAN_VERIFICATION'
-
-    if (expectedPositive && actualPositive) {
-      tp += 1
-    } else if (!expectedPositive && actualPositive) {
-      fp += 1
-      errorCounts.GENUINE_SEMANTIC_AMBIGUITY += 1
-    } else if (expectedPositive && !actualPositive) {
-      fn += 1
-      if (c.parseStatus !== 'PARSED_CLEAN') {
-        errorCounts.PARSER_LAYOUT_ERROR += 1
-      } else if (!c.hasRuleForCategory) {
-        errorCounts.RULE_COVERAGE_GAP += 1
-      } else {
-        errorCounts.GENUINE_SEMANTIC_AMBIGUITY += 1
-      }
+  for (const row of rows) {
+    const expected = row.expectedFindingState
+    const actual = row.actualFindingState
+    countState(conflicts, expected === 'CONFLICT', actual === 'CONFLICT')
+    countState(
+      humanVerification,
+      expected === 'NEEDS_HUMAN_VERIFICATION',
+      actual === 'NEEDS_HUMAN_VERIFICATION'
+    )
+    const alerted = actual === 'CONFLICT' || actual === 'NEEDS_HUMAN_VERIFICATION'
+    countState(actionableAlerts, expected !== 'NONE', alerted)
+    if (expected !== actual && (expected !== 'NONE' || alerted)) {
+      errorCounts[row.reviewedErrorCause ?? 'UNADJUDICATED']++
     }
   }
-
-  const totalErrors =
-    errorCounts.PARSER_LAYOUT_ERROR +
-    errorCounts.RULE_COVERAGE_GAP +
-    errorCounts.GENUINE_SEMANTIC_AMBIGUITY
-
+  const conflictRecall = ratio(
+    conflicts.truePositive,
+    conflicts.truePositive + conflicts.falseNegative
+  )
+  const conflictPrecision = ratio(
+    conflicts.truePositive,
+    conflicts.truePositive + conflicts.falsePositive
+  )
   return {
-    totalCases: cases.length,
-    fatalConflictRecall: tp + fn === 0 ? 1 : tp / (tp + fn),
-    precision: tp + fp === 0 ? 1 : tp / (tp + fp),
-    parseDegradationCoverage: degradedTotal === 0 ? 1 : degradedSurfaced / degradedTotal,
+    conflictRecall,
+    conflictPrecision,
+    totalCases: new Set(corpusCaseIds ?? rows.map((r) => r.caseId)).size,
+    fatalConflictRecall: conflictRecall,
+    precision: conflictPrecision,
+    parseDegradationCoverage: ratio(blindSpots.surfaced, blindSpots.expected),
+    blindSpots,
+    conflicts,
+    humanVerification,
+    actionableAlerts,
     errorCounts,
-    genuineSemanticAmbiguityRatio:
-      totalErrors === 0 ? 0 : errorCounts.GENUINE_SEMANTIC_AMBIGUITY / totalErrors
+    genuineSemanticAmbiguityRatio: ratio(
+      errorCounts.GENUINE_SEMANTIC_AMBIGUITY,
+      Object.values(errorCounts).reduce((a, b) => a + b, 0)
+    )
   }
 }
 
@@ -95,15 +131,29 @@ export function evaluateConditionalSlmGate(input: SlmGateInput): {
   const threshold = input.ambiguityThresholdRatio ?? 0.4
   const reasons: string[] = []
 
+  if (
+    !Number.isSafeInteger(minCases) ||
+    minCases < 1 ||
+    !Number.isFinite(threshold) ||
+    threshold <= 0 ||
+    threshold > 1
+  ) {
+    reasons.push('Invalid sample size or ambiguity threshold.')
+  }
   if (input.evalSummary.totalCases < minCases) {
     reasons.push(
       `Insufficient blind-eval sample size (${input.evalSummary.totalCases} < ${minCases}).`
     )
   }
-  if (input.evalSummary.genuineSemanticAmbiguityRatio < threshold) {
+  if (input.evalSummary.genuineSemanticAmbiguityRatio === null) {
+    reasons.push('No observed errors to adjudicate.')
+  } else if (input.evalSummary.genuineSemanticAmbiguityRatio < threshold) {
     reasons.push(
       `Semantic ambiguity (${input.evalSummary.genuineSemanticAmbiguityRatio.toFixed(2)}) is below threshold (${threshold}); prioritize parser/rule fixes first.`
     )
+  }
+  if (input.evalSummary.errorCounts.UNADJUDICATED > 0) {
+    reasons.push('Independent error attribution is incomplete.')
   }
   if (input.trainingSources.length === 0) {
     reasons.push('Zero training sources provided.')
