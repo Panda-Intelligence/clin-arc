@@ -10,8 +10,18 @@ export default defineConfig({
     alias: { '@': resolve('src/renderer/src') }
   },
   test: {
-    include: ['src/renderer/**/*.test.{ts,tsx}', 'src/shared/**/*.test.ts', 'test/**/*.test.ts'],
-    exclude: ['**/*.node.test.ts', '**/node_modules/**', 'cloud-control-plane/**'],
+    include: [
+      'src/renderer/**/*.test.{ts,tsx}',
+      'src/shared/**/*.test.ts',
+      'test/**/*.test.ts',
+      'scripts/**/*.test.mjs'
+    ],
+    exclude: [
+      '**/*.node.test.ts',
+      '**/*.node.test.mjs',
+      '**/node_modules/**',
+      'cloud-control-plane/**'
+    ],
     environment: 'jsdom'
   }
 })

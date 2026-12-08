@@ -6,6 +6,7 @@ import { stagingConfiguration } from '../scripts/prepare-staging-config.mts'
 test('staging binds only the designated origin and isolated storage', () => {
   const config = stagingConfiguration('f43de3e0-5d79-46ce-9ca8-0200c8eff432')
   assert.deepEqual(config.routes, [])
+  assert.deepEqual(config.triggers.crons, ['17 3 * * *'])
   assert.deepEqual(stagingConfiguration('f43de3e0-5d79-46ce-9ca8-0200c8eff432', true).routes, [{ pattern: 'app.clinarc.io', custom_domain: true }])
   assert.equal(config.vars.ADMIN_PUBLIC_ORIGIN, 'https://app.clinarc.io')
   assert.equal(config.vars.ALLOW_LOCAL_PREVIEW_NO_AUTH, '0')

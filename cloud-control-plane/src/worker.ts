@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto'
+import { adminLeadInbox, publicLeadIntake, purgeExpiredLeads, type LeadIntakeEnv } from './lead-intake.ts'
 import { sponsorWorkspace } from './sponsor-workspace.ts'
+import { isPilotSubscription, pilotReleaseManifest } from './pilot-accounts.ts'
 import {
   AdminOidcService,
   adminIdentityAuditLabel,
@@ -46,7 +48,8 @@ export interface StaticAssetFetcher {
   fetch(request: Request): Promise<Response>
 }
 
-export interface ControlPlaneEnv extends AdminOidcEnv {
+export interface ControlPlaneEnv extends AdminOidcEnv, LeadIntakeEnv {
+  readonly PILOT_RELEASE_MANIFEST_JSON?: string
   readonly STRIPE_WEBHOOK_SECRET?: string
   readonly CONTROL_PLANE_ADMIN_TOKEN?: string
   readonly ED25519_PRIVATE_KEY_PEM?: string
@@ -127,7 +130,7 @@ async function readBoundedJson(
 
 export function createControlPlaneWorker(
   fallbackService = new MinimalControlPlaneService(),
-  options: { readonly oidcFetch?: typeof fetch } = {}
+  options: { readonly oidcFetch?: typeof fetch; readonly leadVerifyFetch?: typeof fetch } = {}
 ): {
   service: MinimalControlPlaneService
   fetch(request: Request, env?: ControlPlaneEnv): Promise<Response>
@@ -176,7 +179,13 @@ export function createControlPlaneWorker(
         const authResponse = await oidc.handle(request, env, nowSec, localPreview)
         if (authResponse) return authResponse
         let adminSession: AdminSession | null = null
-        if (url.pathname.startsWith('/v1/admin/') && !isAuthorizedAdminRequest(request, url, env)) {
+        const isFinetuneExport =
+          url.pathname === '/v1/admin/public-trials/finetune-export' ||
+          url.pathname === '/v1/public-trials/finetune-export'
+        if (
+          (url.pathname.startsWith('/v1/admin/') || isFinetuneExport) &&
+          !isAuthorizedAdminRequest(request, url, env)
+        ) {
           adminSession = await oidc.readSession(request, env, nowSec)
           if (!adminSession)
             return Response.json(
@@ -195,6 +204,14 @@ export function createControlPlaneWorker(
           }
         }
 
+        if (url.pathname === '/v1/leads') {
+          return await publicLeadIntake(request, env, nowSec, readBoundedJson, options.leadVerifyFetch)
+        }
+        if (url.pathname === '/v1/admin/leads' || url.pathname === '/v1/admin/leads/status') {
+          return await adminLeadInbox(request, env.CONTROL_PLANE_DB, nowSec, readBoundedJson,
+            adminSession ? adminIdentityAuditLabel(adminSession.identity) : env.CONTROL_PLANE_ADMIN_TOKEN ? 'service:control-plane-admin' : 'service:local-preview')
+        }
+
         if (url.pathname.startsWith('/v1/sponsor/') || url.pathname.startsWith('/v1/admin/sponsor/')) {
           const origin = env.ADMIN_PUBLIC_ORIGIN || (localPreview ? url.origin : undefined)
           if (!origin || !env.CONTROL_PLANE_DB) {
@@ -203,7 +220,8 @@ export function createControlPlaneWorker(
           return await sponsorWorkspace(request, {
             db: env.CONTROL_PLANE_DB, now:nowSec, origin,
             auditActor: adminSession ? adminIdentityAuditLabel(adminSession.identity) : env.CONTROL_PLANE_ADMIN_TOKEN ? 'service:control-plane-admin' : 'service:local-preview',
-            readBody: readBoundedJson
+            readBody: readBoundedJson,
+            release: pilotReleaseManifest(env.PILOT_RELEASE_MANIFEST_JSON)
           })
         }
 
@@ -218,7 +236,7 @@ export function createControlPlaneWorker(
           })
         }
 
-        // Stripe Checkout completion return page (zero card/PII persistence)
+        // Stripe Checkout completion return page (no payment-card data is persisted)
         if (request.method === 'GET' && url.pathname === '/v1/checkout/return') {
           const sessionId = url.searchParams.get('session_id') ?? ''
           if (!CHECKOUT_SESSION_RE.test(sessionId)) {
@@ -326,7 +344,7 @@ export function createControlPlaneWorker(
             redeemed.subscriptionId,
             redeemed.subscriptionStatus,
             redeemed.currentPeriodEndSec,
-            72
+            (await isPilotSubscription(env.CONTROL_PLANE_DB, redeemed.subscriptionId)) ? 0 : 72
           )
           await store.saveIssuedLease(lease, nowSec)
           return Response.json({
@@ -374,7 +392,7 @@ export function createControlPlaneWorker(
             sub.subscriptionId,
             sub.status,
             sub.currentPeriodEndSec,
-            72
+            (await isPilotSubscription(env.CONTROL_PLANE_DB, sub.subscriptionId)) ? 0 : 72
           )
           if (store) await store.saveIssuedLease(lease, nowSec)
           return Response.json(
@@ -506,19 +524,42 @@ export function createControlPlaneWorker(
           })
         }
 
-        // 6. Public Corpus Fine-Tune Gate (/v1/public-trials/finetune-export)
-        if (request.method === 'POST' && url.pathname === '/v1/public-trials/finetune-export') {
-          const body = (await request.json()) as { sourceId?: string; recordId?: string }
-          if (!store) {
-            const res = signer.enqueueFinetuneCorpus(body.sourceId ?? '', body.recordId ?? '')
-            return Response.json(res, { status: res.statusHttp })
+        // Operator-only public-corpus queue. The old URL retains the same admin/CSRF boundary.
+        if (isFinetuneExport) {
+          const headers = { 'cache-control': 'no-store' }
+          if (request.method !== 'POST') {
+            return Response.json({ error: 'METHOD_NOT_ALLOWED' }, { status: 405, headers })
           }
-          const res = await store.enqueueFinetuneCorpus(
-            body.sourceId ?? '',
-            body.recordId ?? '',
+          const parsed = await readBoundedJson(request)
+          if (!parsed.ok) return parsed.response
+          const { body } = parsed
+          if (
+            !hasOnlyKeys(body, ['sourceId', 'recordId']) ||
+            typeof body.sourceId !== 'string' ||
+            !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(body.sourceId) ||
+            typeof body.recordId !== 'string' ||
+            !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(body.recordId)
+          ) {
+            return Response.json({ error: 'INVALID_PUBLIC_CORPUS_RECORD' }, { status: 400, headers })
+          }
+          const actor = adminSession
+            ? adminIdentityAuditLabel(adminSession.identity)
+            : env.CONTROL_PLANE_ADMIN_TOKEN
+              ? 'service:control-plane-admin'
+              : 'service:local-preview'
+          const audit: AdminAuditInput = {
+            actionType: 'ENQUEUE_PUBLIC_CORPUS',
+            targetId: body.sourceId,
+            summary: `[${actor}] Queued public record ${body.recordId}`,
             nowSec
+          }
+          const res = store
+            ? await store.enqueueFinetuneCorpus(body.sourceId, body.recordId, nowSec, audit)
+            : signer.enqueueFinetuneCorpus(body.sourceId, body.recordId, audit)
+          return Response.json(
+            res.statusHttp === 429 ? { error: 'PUBLIC_CORPUS_QUEUE_FULL' } : res,
+            { status: res.statusHttp, headers }
           )
-          return Response.json(res, { status: res.statusHttp })
         }
 
         // Internal operator API; authentication runs before parsing bodies or resolving secrets.
@@ -598,12 +639,13 @@ export function createControlPlaneWorker(
               ? await store.getSubscription(body.subscriptionId)
               : signer.getSubscription(body.subscriptionId)
             if (!sub) return adminJson({ error: 'SUBSCRIPTION_NOT_FOUND' }, 404)
+            const effectiveGraceHours = (await isPilotSubscription(env.CONTROL_PLANE_DB, sub.subscriptionId)) ? 0 : graceHours
             const lease = store
               ? signer.signLeasePayload(
                   sub.subscriptionId,
                   sub.status,
                   sub.currentPeriodEndSec,
-                  graceHours
+                  effectiveGraceHours
                 )
               : signer.issueLicenseLease(sub.subscriptionId, graceHours)
             if (store)
@@ -613,13 +655,13 @@ export function createControlPlaneWorker(
                 auditRecord(
                   'ISSUE_LEASE',
                   sub.subscriptionId,
-                  `Issued license lease with ${graceHours}h offline grace`
+                  `Issued license lease with ${effectiveGraceHours}h offline grace`
                 )
               )
             await audit(
               'ISSUE_LEASE',
               sub.subscriptionId,
-              `Issued license lease with ${graceHours}h offline grace`
+              `Issued license lease with ${effectiveGraceHours}h offline grace`
             )
             return adminJson({ lease, publicKeyPem: signer.publicKeyPem })
           }
@@ -857,6 +899,9 @@ const workerRuntime = createControlPlaneWorker()
 export default {
   fetch(request: Request, env: ControlPlaneEnv): Promise<Response> {
     return workerRuntime.fetch(request, env)
+  },
+  async scheduled(_event: unknown, env: ControlPlaneEnv): Promise<void> {
+    if (env.CONTROL_PLANE_DB) await purgeExpiredLeads(env.CONTROL_PLANE_DB, Math.floor(Date.now() / 1000))
   }
 }
 

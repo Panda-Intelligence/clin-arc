@@ -25,7 +25,7 @@ import {
   type ClinArcSourceInputItem,
   type ClinArcWorkbenchFinding
 } from '../../shared/clinarc/ipc-contract.ts'
-import { CORE_RULE_CATEGORIES } from '../../shared/clinarc/rule-dsl.ts'
+import { CORE_RULE_CATEGORIES, type RuleCategory } from '../../shared/clinarc/rule-dsl.ts'
 import {
   ClinArcSessionStore,
   replaceLegacyRecoveryFile,
@@ -316,7 +316,10 @@ export class ClinArcMainCoordinator {
       await this.#slmLifecycle.ensureRunning()
       this.#slmLifecycle.touchActivity()
     }
-    const contextCategory = CORE_RULE_CATEGORIES[finding.ruleId]
+    const packInfo = loadVersionedRulePack(this.#licenseManager.resolveActiveRulePackPath())
+    const contextCategory: RuleCategory | undefined =
+      CORE_RULE_CATEGORIES[finding.ruleId] ??
+      packInfo.pack.rules.find((r) => r.ruleId === finding.ruleId)?.category
     if (!contextCategory) {
       return {
         findingId: finding.findingId,
