@@ -36,7 +36,7 @@ export function SourcePane({
     if (!anchorHere) return
     const frame = requestAnimationFrame(() => {
       const el = containerRef.current?.querySelector<HTMLElement>('[data-anchor-hit="true"]')
-      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
     })
     return () => cancelAnimationFrame(frame)
   }, [anchorHere, doc?.documentId])
