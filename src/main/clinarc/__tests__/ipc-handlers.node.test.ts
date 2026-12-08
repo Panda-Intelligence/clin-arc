@@ -394,8 +394,16 @@ test('ClinArcMainCoordinator SLM IPC channels stay disabled by default, enforce 
 
   const protoPath = join(srcDir, 'protocol.txt')
   const icfPath = join(srcDir, 'icf.txt')
-  writeFileSync(protoPath, 'Planned total sample size is N = 200 participants. Eligibility: Age >= 18 years.', 'utf8')
-  writeFileSync(icfPath, 'Informed Consent Form states approximately 250 participants will be enrolled.', 'utf8')
+  writeFileSync(
+    protoPath,
+    'Planned total sample size is N = 200 participants. Eligibility: Age >= 18 years.',
+    'utf8'
+  )
+  writeFileSync(
+    icfPath,
+    'Informed Consent Form states approximately 250 participants will be enrolled.',
+    'utf8'
+  )
 
   const loopback = ['http', '127.0.0.1:8080/v1'].join('://')
   const coordinator = new ClinArcMainCoordinator({
@@ -429,14 +437,24 @@ test('ClinArcMainCoordinator SLM IPC channels stay disabled by default, enforce 
   registerClinArcIpcHandlers((ch, fn) => handlers.set(ch, fn), coordinator)
 
   // Default disabled & fail-closed
-  const initStatus = await (handlers.get(CLINARC_IPC_CHANNELS.getSlmStatus) as () => Promise<{ enabled: boolean; reachable: boolean }>)()
+  const initStatus = await (
+    handlers.get(CLINARC_IPC_CHANNELS.getSlmStatus) as () => Promise<{
+      enabled: boolean
+      reachable: boolean
+    }>
+  )()
   assert.equal(initStatus.enabled, false)
   assert.equal(initStatus.reachable, false)
 
   // Rejects non-loopback endpoint
   await assert.rejects(
     async () =>
-      (handlers.get(CLINARC_IPC_CHANNELS.configureSlm) as (ev: unknown, req: unknown) => Promise<unknown>)(null, {
+      (
+        handlers.get(CLINARC_IPC_CHANNELS.configureSlm) as (
+          ev: unknown,
+          req: unknown
+        ) => Promise<unknown>
+      )(null, {
         enabled: true,
         endpointUrl: ['https', 'api.external-cloud.example/v1'].join('://')
       }),
@@ -444,7 +462,12 @@ test('ClinArcMainCoordinator SLM IPC channels stay disabled by default, enforce 
   )
 
   // Accepts loopback endpoint and reports reachable health
-  const enabledStatus = await (handlers.get(CLINARC_IPC_CHANNELS.configureSlm) as (ev: unknown, req: unknown) => Promise<{ enabled: boolean; reachable: boolean; modelId: string }>)(null, {
+  const enabledStatus = await (
+    handlers.get(CLINARC_IPC_CHANNELS.configureSlm) as (
+      ev: unknown,
+      req: unknown
+    ) => Promise<{ enabled: boolean; reachable: boolean; modelId: string }>
+  )(null, {
     enabled: true,
     endpointUrl: loopback,
     modelId: 'clinarc-slm-4b-v1'

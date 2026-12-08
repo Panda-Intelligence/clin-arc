@@ -147,6 +147,7 @@ test('DOCX and XLSX retain independently reviewable evidence and reviewer proven
   session.recordDisposition({
     findingId: finding.findingId,
     action: 'DEFER_WITH_NOTE',
+    reasonCode: 'NEEDS_MEDICAL_REVIEW',
     rationale: 'Medical reviewer must confirm Amendment 3 applicability.',
     actorAlias: 'reviewer.bob'
   })
@@ -190,7 +191,14 @@ test('DOCX and XLSX retain independently reviewable evidence and reviewer proven
   const sheets = workbookSheets(readZipArchiveEntries(readFileSync(output.xlsxPath)))
   assert.deepEqual(
     [...sheets.keys()],
-    ['QA_Review_Report', 'Evidence', 'Input_Documents', 'Review_Events']
+    [
+      'QA_Review_Report',
+      'Evidence',
+      'Input_Documents',
+      'Review_Events',
+      'Rule_Coverage',
+      'Parse_Diagnostics'
+    ]
   )
   const findings = sheetRows(sheets.get('QA_Review_Report'))
   const row = findings.find((cells) => cells[0] === 'FIND-001')!
@@ -332,6 +340,7 @@ test('restored legacy sessions export reviewer metadata from the authoritative r
     sessionId: snapshot.sessionId,
     findingId: finding.findingId,
     action: 'DEFER_WITH_NOTE',
+    reasonCode: 'PENDING_AMENDMENT',
     rationale: 'Await the site-specific informed consent amendment.',
     actorAlias: 'legacy.reviewer'
   })

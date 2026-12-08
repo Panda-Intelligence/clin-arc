@@ -1,21 +1,11 @@
-// ClinArc desktop surface gating, bundled resources, and OS network posture descriptor.
+// ClinArc product identity, bundled resource paths, and OS network posture descriptor.
 
 import { join } from 'node:path'
 
 export const CLINARC_PRODUCT_PROFILE = {
   productName: 'ClinArc',
   appId: 'com.clinarc.desktop',
-  preReviewModeLabel: '本地方案一致性预审',
-  enabledSurfaces: ['home', 'workspace', 'files', 'review-workbench', 'settings'] as const,
-  disabledSurfaces: [
-    'literature-library',
-    'public-marketplace',
-    'remote-mobile-pairing',
-    'remote-hpc-compute',
-    'research-film',
-    'lab-panel'
-  ] as const,
-  otlpContentCaptureDefault: '0' as const
+  preReviewModeLabel: '本地方案一致性预审'
 } as const
 
 export interface HostNetworkProtectionPosture {

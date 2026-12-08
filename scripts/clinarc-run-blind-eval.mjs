@@ -42,10 +42,7 @@ function buildFlatePdfPage(lines, scannedImageOnly = false) {
   const contentStr = scannedImageOnly
     ? 'q 500 0 0 700 50 50 cm /Im1 Do Q'
     : lines
-        .map(
-          (text, idx) =>
-            `BT /F1 11 Tf 1 0 0 1 72 ${720 - idx * 24} Tm (${text}) Tj ET`
-        )
+        .map((text, idx) => `BT /F1 11 Tf 1 0 0 1 72 ${720 - idx * 24} Tm (${text}) Tj ET`)
         .join('\n')
   const compContent = deflateSync(Buffer.from(contentStr, 'latin1'))
   const chunks = [
@@ -61,7 +58,10 @@ function buildFlatePdfPage(lines, scannedImageOnly = false) {
         'latin1'
       ),
       Buffer.concat([
-        Buffer.from(`4 0 obj\n<< /Length ${compContent.length} /Filter /FlateDecode >>\nstream\n`, 'latin1'),
+        Buffer.from(
+          `4 0 obj\n<< /Length ${compContent.length} /Filter /FlateDecode >>\nstream\n`,
+          'latin1'
+        ),
         compContent,
         Buffer.from('\nendstream\nendobj\n', 'latin1')
       ]),
@@ -81,7 +81,10 @@ function buildFlatePdfPage(lines, scannedImageOnly = false) {
         'latin1'
       ),
       Buffer.concat([
-        Buffer.from(`4 0 obj\n<< /Length ${compContent.length} /Filter /FlateDecode >>\nstream\n`, 'latin1'),
+        Buffer.from(
+          `4 0 obj\n<< /Length ${compContent.length} /Filter /FlateDecode >>\nstream\n`,
+          'latin1'
+        ),
         compContent,
         Buffer.from('\nendstream\nendobj\n%%EOF\n', 'latin1')
       ])
@@ -147,11 +150,7 @@ function populateSyntheticDemoCorpus(corpusDir) {
     join(c3, 'protocol.pdf'),
     buildFlatePdfPage(['An electrocardiogram will be performed at 4 study visits.'])
   )
-  writeFileSync(
-    join(c3, 'soa.csv'),
-    'Procedure,Screening,C1D1,EOT\n12-Lead ECG,X,X,-\n',
-    'utf8'
-  )
+  writeFileSync(join(c3, 'soa.csv'), 'Procedure,Screening,C1D1,EOT\n12-Lead ECG,X,X,-\n', 'utf8')
   writeFileSync(
     join(c3, 'ground-truth.json'),
     JSON.stringify(

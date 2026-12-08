@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import { createZipArchive, escapeXml } from '../parser/ooxml-zip.ts'
 import {
   QA_REPORT_BANNER_ZH,
+  formatDuration,
+  type QaReportContext,
   type ReviewableFinding,
   type VerifiableReviewEventRecord
 } from '../review/review-session-and-export.ts'
@@ -212,7 +214,13 @@ export function exportOoxmlQaReviewReports(options: {
   }>
   findings: readonly ReviewableFinding[]
   events: readonly VerifiableReviewEventRecord[]
+  context?: QaReportContext
 }): { readonly docxPath: string; readonly xlsxPath: string } {
+  const context = options.context ?? {}
+  const coverage = context.ruleCoverage ?? []
+  const diagnostics = context.parseDiagnostics ?? []
+  const totalElapsedMs = options.findings.reduce((sum, f) => sum + (f.reviewElapsedMs ?? 0), 0)
+  const decidedCount = options.findings.filter((f) => f.disposition).length
   const blindSpots = options.inputDigests.filter((input) => input.parseStatus !== 'PARSED_CLEAN')
   const generatedAtIso = new Date().toISOString()
   const evidence = options.findings.flatMap(reportEvidence)
@@ -228,12 +236,27 @@ export function exportOoxmlQaReviewReports(options: {
     paragraphs: [
       { text: QA_REPORT_BANNER_ZH },
       { text: `Generated at: ${generatedAtIso}` },
+      {
+        text: `Rule pack: ${context.rulePackVersion ?? NOT_RECORDED} (SHA-256 ${context.rulePackSha256 ?? NOT_RECORDED}) | App version: ${context.appVersion ?? NOT_RECORDED}`
+      },
+      {
+        text: `Decided ${decidedCount}/${options.findings.length} findings | Recorded review time: ${formatDuration(totalElapsedMs)}`
+      },
       { text: evidenceNotice },
       { heading: true, text: '1. 解析覆盖率与盲区警示' },
       { text: coverageText },
       ...blindSpots.map((input) => ({
         text: `未完全覆盖警告 [${input.parseStatus}]：${input.documentId} (${input.role})。`
       })),
+      ...diagnostics.map((d) => ({
+        text: `${d.role} p.${d.startPage}${d.endPage !== d.startPage ? `-${d.endPage}` : ''} [${d.reasonCode}]: ${d.message}`
+      })),
+      { heading: true, text: '规则覆盖' },
+      ...(coverage.length === 0
+        ? [{ text: NOT_RECORDED }]
+        : coverage.map((c) => ({
+            text: `${c.ruleId}: ${c.status}${c.missingRoles.length ? ` | Missing: ${c.missingRoles.join(', ')}` : ''}${c.parseLimited ? ' | Parse-limited' : ''} | Findings: ${c.findingCount}`
+          }))),
       { heading: true, text: '2. 输入文档清单' },
       ...options.inputDigests.map((input) => ({
         text: `Document ID: ${input.documentId} | Role: ${input.role} | SHA-256: ${input.sha256} | Parse status: ${input.parseStatus}`
@@ -252,6 +275,9 @@ export function exportOoxmlQaReviewReports(options: {
         },
         {
           text: `Disposition: ${finding.disposition ?? 'PENDING'} | Reviewer: ${finding.reviewedBy ?? NOT_RECORDED} | Reviewed at: ${finding.reviewedAtIso ?? NOT_RECORDED}`
+        },
+        {
+          text: `Reason code: ${finding.reviewReasonCode ?? NOT_RECORDED} | Review time: ${finding.reviewElapsedMs !== undefined ? formatDuration(finding.reviewElapsedMs) : NOT_RECORDED}`
         },
         { text: `Reviewer rationale: ${finding.reviewerRationale ?? NOT_RECORDED}` },
         ...reportEvidence(finding).flatMap((entry) => [
@@ -275,6 +301,8 @@ export function exportOoxmlQaReviewReports(options: {
       ['ClinArc QA 审阅报告'],
       [QA_REPORT_BANNER_ZH],
       ['GeneratedAtIso', generatedAtIso],
+      ['RulePack', context.rulePackVersion ?? NOT_RECORDED, context.rulePackSha256 ?? NOT_RECORDED],
+      ['TotalReviewSeconds', String(Math.round(totalElapsedMs / 1000))],
       ['ParseBlindSpotCount', String(blindSpots.length), coverageText],
       [evidenceNotice],
       [],
@@ -290,7 +318,10 @@ export function exportOoxmlQaReviewReports(options: {
         'Disposition',
         'ReviewerRationale',
         'ReviewedBy',
-        'ReviewedAtIso'
+        'ReviewedAtIso',
+        'ReasonCode',
+        'ReviewSeconds',
+        'DecisionCount'
       ],
       ...options.findings.map((finding) => [
         finding.findingId,
@@ -304,7 +335,12 @@ export function exportOoxmlQaReviewReports(options: {
         finding.disposition ?? 'PENDING',
         finding.reviewerRationale ?? NOT_RECORDED,
         finding.reviewedBy ?? NOT_RECORDED,
-        finding.reviewedAtIso ?? NOT_RECORDED
+        finding.reviewedAtIso ?? NOT_RECORDED,
+        finding.reviewReasonCode ?? NOT_RECORDED,
+        finding.reviewElapsedMs !== undefined
+          ? String(Math.round(finding.reviewElapsedMs / 1000))
+          : NOT_RECORDED,
+        String(finding.reviewDecisionCount ?? 0)
       ])
     ],
     additionalSheets: [
@@ -369,7 +405,10 @@ export function exportOoxmlQaReviewReports(options: {
             'ActorAlias',
             'RecordedAtIso',
             'PreviousEventHash',
-            'EventHash'
+            'EventHash',
+            'ReasonCode',
+            'ElapsedMs',
+            'HashVersion'
           ],
           ...options.events.map((event) => [
             String(event.sequence),
@@ -379,7 +418,38 @@ export function exportOoxmlQaReviewReports(options: {
             event.actorAlias,
             event.recordedAtIso,
             event.prevEventHash,
-            event.eventHash
+            event.eventHash,
+            event.reasonCode ?? 'N/A',
+            event.elapsedMs !== undefined ? String(event.elapsedMs) : 'N/A',
+            String(event.hashVersion ?? 1)
+          ])
+        ]
+      },
+      {
+        sheetName: 'Rule_Coverage',
+        rows: [
+          ['RuleID', 'Status', 'MissingRoles', 'ParseLimited', 'FindingCount'],
+          ...coverage.map((c) => [
+            c.ruleId,
+            c.status,
+            c.missingRoles.join(', ') || 'NONE',
+            c.parseLimited ? 'YES' : 'NO',
+            String(c.findingCount)
+          ])
+        ]
+      },
+      {
+        sheetName: 'Parse_Diagnostics',
+        rows: [
+          ['DocumentID', 'Role', 'Status', 'ReasonCode', 'StartPage', 'EndPage', 'Message'],
+          ...diagnostics.map((d) => [
+            d.documentId,
+            d.role,
+            d.status,
+            d.reasonCode,
+            String(d.startPage),
+            String(d.endPage),
+            d.message
           ])
         ]
       }

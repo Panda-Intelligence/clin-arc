@@ -510,9 +510,7 @@ export function extractSampleSizeAndArmsFromProse(paragraph: string): ExtractedS
   }
 
   if (armCount === undefined) {
-    const armMatch = paragraph.match(
-      /\b(\d+|two|three|four)[- ](?:treatment\s+|study\s+)?arms?\b/i
-    )
+    const armMatch = paragraph.match(/\b(\d+|two|three|four)[- ](?:treatment\s+|study\s+)?arms?\b/i)
     if (armMatch?.[1]) {
       const tok = armMatch[1].toLowerCase()
       const c = WORD_NUMBERS[tok] ?? Number.parseInt(tok, 10)

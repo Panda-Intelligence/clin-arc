@@ -2,10 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isTrainingClearedByLedger, validateLicenseLedgerEntry } from '../../src/shared/clinarc/runtime-validators.ts'
+import {
+  isTrainingClearedByLedger,
+  validateLicenseLedgerEntry
+} from '../../src/shared/clinarc/runtime-validators.ts'
 
 test('License Ledger enforces all 9 required fields, blocks non-permitted training, and keeps dev/blindEval disjoint', () => {
-  const ledgerRaw = JSON.parse(readFileSync(join(process.cwd(), 'docs/clinarc/license-ledger.json'), 'utf8'))
+  const ledgerRaw = JSON.parse(
+    readFileSync(join(process.cwd(), 'docs/clinarc/license-ledger.json'), 'utf8')
+  )
   assert.ok(Array.isArray(ledgerRaw.entries))
   assert.ok(ledgerRaw.entries.length >= 6)
 
@@ -20,8 +25,12 @@ test('License Ledger enforces all 9 required fields, blocks non-permitted traini
   const pmc = ledgerRaw.entries.find((e: { source: string }) => e.source.includes('PubMed Central'))
   assert.equal(isTrainingClearedByLedger(pmc), true)
 
-  const devFamilies = new Set(ledgerRaw.fixturePartitions.dev.map((d: { studyFamily: string }) => d.studyFamily))
-  const blindFamilies = new Set(ledgerRaw.fixturePartitions.blindEval.map((b: { studyFamily: string }) => b.studyFamily))
+  const devFamilies = new Set(
+    ledgerRaw.fixturePartitions.dev.map((d: { studyFamily: string }) => d.studyFamily)
+  )
+  const blindFamilies = new Set(
+    ledgerRaw.fixturePartitions.blindEval.map((b: { studyFamily: string }) => b.studyFamily)
+  )
   for (const fam of blindFamilies) {
     assert.equal(devFamilies.has(fam), false, `Overlapping studyFamily detected: ${String(fam)}`)
   }

@@ -1,69 +1,58 @@
-# Open-Science — Agent Notes
+# ClinArc — Agent Notes
 
-Repository-wide rules every change must follow. Each rule names its owner document; read that
-document before changing the area it covers.
+ClinArc is a standalone Electron app: a local consistency pre-check for clinical Protocol, Schedule
+of Activities and ICF documents. It no longer contains the Open-Science research workbench it was
+forked from; do not reintroduce upstream modules.
 
-## Where to look
+## Layout
 
-| Need                                                      | Owner document                                                                         |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Commands, worktrees, approval boundaries, per-area checks | [Coding-agent navigation](docs/development-quick-reference.md#coding-agent-navigation) |
-| Test selection, Test Impact Set, module registration      | [Testing](docs/testing.md)                                                             |
-| Renderer components, tokens, interaction rules            | [Design specification](docs/design.md)                                                 |
-| Error and warning placement, lifetime, modal contract     | [Error surfaces](docs/error-surfaces.md)                                               |
-| Locale catalogs, plurals, contexts, terminology, guard    | [Localization glossary](docs/i18n-glossary.md)                                         |
-| Database schema changes                                   | [Database schema changes](docs/development-quick-reference.md#database-schema-changes) |
-| Commit and PR conventions                                 | [Commit messages](CONTRIBUTING.md#commit-messages)                                     |
+| Path                              | Contents                                                                           |
+| --------------------------------- | ---------------------------------------------------------------------------------- |
+| `src/main/index.ts`               | App entry: window, renderer network lockdown, IPC wiring, license maintenance      |
+| `src/main/clinarc/`               | Parser, rule engine, review session and event chain, exports, licensing, EDC draft |
+| `src/main/*.ts`                   | Host modules: build config, settings store, device state key, usage counters       |
+| `src/preload/index.ts`            | The only bridge to the renderer (`window.clinarc`)                                 |
+| `src/shared/clinarc/`             | IPC contract, Fact IR, rule DSL, zod contracts                                     |
+| `src/renderer/src/pages/clinarc/` | Workbench UI                                                                       |
+| `resources/clinarc-rules/`        | Bundled rule pack                                                                  |
+| `cloud-control-plane/`            | Licensing / rule-pack Worker and admin dashboard (separate package)                |
+| `training/clinarc-slm/`           | Frozen SLM research pipeline; see its `FROZEN` marker                              |
 
-## CLI/MCP contract
+## Rules
 
-For every new or changed business capability, decide external-agent exposure before coding.
+- **Checks:** run `npm run check` (typecheck, lint, node and Vitest suites) after any change.
+  Packaging changes also need `npm run pack:dir`.
+- **IPC:** every channel is declared in `src/shared/clinarc/ipc-contract.ts`
+  (`CLINARC_IPC_CHANNELS` and `ClinArcBridgeApi`), exposed in `src/preload/index.ts`, and
+  registered in `registerClinArcIpcHandlers`. Main-process errors that the user can act on start
+  with an upper-case code (`OUTPUT_DIR_REQUIRED: ...`); map new codes in
+  `src/renderer/src/lib/errors.ts`.
+- **Strings:** every user-visible renderer string goes through `t()`. The key is the English text.
+  Add translations to all eight catalogs in `src/shared/i18n/locales/` (de, es, fr, ja, ko, ru,
+  zh-Hans, zh-Hant), with every plural category the locale needs for `{{count}}` keys.
+  zh-Hant is translated independently, not converted from zh-Hans. The guard in
+  `src/renderer/src/i18n/catalogs.test.ts` fails on missing, orphan or placeholder-mismatched
+  entries.
+- **Errors in the UI:** use `src/renderer/src/components/error-notice.tsx`; callers pass
+  translated copy.
+- **Network:** the renderer may load only bundled files. The main process may contact only the
+  licensing control plane, through `ClinArcNetworkEgressGuard`. Never send document text, quotes,
+  file names or paths off the device.
+- **Review record integrity:** decision fields that matter for audit (action, reason code,
+  rationale, review time) must stay covered by the event hash chain
+  (`review-session-and-export.ts`). Keep old (v1) events verifiable.
+- **Claims:** do not describe ClinArc as Part 11 certified, a medical device, or as generating
+  CSRs. `validateClinArcCopyCompliance` and the offline audit check this.
+- **SLM:** training and GPU provisioning are frozen (`training/clinarc-slm/FROZEN`). The product
+  keeps the model disabled until the real blind evaluation meets the trigger in
+  `docs/clinarc/eval-protocol.md` §3.
 
-When exposed, register it in the `packages/open-science` Agent capability registry with a stable
-`snake_case` name, the correct group (`discovery`, `setup`, `research`, `delivery`, or
-`literature`), a strict input schema, description, MCP annotations, exposure flags, and a handler
-that reuses the existing Open-Science client or service.
+## Commits
 
-Add unit and real stdio MCP integration tests. Verify correct group isolation. When a first-class CLI
-command is required, update its parsing, help, dispatch, and tests. Record the capability name,
-MCP group, CLI entrypoint, and validation commands in the PR.
+Conventional Commits with a scope; see [CONTRIBUTING.md](CONTRIBUTING.md#commit-messages).
 
-For Desktop-only or internal capabilities, record the CLI/MCP boundary and rationale in the PR.
-
-## User-visible strings
-
-Details: [Localization glossary](docs/i18n-glossary.md).
-
-- Every user-visible renderer string goes through `t()` or `<Trans>` and needs an entry in all eight
-  locales under `src/shared/i18n/locales/`: de, es, fr, ja, ko, ru, zh-Hans, zh-Hant. There is no
-  English catalog.
-- The key is the **English source text verbatim**, never a semantic path. Editing English copy
-  changes the key; rename the catalog entries in the same commit.
-- Translate each locale independently from the English key. zh-Hant is not a character conversion
-  of zh-Hans.
-- Follow the glossary's binding terminology and keep technical identifiers unchanged.
-- Before committing, run `npx vitest run src/renderer/src/i18n/resources.test.ts`; the same guard
-  runs in `npm test` and fails the PR on any violation.
-
-## Error surfaces
-
-Compose `src/renderer/src/components/error-notice.tsx` for new error surfaces instead of rolling
-your own layout. The caller translates all copy; the component holds none. Choose placement and
-lifetime by the failure's actual scope per [Error surfaces](docs/error-surfaces.md); see the
-[ErrorNotice API](docs/design.md#errornotice-api) for props and tones.
-
-## Shared renderer controls
-
-- **Split buttons:** for a primary action with a separate dropdown arrow, reuse
-  `src/renderer/src/components/ui/split-button.tsx`. Keep options, permissions and effects in the
-  caller. See [SplitButton](docs/design.md#splitbutton).
-- **Context menus:** integrate through `src/renderer/src/components/action-menu/`; do not build a
-  surface-specific Radix menu. Iframe preview changes need a real Playwright right-click at non-100%
-  Electron zoom. See [Shared context menus](docs/design.md#shared-context-menus).
-- **Tooltip on a menu or dialog trigger:** guard `TooltipTrigger`'s `onFocus` with a
-  `:focus-visible` check, or the tooltip reopens when the menu closes. See
-  [Tooltip on menu and dialog triggers](docs/design.md#tooltip-on-menu-and-dialog-triggers).
 <!-- TRELLIS:START -->
+
 # Trellis Instructions
 
 These instructions are for AI assistants working in this project.
@@ -78,6 +67,7 @@ This project is managed by Trellis. The working knowledge you need lives under `
 If a Trellis command is available on your platform (e.g. `/trellis:finish-work`, `/trellis:continue`), prefer it over manual steps. Not every platform exposes every command.
 
 If you're using Codex or another agent-capable tool, additional project-scoped helpers may live in:
+
 - `.agents/skills/` — reusable Trellis skills
 - `.codex/agents/` — optional custom subagents
 

@@ -97,14 +97,8 @@ function applyPngPredictor(data: Buffer, dictText: string): Buffer {
   const predictor = Number.parseInt(predMatch[1], 10)
   if (predictor < 10 || predictor > 15) return data
 
-  const columns = Math.max(
-    1,
-    Number.parseInt(dictText.match(/\/Columns\s+(\d+)/)?.[1] ?? '1', 10)
-  )
-  const colors = Math.max(
-    1,
-    Number.parseInt(dictText.match(/\/Colors\s+(\d+)/)?.[1] ?? '1', 10)
-  )
+  const columns = Math.max(1, Number.parseInt(dictText.match(/\/Columns\s+(\d+)/)?.[1] ?? '1', 10))
+  const colors = Math.max(1, Number.parseInt(dictText.match(/\/Colors\s+(\d+)/)?.[1] ?? '1', 10))
   const bpc = Math.max(
     1,
     Number.parseInt(dictText.match(/\/BitsPerComponent\s+(\d+)/)?.[1] ?? '8', 10)
@@ -258,7 +252,8 @@ function decodeUtf16BeHex(hex: string): string {
   if (clean.length <= 2) {
     return String.fromCharCode(Number.parseInt(clean, 16))
   }
-  const padded = clean.length % 4 === 0 ? clean : clean.padStart(Math.ceil(clean.length / 4) * 4, '0')
+  const padded =
+    clean.length % 4 === 0 ? clean : clean.padStart(Math.ceil(clean.length / 4) * 4, '0')
   let out = ''
   for (let i = 0; i + 3 < padded.length; i += 4) {
     out += String.fromCharCode(Number.parseInt(padded.slice(i, i + 4), 16))
@@ -412,9 +407,7 @@ function extractIndirectRefs(fragment: string): number[] {
   return Array.from(fragment.matchAll(/(\d+)\s+\d+\s+R\b/g)).map((m) => Number.parseInt(m[1], 10))
 }
 
-function resolvePdfPagesInOrder(
-  objects: Map<number, PdfObjectEntry>
-): ResolvedPdfPage[] {
+function resolvePdfPagesInOrder(objects: Map<number, PdfObjectEntry>): ResolvedPdfPage[] {
   let rootPagesObjNum: number | undefined
   for (const entry of objects.values()) {
     if (/\/Type\s*\/Catalog\b/.test(entry.dictText)) {
@@ -850,8 +843,7 @@ function extractPositionedSpansFromStream(
     const scaleY = Math.hypot(effective[2], effective[3]) || 1
     const scaleX = Math.hypot(effective[0], effective[1]) || 1
     const effHeight = Math.max(5, Math.abs(fontSize * scaleY) || scaleY)
-    const glyphAdvUser =
-      ((Math.abs(fontSize) || 1) * 0.52 + charSpace) * horizScale
+    const glyphAdvUser = ((Math.abs(fontSize) || 1) * 0.52 + charSpace) * horizScale
     const widthUser = Math.max(
       (Math.abs(fontSize) || 1) * 0.4,
       cleaned.length * glyphAdvUser + (cleaned.split(' ').length - 1) * wordSpace * horizScale
@@ -1037,7 +1029,7 @@ function extractPositionedSpansFromStream(
               const decodedPiece = decodeStrTok(item)
               pendingText += decodedPiece
               const adv =
-                (decodedPiece.length * ((Math.abs(fontSize) || 1) * 0.52 + charSpace)) * horizScale
+                decodedPiece.length * ((Math.abs(fontSize) || 1) * 0.52 + charSpace) * horizScale
               tm = multiplyMatrix([1, 0, 0, 1, adv, 0], tm)
             } else if (item.kind === 'num') {
               const shiftUser = (-item.val / 1000) * (Math.abs(fontSize) || 1) * horizScale
@@ -1112,7 +1104,10 @@ function groupSpansIntoVisualLines(spans: readonly PositionedTextSpan[]): Visual
       const mergeGapThreshold = Math.max(14, Math.max(prev.fontSize, sp.fontSize) * 1.35)
       if (gap < mergeGapThreshold) {
         const needsSpace =
-          gap > 1.5 && !prev.text.endsWith(' ') && !prev.text.endsWith('-') && !sp.text.startsWith(' ')
+          gap > 1.5 &&
+          !prev.text.endsWith(' ') &&
+          !prev.text.endsWith('-') &&
+          !sp.text.startsWith(' ')
         mergedCells[mergedCells.length - 1] = {
           pageNumber: prev.pageNumber,
           text: `${prev.text}${needsSpace ? ' ' : ''}${sp.text.trim()}`.trim(),
@@ -1132,7 +1127,10 @@ function groupSpansIntoVisualLines(spans: readonly PositionedTextSpan[]): Visual
 
 function isFootnoteVisualLine(line: VisualLine): boolean {
   if (line.cells.length === 0) return false
-  const joined = line.cells.map((c) => c.text).join(' ').trim()
+  const joined = line.cells
+    .map((c) => c.text)
+    .join(' ')
+    .trim()
   return /^(\*+|†|‡|\[\w+\]|[a-z0-9][.)])\s+\S/i.test(joined)
 }
 
@@ -1343,7 +1341,12 @@ export function parsePdfBufferWithLayout(
           }
           const footnoteLines: string[] = []
           while (lineIdx < visualLines.length && isFootnoteVisualLine(visualLines[lineIdx])) {
-            footnoteLines.push(visualLines[lineIdx].cells.map((c) => c.text).join(' ').trim())
+            footnoteLines.push(
+              visualLines[lineIdx].cells
+                .map((c) => c.text)
+                .join(' ')
+                .trim()
+            )
             lineIdx += 1
           }
           tables.push({
@@ -1384,7 +1387,12 @@ export function parsePdfBufferWithLayout(
           }
           const footnoteLines: string[] = []
           while (lineIdx < visualLines.length && isFootnoteVisualLine(visualLines[lineIdx])) {
-            footnoteLines.push(visualLines[lineIdx].cells.map((c) => c.text).join(' ').trim())
+            footnoteLines.push(
+              visualLines[lineIdx].cells
+                .map((c) => c.text)
+                .join(' ')
+                .trim()
+            )
             lineIdx += 1
           }
 
@@ -1419,7 +1427,10 @@ export function parsePdfBufferWithLayout(
         }
       }
 
-      const lineText = line.cells.map((c) => c.text).join(' ').trim()
+      const lineText = line.cells
+        .map((c) => c.text)
+        .join(' ')
+        .trim()
       const lineBbox = line.cells.reduce<PdfBoundingBox>(
         (acc, c) => unionBbox(acc, c.bbox),
         line.cells[0].bbox

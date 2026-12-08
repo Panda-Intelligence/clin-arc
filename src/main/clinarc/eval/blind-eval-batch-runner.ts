@@ -32,10 +32,7 @@ export interface BlindEvalEvaluatedCaseDetail {
   readonly studyFamily: string
   readonly expectedFindingState: 'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION' | 'NONE'
   readonly actualFindingState:
-    | 'CONFLICT'
-    | 'NEEDS_HUMAN_VERIFICATION'
-    | 'INSUFFICIENT_EVIDENCE'
-    | 'NONE'
+    'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION' | 'INSUFFICIENT_EVIDENCE' | 'NONE'
   readonly worstParseStatus: ParseStatus
   readonly matchedRuleIds: readonly string[]
   readonly attribution: 'MATCH' | 'BLIND_SPOT_SURFACED' | ErrorAttributionClass
@@ -71,7 +68,12 @@ function inferRoleFromFilename(filename: string): 'PROTOCOL' | 'SOA' | 'ICF' | n
   if (lower.startsWith('soa') || lower.includes('_soa') || lower.includes('-soa')) {
     return 'SOA'
   }
-  if (lower.startsWith('icf') || lower.includes('_icf') || lower.includes('-icf') || lower.includes('consent')) {
+  if (
+    lower.startsWith('icf') ||
+    lower.includes('_icf') ||
+    lower.includes('-icf') ||
+    lower.includes('consent')
+  ) {
     return 'ICF'
   }
   return null
@@ -202,7 +204,10 @@ export function executeBlindEvalBatchDirectory(options: {
     })
 
     let actualState: BlindEvalCase['actualFindingState'] = 'NONE'
-    if (worstParseStatus !== 'PARSED_CLEAN' && snap.findings.some((f) => f.state === 'INSUFFICIENT_EVIDENCE')) {
+    if (
+      worstParseStatus !== 'PARSED_CLEAN' &&
+      snap.findings.some((f) => f.state === 'INSUFFICIENT_EVIDENCE')
+    ) {
       actualState = 'INSUFFICIENT_EVIDENCE'
     } else if (relevantFindings.some((f) => f.state === 'CONFLICT')) {
       actualState = 'CONFLICT'
@@ -223,11 +228,14 @@ export function executeBlindEvalBatchDirectory(options: {
     })
 
     const expectedPositive = gt.expectedFindingState !== 'NONE'
-    const actualPositive =
-      actualState === 'CONFLICT' || actualState === 'NEEDS_HUMAN_VERIFICATION'
+    const actualPositive = actualState === 'CONFLICT' || actualState === 'NEEDS_HUMAN_VERIFICATION'
 
     let attribution: BlindEvalEvaluatedCaseDetail['attribution'] = 'MATCH'
-    if (worstParseStatus !== 'PARSED_CLEAN' && actualState === 'INSUFFICIENT_EVIDENCE' && !expectedPositive) {
+    if (
+      worstParseStatus !== 'PARSED_CLEAN' &&
+      actualState === 'INSUFFICIENT_EVIDENCE' &&
+      !expectedPositive
+    ) {
       attribution = 'BLIND_SPOT_SURFACED'
     } else if (!expectedPositive && actualPositive) {
       attribution = 'GENUINE_SEMANTIC_AMBIGUITY'

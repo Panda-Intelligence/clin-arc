@@ -1,69 +1,42 @@
 # ClinArc
 
-ClinArc is a desktop workspace for reviewing consistency across clinical study protocols, schedules of activities (SoA) and informed consent forms (ICF). It links automated findings to their source evidence and records a human reviewer's decisions.
+ClinArc is a desktop app that checks clinical study documents against each other: the protocol, the schedule of activities (SoA) and the informed consent form (ICF). It links each finding to the source text and records the reviewer's decision, reason and review time in a tamper-evident log.
 
-**Status:** engineering validation is in progress. Clinical accuracy, installed desktop behavior and deployed control-plane acceptance require their own evidence. The [pilot evidence status](docs/clinarc/pilot-readiness-decision.md) records the current decision.
+**Status:** engineering validation is in progress. Clinical accuracy has not been established on an independent corpus. The [pilot evidence status](docs/clinarc/pilot-readiness-decision.md) records the current decision.
 
 ## Review workflow
 
-1. Select the source documents and a separate output folder.
-2. Run the consistency pre-check. Findings distinguish conflicts, requests for human verification and insufficient evidence.
-3. Review the original text and source locations, then accept, dismiss, defer or resolve a finding with a recorded decision.
-4. Export the QA review report and, when required, a passphrase-protected evidence bundle.
-5. Use supported SoA facts to prepare a generic EDC draft specification for further review.
+1. On first run, set the reviewer name that appears on decisions and reports.
+2. Choose the documents and an output folder outside the source folder. Files are opened read-only and never leave the computer.
+3. Run the pre-check. Each finding is a **conflict**, **needs verification** or **insufficient evidence**. The **Rule coverage** tab shows which rules could not run because a document was missing, and parse warnings flag pages that could not be read.
+4. Review each finding next to the cited source text. Confirm, mark verified, dismiss or defer it, with a reason and a note where required. Active review time is recorded per finding.
+5. Export the QA review report (Word, Excel, Markdown, JSON, CSV). Optionally add a passphrase to also write an encrypted evidence bundle, which can be verified later.
+6. Optionally export a generic EDC draft (visits and forms) from the SoA.
 
-The application preserves parse failures and incomplete coverage. A clean parse or an absence of findings is not a substitute for clinical review.
+Sessions are saved, encrypted with a key held by the operating system, and can be resumed or deleted from the start screen.
 
 ## Capabilities
 
-| Area | Scope |
-| --- | --- |
-| Document processing | Local ingestion of supported PDF, DOCX and XLSX structures, with explicit degradation and failure states |
-| Consistency review | Versioned rules, source anchors, three-state findings and human disposition |
-| QA reports | DOCX, XLSX, Markdown, JSON and CSV output; Word and Excel include findings, quotes, recorded source locations and review provenance |
-| Evidence | Input hashes, persisted review sessions, a verifiable review-event chain and optional encrypted evidence bundles |
-| EDC preparation | Generic draft specifications; vendor adapters require independently verified target compatibility |
-| Administration | A separate control-plane dashboard for seats, licensing and rule-pack operations; Google and Microsoft sign-in with explicit administrator authorization |
-| Rule updates | Signed rule packs and offline-capable license leases |
+| Area           | Scope                                                                                                                                                                                                 |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Documents      | PDF, DOCX, XLSX, CSV, TSV, Markdown and text. A file that cannot be parsed is reported as such instead of stopping the run.                                                                           |
+| Rules          | 8 versioned rules with tri-state results, source anchors and per-rule coverage                                                                                                                        |
+| Review         | Decisions with structured reasons, notes and active review time, covered by a SHA-256 event chain                                                                                                     |
+| Reports        | DOCX, XLSX, Markdown, JSON, CSV with quotes, locations, decisions, coverage and parse diagnostics                                                                                                     |
+| Evidence       | Input hashes, encrypted session state, passphrase-encrypted evidence bundles with a verifier                                                                                                          |
+| EDC            | Generic draft specification; not a vendor import file                                                                                                                                                 |
+| Licensing      | Evaluation builds run without a seat. Licensed builds enforce seats with Ed25519-signed leases, a 72-hour offline grace period, background renewal and signed rule-pack updates against a pinned key. |
+| Administration | Separate Cloudflare control plane and dashboard in [`cloud-control-plane/`](cloud-control-plane/README.md)                                                                                            |
 
-The product's public name is **ClinArc**. Repository URLs, internal package names, file paths and protocol identifiers may retain existing lowercase identifiers for compatibility.
-
-## Local development
-
-Use Node.js 24 and the repository's locked dependencies:
+## Development
 
 ```bash
 npm ci
 npm run dev
+npm run check
 ```
 
-See [development and packaging](docs/development-quick-reference.md), [testing](docs/testing.md) and [AGENTS.md](AGENTS.md) for the repository's build, validation and contribution contracts.
-
-Focused ClinArc checks:
-
-```bash
-npm run clinarc:test
-node --test test/config/clinarc-license-ledger.node.test.ts
-npm run clinarc:audit-offline
-```
-
-The offline audit exercises a bounded local test process. It does not certify the complete installed application or operating-system network boundary.
-
-Dedicated package commands are available for development acceptance:
-
-```bash
-npm run clinarc:pack:mac
-npm run clinarc:pack:win
-npm run clinarc:pack:linux
-```
-
-Each package still needs validation on its target operating system. These commands do not imply that a signed public release is available.
-
-## Admin dashboard
-
-The control plane is under [cloud-control-plane](cloud-control-plane/README.md). Its guide covers the Google and Microsoft OAuth/OIDC applications, callback URLs, administrator policy, session settings, D1 migrations and local validation.
-
-Provider credentials and administrator identities are deployment configuration. Signing in with a provider does not automatically grant administrator access.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for checks, packaging, and the evaluation and licensed build modes, and [AGENTS.md](AGENTS.md) for repository rules.
 
 ## Evaluation and product boundaries
 
@@ -71,41 +44,9 @@ Provider credentials and administrator identities are deployment configuration. 
 - [Evaluation protocol](docs/clinarc/eval-protocol.md)
 - [Synthetic evaluator demonstration](docs/clinarc/w4-blind-eval-report.md)
 - [Pilot evidence status](docs/clinarc/pilot-readiness-decision.md)
-- [Bounded W11 engineering validation](docs/clinarc/w11-validation-report.md)
 
-Synthetic fixtures are development tools. Their metrics do not establish clinical performance or justify a paid-pilot decision. ClinArc produces QA review support and draft specifications; it does not independently approve study protocols or produce an autonomous clinical study report.
+Synthetic fixtures are development tools; their metrics do not establish clinical performance. ClinArc produces QA review support and draft specifications. It does not approve protocols or write clinical study reports.
 
-## Upstream attribution and license
+## Attribution and license
 
-ClinArc is derived from [AIPOCH Open-Science](https://github.com/aipoch/open-science). The upstream desktop, runtime and development infrastructure remain credited to their authors and contributors. Existing copyright notices and third-party attributions remain in the repository.
-
-The upstream project describes its research workbench and publication in its [README](https://github.com/aipoch/open-science#readme) and [paper](https://arxiv.org/abs/2610.17110); those research results are not ClinArc clinical-validation results.
-
-This repository retains the [Apache License 2.0](LICENSE). Consult the applicable notices and dependency licenses when redistributing it.
-
-## Compatibility appendix: CLI and MCP
-
-The repository retains the upstream CLI/MCP interface and its existing package, command and server identifiers for compatibility. The public product name remains **ClinArc**. Clinical document review runs in the local desktop workflow; this appendix adds no clinical-review CLI or MCP capabilities.
-
-The default stdio configuration below preserves the existing upstream npm package reference and the configuration used by npm package staging. Merge these entries into an existing client's `mcpServers` object when applicable.
-
-```json
-{
-  "mcpServers": {
-    "open-science-core": {
-      "command": "npx",
-      "args": ["--yes", "@aipoch/open-science@latest", "mcp", "--group", "core"]
-    },
-    "open-science-research": {
-      "command": "npx",
-      "args": ["--yes", "@aipoch/open-science@latest", "mcp", "--group", "research"]
-    },
-    "open-science-literature": {
-      "command": "npx",
-      "args": ["--yes", "@aipoch/open-science@latest", "mcp", "--group", "literature"]
-    }
-  }
-}
-```
-
-See the retained [CLI/MCP guide](packages/open-science/CLI.md) for local service prerequisites, Windows launchers, profiles and supported upstream capabilities. This configuration does not establish that a ClinArc npm release has been published.
+ClinArc began as a fork of [AIPOCH Open-Science](https://github.com/aipoch/open-science) (Apache-2.0). The upstream research workbench has been removed from this repository; the original copyright notices and the license remain.

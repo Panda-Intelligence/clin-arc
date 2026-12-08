@@ -45,7 +45,10 @@ function buildSampleFlatePdf(textLine) {
       'latin1'
     ),
     Buffer.concat([
-      Buffer.from(`4 0 obj\n<< /Length ${compressed.length} /Filter /FlateDecode >>\nstream\n`, 'latin1'),
+      Buffer.from(
+        `4 0 obj\n<< /Length ${compressed.length} /Filter /FlateDecode >>\nstream\n`,
+        'latin1'
+      ),
       compressed,
       Buffer.from('\nendstream\nendobj\n%%EOF\n', 'latin1')
     ])
@@ -56,9 +59,9 @@ function buildSampleFlatePdf(textLine) {
 export async function runClinArcOfflineAndPackageAudit(
   repoRoot = resolve(import.meta.dirname, '..')
 ) {
-  // 1. Audit electron-builder.clinarc.yml manifest hygiene
-  const builderManifestPath = join(repoRoot, 'electron-builder.clinarc.yml')
-  assert.ok(existsSync(builderManifestPath), 'Missing electron-builder.clinarc.yml')
+  // 1. Audit electron-builder.yml manifest hygiene
+  const builderManifestPath = join(repoRoot, 'electron-builder.yml')
+  assert.ok(existsSync(builderManifestPath), 'Missing electron-builder.yml')
   const builderYaml = readFileSync(builderManifestPath, 'utf8')
   assert.match(builderYaml, /^appId:\s*com\.clinarc\.desktop$/m)
   assert.match(builderYaml, /^productName:\s*ClinArc$/m)
@@ -160,10 +163,7 @@ export async function runClinArcOfflineAndPackageAudit(
       'Procedure,Screening,C1D1,EOT\n12-Lead ECG,X,X,X\nCore Needle Biopsy,X,-,X\n',
       'utf8'
     )
-    writeFileSync(
-      icfPath,
-      buildSampleFlatePdf('You will attend 2 clinic visits during the study.')
-    )
+    writeFileSync(icfPath, buildSampleFlatePdf('You will attend 2 clinic visits during the study.'))
 
     const coordinator = new ClinArcMainCoordinator({
       rulePackPath,

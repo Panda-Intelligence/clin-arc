@@ -338,6 +338,73 @@ export function ingestClinicalFileWithPreview(options: {
   }
 }
 
+export const SUPPORTED_CLINICAL_EXTENSIONS = [
+  '.pdf',
+  '.docx',
+  '.xlsx',
+  '.csv',
+  '.tsv',
+  '.md',
+  '.txt'
+] as const
+
+export function isSupportedClinicalFile(filePath: string): boolean {
+  return (SUPPORTED_CLINICAL_EXTENSIONS as readonly string[]).includes(
+    extname(filePath).toLowerCase()
+  )
+}
+
+/**
+ * Like ingestClinicalFileWithPreview, but a document that cannot be parsed (corrupt archive,
+ * malformed PDF stream) becomes a PARSE_FAILED bundle with a diagnostic instead of aborting the
+ * whole pre-check. Downstream rules then report INSUFFICIENT_EVIDENCE for it.
+ */
+export function ingestClinicalFileSafely(
+  options: Parameters<typeof ingestClinicalFileWithPreview>[0]
+): ReturnType<typeof ingestClinicalFileWithPreview> {
+  try {
+    return ingestClinicalFileWithPreview(options)
+  } catch (error) {
+    let sha256 = '0'.repeat(64)
+    try {
+      sha256 = createHash('sha256').update(readFileSync(options.filePath)).digest('hex')
+    } catch {
+      // The read-only lease already hashed the file; an unreadable file keeps the placeholder.
+    }
+    const reason = error instanceof Error ? error.message : String(error)
+    const ir: DocumentFactIrBundle = {
+      documentId: options.documentId,
+      documentRole: options.documentRole,
+      versionId: options.versionId,
+      sha256,
+      parseStatus: 'PARSE_FAILED',
+      canEvaluateAsComplete: false,
+      facts: [],
+      diagnostics: [
+        {
+          status: 'PARSE_FAILED',
+          reasonCode: 'EMPTY_OR_UNREADABLE_DOCUMENT',
+          pageRange: { startPage: 1, endPage: 1 },
+          message: `${basename(options.filePath)} could not be parsed: ${reason}`
+        }
+      ]
+    }
+    return {
+      ir,
+      preview: {
+        documentId: options.documentId,
+        role: options.documentRole,
+        fileName: basename(options.filePath),
+        filePath: options.filePath,
+        sha256,
+        parseStatus: 'PARSE_FAILED',
+        sections: [],
+        tables: []
+      }
+    }
+  }
+}
+
 export function ingestClinicalFileToFactIr(options: {
   documentId: string
   documentRole: ClinicalDocumentRole

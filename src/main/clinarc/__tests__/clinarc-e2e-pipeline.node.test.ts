@@ -80,7 +80,9 @@ test('End-to-end ClinArc Check-Track MVP pipeline: ReadOnly Ingest -> Fact IR ->
     documentRole: 'ICF',
     versionId: 'v1.0',
     rawContentForHash: readFileSync(icfLease.realPath, 'utf8'),
-    sections: [{ pageNumber: 3, heading: 'Study Procedures', paragraphs: ['Routine vital signs.'] }],
+    sections: [
+      { pageNumber: 3, heading: 'Study Procedures', paragraphs: ['Routine vital signs.'] }
+    ],
     tables: []
   })
 
@@ -148,9 +150,24 @@ test('End-to-end ClinArc Check-Track MVP pipeline: ReadOnly Ingest -> Fact IR ->
     outputDir: authority.outputRoot,
     actorAlias: 'medical.writer.uk',
     inputDigests: [
-      { documentId: protoLease.documentId, role: 'PROTOCOL', sha256: protoLease.sha256, parseStatus: protoIr.parseStatus },
-      { documentId: soaLease.documentId, role: 'SOA', sha256: soaLease.sha256, parseStatus: soaIr.parseStatus },
-      { documentId: icfLease.documentId, role: 'ICF', sha256: icfLease.sha256, parseStatus: icfIr.parseStatus }
+      {
+        documentId: protoLease.documentId,
+        role: 'PROTOCOL',
+        sha256: protoLease.sha256,
+        parseStatus: protoIr.parseStatus
+      },
+      {
+        documentId: soaLease.documentId,
+        role: 'SOA',
+        sha256: soaLease.sha256,
+        parseStatus: soaIr.parseStatus
+      },
+      {
+        documentId: icfLease.documentId,
+        role: 'ICF',
+        sha256: icfLease.sha256,
+        parseStatus: icfIr.parseStatus
+      }
     ],
     initialFindings: findings.map((f) => ({
       findingId: f.findingId,
@@ -175,7 +192,11 @@ test('End-to-end ClinArc Check-Track MVP pipeline: ReadOnly Ingest -> Fact IR ->
   assert.equal(validateClinArcCopyCompliance(reportMd).ok, true)
   assert.equal(verifyReviewEventChain(reviewSession.events).valid, true)
   assert.ok(qaExport.encryptedBundlePath)
-  assert.ok(decryptEvidenceBundle(readFileSync(qaExport.encryptedBundlePath, 'utf8'), encKey).includes('CA-VISIT-WINDOW-002'))
+  assert.ok(
+    decryptEvidenceBundle(readFileSync(qaExport.encryptedBundlePath, 'utf8'), encKey).includes(
+      'CA-VISIT-WINDOW-002'
+    )
+  )
 
   // 5. Export default Generic CSV Draft Specification
   const edcDraft = exportGenericCsvDraftSpec({
@@ -191,7 +212,9 @@ test('End-to-end ClinArc Check-Track MVP pipeline: ReadOnly Ingest -> Fact IR ->
         sourceQuoteId: 'SOA-1:R1C2'
       }
     ],
-    forms: [{ formOid: 'FRM_BX', formName: 'Tumor Biopsy', repeating: false, sourceQuoteId: 'SOA-1:R1C1' }],
+    forms: [
+      { formOid: 'FRM_BX', formName: 'Tumor Biopsy', repeating: false, sourceQuoteId: 'SOA-1:R1C1' }
+    ],
     fields: [
       {
         formOid: 'FRM_BX',
