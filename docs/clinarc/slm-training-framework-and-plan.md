@@ -1,7 +1,11 @@
-# ClinArc 本地临床方案解读模型（ClinArc-SLM）v6–v8 生产级训练总蓝图
+# ClinArc 本地临床方案解读模型（ClinArc-SLM）v6–v8 训练蓝图（已冻结的工程研究记录）
 
 日期：2026-12-05  
-状态：Production Readiness Plan（v1–v5 实战复盘 + v6–v8 商业上线路线，严格遵守 `docs/clinarc/license-ledger.json`）
+状态：**已冻结（2026-12-08）**。原标题为 Production Readiness Plan，现仅作工程研究记录保留。
+
+> **证据边界**：本文所有准确率、误报率和"真实申办方 PDF 压测"数字均来自内部、未独立标注的样本，不构成临床准确性证据，也不能支撑付费试点或产品上线决策；口径与 [付费试点证据状态](pilot-readiness-decision.md) 的 HOLD 结论一致。合成 W4 数据显示语义歧义仅占剩余错误的 14%，低于 40% 的 SLM 启用门槛，因此 SLM 在产品中保持关闭。只有在真实盲测（`12-08-p2-real-blind-eval`）满足 [评测协议](eval-protocol.md) 第 3 节的条件后，才重新评估是否恢复训练。
+>
+> **数据权利**：ClinicalTrials.gov 在许可台账中的 `canTrain` 仍为 `PENDING_COUNSEL_REVIEW`。`03_build_sft_fact_ir.py` 现按台账拒绝该轨道，含有 Track A 的既有数据集与模型须待法务结论后再决定是否使用。Track B 申办方 PDF 的来源与授权记录待补齐（`12-08-p0-data-rights-reconcile`）。
 
 ## 1. v1–v5 实战演进复盘（已验证的工程铁律）
 
