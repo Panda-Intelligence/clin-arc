@@ -6,6 +6,7 @@ import { i18next } from '@/i18n'
 import type {
   ClinArcBridgeApi,
   ClinArcEvidenceVerificationOutcome,
+  ClinArcSlmStatus,
   ClinArcExportOutcome,
   ClinArcLicenseAndRuleStatus,
   ClinArcPreCheckSnapshot,
@@ -113,6 +114,14 @@ const deferred = <T,>(): {
   return { promise, resolve, reject }
 }
 
+const slmStatus: ClinArcSlmStatus = {
+  enabled: false,
+  backend: 'local-llama-cpp',
+  modelId: 'clinarc-slm-4b-mvp-rc',
+  endpointUrl: 'http://127.0.0.1:8080/v1',
+  reachable: false
+}
+
 const createBridge = (): Mocked<ClinArcBridgeApi> => ({
   runPreCheck: vi.fn<ClinArcBridgeApi['runPreCheck']>().mockResolvedValue(sessionB),
   recordDisposition: vi.fn<ClinArcBridgeApi['recordDisposition']>().mockResolvedValue(sessionA),
@@ -148,6 +157,9 @@ const createBridge = (): Mocked<ClinArcBridgeApi> => ({
     ruleCount: 8,
     status: license
   }),
+  getSlmStatus: vi.fn<ClinArcBridgeApi['getSlmStatus']>().mockResolvedValue(slmStatus),
+  configureSlm: vi.fn<ClinArcBridgeApi['configureSlm']>().mockResolvedValue(slmStatus),
+  disambiguateFinding: vi.fn<ClinArcBridgeApi['disambiguateFinding']>(),
   resolveDroppedFilePath: vi.fn<ClinArcBridgeApi['resolveDroppedFilePath']>().mockReturnValue('')
 })
 

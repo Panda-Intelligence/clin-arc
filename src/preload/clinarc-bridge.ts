@@ -29,5 +29,8 @@ export const clinarcBridge: ClinArcBridgeApi = {
   activateSeat: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.activateSeat, req),
   refreshLicenseLease: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.refreshLicenseLease, req),
   syncRulePackUpdate: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.syncRulePackUpdate, req),
+  getSlmStatus: () => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.getSlmStatus),
+  configureSlm: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.configureSlm, req),
+  disambiguateFinding: (req) => ipcRenderer.invoke(CLINARC_IPC_CHANNELS.disambiguateFinding, req),
   resolveDroppedFilePath: (file) => webUtils.getPathForFile(file)
 }

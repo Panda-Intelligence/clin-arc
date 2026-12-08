@@ -90,3 +90,28 @@ export function resolveClinArcBundledRulePackPath(options: {
     : join(options.appPath, 'resources')
   return join(resourceRoot, 'clinarc-rules', 'core-consistency-v1.json')
 }
+
+/** Resolve bundled `llama-server` executable and userData GGUF storage directory. */
+export function resolveClinArcLocalSlmPaths(options: {
+  readonly isPackaged: boolean
+  readonly resourcesPath: string
+  readonly appPath: string
+  readonly userDataPath: string
+  readonly platform?: NodeJS.Platform
+}): {
+  readonly binaryPath: string
+  readonly modelsDir: string
+  readonly defaultGgufPath: string
+} {
+  const plat = options.platform ?? process.platform
+  const binName = plat === 'win32' ? 'llama-server.exe' : 'llama-server'
+  const resourceRoot = options.isPackaged
+    ? options.resourcesPath
+    : join(options.appPath, 'resources')
+  const modelsDir = join(options.userDataPath, 'clinarc-models')
+  return {
+    binaryPath: join(resourceRoot, 'clinarc-slm', binName),
+    modelsDir,
+    defaultGgufPath: join(modelsDir, 'clinarc-slm-4b-mvp-rc-q8_0.gguf')
+  }
+}

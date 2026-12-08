@@ -1,0 +1,25 @@
+### Desktop Offline Companion Tier — Stage 2 Verifiable GRPO (8x H100 80GB: ~1-2h)
+model_name_or_path: saves/clinarc-desktop-qwen35-4b-sft
+output_dir: saves/clinarc-desktop-qwen35-4b-grpo
+reward_oracle: training/clinarc-slm/verifiers/clinarc_reward_oracle.py
+
+num_generations: 8
+max_prompt_length: 3072
+max_completion_length: 768
+temperature: 0.7
+kl_coef: 0.04
+learning_rate: 5.0e-6
+num_train_epochs: 1.0
+bf16: true
+
+deployment_target:
+  runtime: llama_cpp_gguf_or_mlx
+  quantization: Q4_K_M_or_mlx_4bit
+  footprint_gb: 2.5
+  target_hardware: 16GB_corporate_laptop_offline
+
+release_gates:
+  critical_recall_min: 0.95
+  quote_faithfulness_min: 0.995
+  parse_degraded_false_pass_max: 0.0
+  laptop_16gb_latency_p95_sec_max: 1.5

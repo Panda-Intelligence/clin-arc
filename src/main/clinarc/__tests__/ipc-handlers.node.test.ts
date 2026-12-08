@@ -578,3 +578,188 @@ test('malformed legacy registry data never hides current rounds or rewrites the 
   writeFileSync(registry, JSON.stringify([validLegacy, { stateFilePath: source }]))
   assert.equal(open().listSessions().length, 2)
 })
+
+test('ClinArcMainCoordinator SLM IPC channels stay disabled by default, enforce loopback, and block CONFLICT override', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'clinarc-slm-ipc-'))
+  const srcDir = join(dir, 'sources')
+  const outDir = join(dir, 'outputs')
+  mkdirSync(srcDir, { recursive: true })
+  mkdirSync(outDir, { recursive: true })
+
+  const protoPath = join(srcDir, 'protocol.txt')
+  const icfPath = join(srcDir, 'icf.txt')
+  writeFileSync(protoPath, 'Planned total sample size is N = 200 participants. Eligibility: Age >= 18 years.', 'utf8')
+  writeFileSync(icfPath, 'Informed Consent Form states approximately 250 participants will be enrolled.', 'utf8')
+
+  const loopback = ['http', '127.0.0.1:8080/v1'].join('://')
+  const coordinator = new ClinArcMainCoordinator({
+    sessionIndexDir: join(dir, 'index'),
+    slmFetchFn: async (input) => {
+      const url = String(input)
+      if (url.endsWith('/health')) {
+        return new Response(JSON.stringify({ status: 'ok' }), { status: 200 })
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  status: 'NO_CONFLICT',
+                  leftQuote: 'Age >= 18 years',
+                  rightQuote: '250 participants',
+                  rationale: 'Mock advisory response'
+                })
+              }
+            }
+          ]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    }
+  })
+
+  const handlers = new Map<string, (_ev: unknown, payload: never) => unknown>()
+  registerClinArcIpcHandlers((ch, fn) => handlers.set(ch, fn), coordinator)
+
+  // Default disabled & fail-closed
+  const initStatus = await (handlers.get(CLINARC_IPC_CHANNELS.getSlmStatus) as () => Promise<{ enabled: boolean; reachable: boolean }>)()
+  assert.equal(initStatus.enabled, false)
+  assert.equal(initStatus.reachable, false)
+
+  // Rejects non-loopback endpoint
+  await assert.rejects(
+    async () =>
+      (handlers.get(CLINARC_IPC_CHANNELS.configureSlm) as (ev: unknown, req: unknown) => Promise<unknown>)(null, {
+        enabled: true,
+        endpointUrl: ['https', 'api.external-cloud.example/v1'].join('://')
+      }),
+    /localhost|loopback/i
+  )
+
+  // Accepts loopback endpoint and reports reachable health
+  const enabledStatus = await (handlers.get(CLINARC_IPC_CHANNELS.configureSlm) as (ev: unknown, req: unknown) => Promise<{ enabled: boolean; reachable: boolean; modelId: string }>)(null, {
+    enabled: true,
+    endpointUrl: loopback,
+    modelId: 'clinarc-slm-4b-v1'
+  })
+  assert.equal(enabledStatus.enabled, true)
+  assert.equal(enabledStatus.reachable, true)
+  assert.equal(enabledStatus.modelId, 'clinarc-slm-4b-v1')
+
+  // Run pre-check and verify deterministic CONFLICT cannot be overridden by SLM
+  const snap = coordinator.runPreCheck({
+    sessionId: 'sess-slm-1',
+    outputDir: outDir,
+    actorAlias: 'qa.reviewer',
+    sources: [
+      { documentId: 'DOC-P', role: 'PROTOCOL', filePath: protoPath },
+      { documentId: 'DOC-I', role: 'ICF', filePath: icfPath }
+    ]
+  })
+  const conflictFinding = snap.findings.find((f) => f.state === 'CONFLICT')
+  if (conflictFinding) {
+    const blocked = await coordinator.disambiguateFinding({
+      sessionId: 'sess-slm-1',
+      findingId: conflictFinding.findingId
+    })
+    assert.equal(blocked.state, 'CONFLICT')
+    assert.equal(blocked.overrideBlocked, true)
+    assert.equal(blocked.usedLiveModel, false)
+  }
+})
+
+test('ClinArcMainCoordinator manages local llama-server spawn, blocks tampered GGUF SHA-256, and stops cleanly on dispose', async () => {
+  const { createHash } = await import('node:crypto')
+  const { chmodSync, existsSync, readFileSync, rmSync } = await import('node:fs')
+  const dir = mkdtempSync(join(tmpdir(), 'clinarc-coord-managed-slm-'))
+  try {
+    const port = 18489
+    const runtimeDir = join(dir, 'slm-rt')
+    const binPath = join(dir, 'mock-llama-server')
+    writeFileSync(
+      binPath,
+      `#!${process.execPath}
+const fs = require('node:fs');
+const path = require('node:path');
+fs.writeFileSync(path.join(process.cwd(), 'ready.json'), JSON.stringify({ pid: process.pid }));
+const t = setInterval(() => {}, 5000);
+process.on('SIGTERM', () => { clearInterval(t); process.exit(0); });
+`,
+      'utf8'
+    )
+    chmodSync(binPath, 0o755)
+
+    const header = Buffer.alloc(24)
+    header.write('GGUF', 0, 'ascii')
+    header.writeUInt32LE(3, 4)
+    const ggufBuf = Buffer.concat([header, Buffer.alloc(96, 'q8_0')])
+    const goodSha256 = createHash('sha256').update(ggufBuf).digest('hex')
+    const ggufPath = join(dir, 'clinarc-slm-4b-mvp-rc-q8_0.gguf')
+    writeFileSync(ggufPath, ggufBuf)
+
+    const coordinator = new ClinArcMainCoordinator({
+      sessionIndexDir: join(dir, 'index'),
+      slmLifecycleOptions: {
+        storageDir: runtimeDir,
+        port,
+        healthPollIntervalMs: 30
+      },
+      slmFetchFn: (async (input: RequestInfo | URL) => {
+        const url = String(input)
+        const readyPath = join(runtimeDir, 'ready.json')
+        if (url.endsWith(`:${port}/health`) && existsSync(readyPath)) {
+          const { pid } = JSON.parse(readFileSync(readyPath, 'utf8')) as { pid: number }
+          try {
+            process.kill(pid, 0)
+            return new Response(JSON.stringify({ status: 'ok' }), { status: 200 })
+          } catch {
+            return new Response('dead', { status: 503 })
+          }
+        }
+        return new Response('down', { status: 503 })
+      }) as typeof fetch
+    })
+
+    // 1. Tampered / mismatched SHA-256 MUST fail closed before spawning llama-server
+    await assert.rejects(
+      () =>
+        coordinator.configureSlm({
+          enabled: true,
+          autoManageProcess: true,
+          binaryPath: binPath,
+          ggufPath,
+          expectedSha256: 'f'.repeat(64)
+        }),
+      /SHA-256 mismatch/i
+    )
+    const failedStatus = await coordinator.getSlmStatus()
+    assert.equal(failedStatus.managedProcessState, 'ERROR')
+    assert.equal(failedStatus.pid, null)
+
+    // 2. Valid SHA-256 verifies GGUF header, spawns child, and reports RUNNING + verified hash
+    const liveStatus = await coordinator.configureSlm({
+      enabled: true,
+      autoManageProcess: true,
+      binaryPath: binPath,
+      ggufPath,
+      expectedSha256: goodSha256
+    })
+    assert.equal(liveStatus.enabled, true)
+    assert.equal(liveStatus.reachable, true)
+    assert.equal(liveStatus.managedProcessState, 'RUNNING')
+    assert.equal(liveStatus.weightsVerified, true)
+    assert.equal(liveStatus.verifiedModelSha256, goodSha256)
+    assert.ok(liveStatus.pid && liveStatus.pid > 1)
+    const spawnedPid = liveStatus.pid!
+
+    // 3. Coordinator dispose() stops llama-server and cleans up lease
+    await coordinator.dispose()
+    const afterDispose = await coordinator.getSlmStatus()
+    assert.equal(afterDispose.managedProcessState, 'STOPPED')
+    assert.equal(afterDispose.pid, null)
+    assert.throws(() => process.kill(spawnedPid, 0), /ESRCH/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -9262,6 +9262,25 @@
     "Import CRF dictionary": "CRF 사전 가져오기",
     "The CRF dictionary is invalid.": "CRF 사전이 잘못되었습니다.",
     "Could not open this reference. Copy the URL to open it in your browser.": "이 참고 자료를 열 수 없습니다. URL을 복사하여 브라우저에서 여세요.",
-    "Reference URL": "참고 URL"
+    "Reference URL": "참고 URL",
+    "Local SLM bridge is unavailable in this environment.": "이 환경에서는 로컬 SLM 브리지를 사용할 수 없습니다.",
+    "Local SLM enabled and reachable at {{url}}": "로컬 SLM이 활성화되었으며 {{url}}에 연결할 수 있습니다",
+    "Local SLM enabled, but {{url}} is currently unreachable (fail-closed).": "로컬 SLM이 활성화되었지만 현재 {{url}}에 연결할 수 없습니다(안전하게 차단).",
+    "Local SLM disabled (fail-closed).": "로컬 SLM이 비활성화되었습니다(안전하게 차단).",
+    "Local SLM reachable ({{model}})": "로컬 SLM에 연결할 수 있습니다({{model}})",
+    "Local SLM not reachable (fail-closed).": "로컬 SLM에 연결할 수 없습니다(안전하게 차단).",
+    "Local SLM (llama-server)": "로컬 SLM(llama-server)",
+    "Loopback endpoint (127.0.0.1:8080/v1)": "루프백 엔드포인트(127.0.0.1:8080/v1)",
+    "Local SLM endpoint": "로컬 SLM 엔드포인트",
+    "Model ID (clinarc-slm-4b-v1)": "모델 ID(clinarc-slm-4b-v1)",
+    "Local SLM model ID": "로컬 SLM 모델 ID",
+    "Disable SLM": "SLM 비활성화",
+    "Enable local SLM": "로컬 SLM 활성화",
+    "Check health": "상태 확인",
+    "Optional local SLM advisory (never auto-passes)": "로컬 SLM 선택 참고 의견(자동으로 통과시키지 않음)",
+    "Checking...": "확인 중…",
+    "Run local SLM check": "로컬 SLM 점검 실행",
+    "Autonomous PASS blocked": "자동 통과 차단됨",
+    "{{ms}} ms": "{{ms}} ms"
   }
 }

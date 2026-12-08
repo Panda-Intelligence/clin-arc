@@ -1,0 +1,11 @@
+root ::= "{" ws "\"ruleId\":" ws rule-id "," ws "\"status\":" ws status "," ws "\"severity\":" ws severity "," ws "\"leftLine\":" ws line-id "," ws "\"leftQuote\":" ws short-str "," ws "\"rightLine\":" ws line-id "," ws "\"rightQuote\":" ws short-str "," ws "\"rationale\":" ws med-str "}"
+
+rule-id ::= "\"CA-" [A-Z0-9-]+ "\""
+status ::= "\"CONFLICT\"" | "\"NO_CONFLICT\"" | "\"NEEDS_HUMAN_VERIFICATION\"" | "\"INSUFFICIENT_EVIDENCE\""
+severity ::= "\"CRITICAL\"" | "\"MAJOR\"" | "\"MINOR\"" | "\"INFO\""
+line-id ::= "\"L00" [1-9] "\"" | "\"L0" [1-9] [0-9] "\"" | "\"NONE\""
+
+short-str ::= "\"" char{3,110} "\""
+med-str ::= "\"" char{8,220} "\""
+char ::= [^"\\\x00-\x1f] | "\\" ["\\/bfnrt]
+ws ::= " "?

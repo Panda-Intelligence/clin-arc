@@ -9264,6 +9264,25 @@
     "Import CRF dictionary": "导入 CRF 字典",
     "The CRF dictionary is invalid.": "CRF 字典无效。",
     "Could not open this reference. Copy the URL to open it in your browser.": "无法打开此参考资料。请复制网址并在浏览器中打开。",
-    "Reference URL": "参考网址"
+    "Reference URL": "参考网址",
+    "Local SLM bridge is unavailable in this environment.": "当前环境无法使用本地 SLM 桥接。",
+    "Local SLM enabled and reachable at {{url}}": "本地 SLM 已启用，可通过 {{url}} 访问",
+    "Local SLM enabled, but {{url}} is currently unreachable (fail-closed).": "本地 SLM 已启用，但当前无法访问 {{url}}（安全关闭）。",
+    "Local SLM disabled (fail-closed).": "本地 SLM 已停用（安全关闭）。",
+    "Local SLM reachable ({{model}})": "本地 SLM 可访问（{{model}}）",
+    "Local SLM not reachable (fail-closed).": "无法访问本地 SLM（安全关闭）。",
+    "Local SLM (llama-server)": "本地 SLM（llama-server）",
+    "Loopback endpoint (127.0.0.1:8080/v1)": "回环端点（127.0.0.1:8080/v1）",
+    "Local SLM endpoint": "本地 SLM 端点",
+    "Model ID (clinarc-slm-4b-v1)": "模型 ID（clinarc-slm-4b-v1）",
+    "Local SLM model ID": "本地 SLM 模型 ID",
+    "Disable SLM": "停用 SLM",
+    "Enable local SLM": "启用本地 SLM",
+    "Check health": "检查状态",
+    "Optional local SLM advisory (never auto-passes)": "可选的本地 SLM 建议（绝不自动放行）",
+    "Checking...": "正在检查…",
+    "Run local SLM check": "运行本地 SLM 检查",
+    "Autonomous PASS blocked": "已阻止自动放行",
+    "{{ms}} ms": "{{ms}} 毫秒"
   }
 }

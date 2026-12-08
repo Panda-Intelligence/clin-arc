@@ -9264,6 +9264,25 @@
     "Import CRF dictionary": "CRF 辞書を取り込む",
     "The CRF dictionary is invalid.": "CRF 辞書が無効です。",
     "Could not open this reference. Copy the URL to open it in your browser.": "この参照資料を開けませんでした。URLをコピーしてブラウザーで開いてください。",
-    "Reference URL": "参照URL"
+    "Reference URL": "参照URL",
+    "Local SLM bridge is unavailable in this environment.": "この環境ではローカル SLM ブリッジを使用できません。",
+    "Local SLM enabled and reachable at {{url}}": "ローカル SLM が有効で、{{url}} に接続できます",
+    "Local SLM enabled, but {{url}} is currently unreachable (fail-closed).": "ローカル SLM は有効ですが、現在 {{url}} に接続できません（安全側で停止）。",
+    "Local SLM disabled (fail-closed).": "ローカル SLM は無効です（安全側で停止）。",
+    "Local SLM reachable ({{model}})": "ローカル SLM に接続できます（{{model}}）",
+    "Local SLM not reachable (fail-closed).": "ローカル SLM に接続できません（安全側で停止）。",
+    "Local SLM (llama-server)": "ローカル SLM（llama-server）",
+    "Loopback endpoint (127.0.0.1:8080/v1)": "ループバックのエンドポイント（127.0.0.1:8080/v1）",
+    "Local SLM endpoint": "ローカル SLM のエンドポイント",
+    "Model ID (clinarc-slm-4b-v1)": "モデル ID（clinarc-slm-4b-v1）",
+    "Local SLM model ID": "ローカル SLM のモデル ID",
+    "Disable SLM": "SLM を無効にする",
+    "Enable local SLM": "ローカル SLM を有効にする",
+    "Check health": "状態を確認",
+    "Optional local SLM advisory (never auto-passes)": "ローカル SLM の任意の参考意見（自動で合格にはしません）",
+    "Checking...": "確認中…",
+    "Run local SLM check": "ローカル SLM チェックを実行",
+    "Autonomous PASS blocked": "自動合格はブロックされました",
+    "{{ms}} ms": "{{ms}} ms"
   }
 }

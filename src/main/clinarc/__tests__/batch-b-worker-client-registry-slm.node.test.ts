@@ -180,3 +180,164 @@ test('EdcAdapterRegistry enforces license-ledger.json sandbox gate and LlamaCppO
     'NEEDS_HUMAN_VERIFICATION'
   )
 })
+
+test('LlamaCppOrVllmDisambiguator disambiguateAsync calls loopback llama-server, verifies verbatim quotes, blocks PASS override, and fails closed on errors', async () => {
+  const endpointUrl = ['http', '127.0.0.1:8080/v1'].join('://')
+
+  // 1. Valid JSON + verbatim quotes + NO_CONFLICT proposal must still block autonomous PASS
+  let capturedUrl = ''
+  const slm = new LlamaCppOrVllmDisambiguator(
+    {
+      slmEnabled: true,
+      backend: 'local-llama-cpp',
+      modelId: 'clinarc-slm-4b-v1',
+      endpointUrl
+    },
+    {
+      fetchFn: async (input) => {
+        capturedUrl = String(input)
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    status: 'NO_CONFLICT',
+                    leftQuote: 'N = 120 participants',
+                    rightQuote: '120 participants will be enrolled',
+                    rationale: 'Total enrollment matches N=120.'
+                  })
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      }
+    }
+  )
+
+  const okRes = await slm.disambiguateAsync({
+    leftText: 'Planned total sample size is N = 120 participants.',
+    rightText: 'ICF states 120 participants will be enrolled in this study.',
+    contextCategory: 'SAMPLE_SIZE_ARMS_CONSISTENCY'
+  })
+  assert.equal(capturedUrl, `${endpointUrl}/chat/completions`)
+  assert.equal(okRes.state, 'NEEDS_HUMAN_VERIFICATION')
+  assert.equal(okRes.usedLiveModel, true)
+  assert.equal(okRes.quoteVerified, true)
+  assert.equal(okRes.overrideBlocked, true)
+  assert.equal(okRes.slmProposedStatus, 'NO_CONFLICT')
+
+  // 2. Hallucinated quote must fail-closed with UNVERIFIED_QUOTE
+  const hallucinatingSlm = new LlamaCppOrVllmDisambiguator(
+    {
+      slmEnabled: true,
+      backend: 'local-llama-cpp',
+      modelId: 'clinarc-slm-4b-v1',
+      endpointUrl
+    },
+    {
+      fetchFn: async () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    status: 'CONFLICT',
+                    leftQuote: 'Fabricated text not in excerpt',
+                    rightQuote: '120 participants',
+                    rationale: 'Hallucinated'
+                  })
+                }
+              }
+            ]
+          }),
+          { status: 200 }
+        )
+    }
+  )
+  const halRes = await hallucinatingSlm.disambiguateAsync({
+    leftText: 'Planned total sample size is N = 120 participants.',
+    rightText: 'ICF states 120 participants will be enrolled.',
+    contextCategory: 'SAMPLE_SIZE_ARMS_CONSISTENCY'
+  })
+  assert.equal(halRes.state, 'NEEDS_HUMAN_VERIFICATION')
+  assert.equal(halRes.quoteVerified, false)
+  assert.equal(halRes.fallbackReason, 'UNVERIFIED_QUOTE')
+
+  // 3. Unreachable llama-server must fail-closed without throwing
+  const offlineSlm = new LlamaCppOrVllmDisambiguator(
+    {
+      slmEnabled: true,
+      backend: 'local-llama-cpp',
+      modelId: 'clinarc-slm-4b-v1',
+      endpointUrl
+    },
+    {
+      fetchFn: async () => {
+        throw new Error('ECONNREFUSED')
+      }
+    }
+  )
+  const offRes = await offlineSlm.disambiguateAsync({
+    leftText: 'Day 1',
+    rightText: 'C1D1',
+    contextCategory: 'VISIT_WINDOW_CONSISTENCY'
+  })
+  assert.equal(offRes.state, 'NEEDS_HUMAN_VERIFICATION')
+  assert.equal(offRes.usedLiveModel, false)
+})
+
+test('LlamaCppOrVllmDisambiguator verifies pypdf multi-line wrapped and hyphen-split quotes while blocking numeric mutations', async () => {
+  const endpointUrl = ['http', '127.0.0.1:8080/v1'].join('://')
+  const pdfSlm = new LlamaCppOrVllmDisambiguator(
+    {
+      slmEnabled: true,
+      backend: 'local-llama-cpp',
+      modelId: 'clinarc-slm-4b-mvp-rc',
+      endpointUrl
+    },
+    {
+      fetchFn: async () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    status: 'CONFLICT',
+                    leftQuote: 'patients aged >= 18 years with serum creatinine <= 2.0 mg/dL',
+                    rightQuote: 'patients aged >= 18 years with serum creatinine <= 1.5 mg/dL',
+                    rationale: 'Synopsis allows <= 2.0 mg/dL whereas Eligibility restricts to <= 1.5 mg/dL.'
+                  })
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    }
+  )
+
+  const verifiedPdfRes = await pdfSlm.disambiguateAsync({
+    leftText: '[PAGE 4]\nProtocol Synopsis: Male or female patients aged \n≥ 18 years with serum creatinine <= 2.0 mg/dL.',
+    rightText: '[PAGE 22]\n5.1\u00a0 Inclusion Criteria \n1. Male or female patients aged >= 18 years with serum creati-\nnine ≤ 1.5 mg/dL.',
+    contextCategory: 'INCLUSION_EXCLUSION_ALIGNMENT'
+  })
+  assert.equal(verifiedPdfRes.quoteVerified, true)
+  assert.equal(verifiedPdfRes.leftQuoteMatchKind, 'pdf_ws_norm')
+  assert.equal(verifiedPdfRes.rightQuoteMatchKind, 'pdf_dehyphen_norm')
+  assert.equal(verifiedPdfRes.fallbackReason, undefined)
+
+  // Numeric mutation in rightText (1.2 vs 1.5) must still fail closed!
+  const mutatedPdfRes = await pdfSlm.disambiguateAsync({
+    leftText: '[PAGE 4]\nProtocol Synopsis: Male or female patients aged \n≥ 18 years with serum creatinine <= 2.0 mg/dL.',
+    rightText: '[PAGE 22]\n5.1\u00a0 Inclusion Criteria \n1. Male or female patients aged >= 18 years with serum creati-\nnine ≤ 1.2 mg/dL.',
+    contextCategory: 'INCLUSION_EXCLUSION_ALIGNMENT'
+  })
+  assert.equal(mutatedPdfRes.quoteVerified, false)
+  assert.equal(mutatedPdfRes.rightQuoteMatchKind, 'unmatched')
+  assert.equal(mutatedPdfRes.fallbackReason, 'UNVERIFIED_QUOTE')
+})

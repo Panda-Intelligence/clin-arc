@@ -9264,6 +9264,25 @@
     "Import CRF dictionary": "匯入 CRF 字典",
     "The CRF dictionary is invalid.": "CRF 字典無效。",
     "Could not open this reference. Copy the URL to open it in your browser.": "無法開啟此參考資料。請複製網址並在瀏覽器中開啟。",
-    "Reference URL": "參考網址"
+    "Reference URL": "參考網址",
+    "Local SLM bridge is unavailable in this environment.": "目前環境無法使用本機 SLM 橋接。",
+    "Local SLM enabled and reachable at {{url}}": "本機 SLM 已啟用，可透過 {{url}} 連線",
+    "Local SLM enabled, but {{url}} is currently unreachable (fail-closed).": "本機 SLM 已啟用，但目前無法連線 {{url}}（安全關閉）。",
+    "Local SLM disabled (fail-closed).": "本機 SLM 已停用（安全關閉）。",
+    "Local SLM reachable ({{model}})": "本機 SLM 可連線（{{model}}）",
+    "Local SLM not reachable (fail-closed).": "無法連線本機 SLM（安全關閉）。",
+    "Local SLM (llama-server)": "本機 SLM（llama-server）",
+    "Loopback endpoint (127.0.0.1:8080/v1)": "回送端點（127.0.0.1:8080/v1）",
+    "Local SLM endpoint": "本機 SLM 端點",
+    "Model ID (clinarc-slm-4b-v1)": "模型 ID（clinarc-slm-4b-v1）",
+    "Local SLM model ID": "本機 SLM 模型 ID",
+    "Disable SLM": "停用 SLM",
+    "Enable local SLM": "啟用本機 SLM",
+    "Check health": "檢查狀態",
+    "Optional local SLM advisory (never auto-passes)": "選用的本機 SLM 建議（絕不自動放行）",
+    "Checking...": "正在檢查…",
+    "Run local SLM check": "執行本機 SLM 檢查",
+    "Autonomous PASS blocked": "已阻止自動放行",
+    "{{ms}} ms": "{{ms}} 毫秒"
   }
 }

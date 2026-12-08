@@ -1,0 +1,27 @@
+### Enterprise Private Inference Tier — Stage 2 Verifiable GRPO (8x H100 80GB: ~2.5-5h)
+### Dense fallback if day-0 MoE+PLE tooling hits an issue: Qwen/Qwen3.8-27B (same dataset & oracle)
+model_name_or_path: saves/clinarc-enterprise-qwen4-35b-a3b-sft
+output_dir: saves/clinarc-enterprise-qwen4-35b-a3b-grpo
+reward_oracle: training/clinarc-slm/verifiers/clinarc_reward_oracle.py
+
+num_generations: 8
+max_prompt_length: 8192
+max_completion_length: 1024
+temperature: 0.7
+kl_coef: 0.04
+learning_rate: 5.0e-6
+num_train_epochs: 1.0
+bf16: true
+
+deployment_target:
+  engine: vllm_or_sglang
+  quantization: fp8_or_awq_int4
+  min_vram_gb: 24
+  recommended_gpu: 1x_L40S_48GB_or_A100_80GB
+  audit_logging: mTLS_OIDC_model_sha256_zero_plaintext
+
+release_gates:
+  critical_recall_min: 0.96
+  quote_faithfulness_min: 0.995
+  parse_degraded_false_pass_max: 0.0
+  private_gateway_latency_p95_sec_max: 2.0

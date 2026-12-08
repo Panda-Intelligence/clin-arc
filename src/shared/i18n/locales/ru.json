@@ -9791,6 +9791,25 @@
     "Import CRF dictionary": "Импортировать словарь CRF",
     "The CRF dictionary is invalid.": "Словарь CRF недействителен.",
     "Could not open this reference. Copy the URL to open it in your browser.": "Не удалось открыть источник. Скопируйте URL и откройте его в браузере.",
-    "Reference URL": "URL источника"
+    "Reference URL": "URL источника",
+    "Local SLM bridge is unavailable in this environment.": "Мост локальной SLM недоступен в этой среде.",
+    "Local SLM enabled and reachable at {{url}}": "Локальная SLM включена и доступна по адресу {{url}}",
+    "Local SLM enabled, but {{url}} is currently unreachable (fail-closed).": "Локальная SLM включена, но {{url}} сейчас недоступен (безопасная блокировка).",
+    "Local SLM disabled (fail-closed).": "Локальная SLM отключена (безопасная блокировка).",
+    "Local SLM reachable ({{model}})": "Локальная SLM доступна ({{model}})",
+    "Local SLM not reachable (fail-closed).": "Локальная SLM недоступна (безопасная блокировка).",
+    "Local SLM (llama-server)": "Локальная SLM (llama-server)",
+    "Loopback endpoint (127.0.0.1:8080/v1)": "Локальный адрес (127.0.0.1:8080/v1)",
+    "Local SLM endpoint": "Адрес локальной SLM",
+    "Model ID (clinarc-slm-4b-v1)": "ID модели (clinarc-slm-4b-v1)",
+    "Local SLM model ID": "ID модели локальной SLM",
+    "Disable SLM": "Отключить SLM",
+    "Enable local SLM": "Включить локальную SLM",
+    "Check health": "Проверить состояние",
+    "Optional local SLM advisory (never auto-passes)": "Необязательная подсказка локальной SLM (никогда не одобряет автоматически)",
+    "Checking...": "Проверка…",
+    "Run local SLM check": "Запустить проверку локальной SLM",
+    "Autonomous PASS blocked": "Автоматическое одобрение заблокировано",
+    "{{ms}} ms": "{{ms}} мс"
   }
 }

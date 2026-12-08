@@ -26,6 +26,8 @@ import type {
   ClinArcLicenseAndRuleStatus,
   ClinArcPreCheckSnapshot,
   ClinArcSavedSessionSummary,
+  ClinArcSlmDisambiguationOutcome,
+  ClinArcSlmStatus,
   ClinArcWorkbenchFinding
 } from '../../../../shared/clinarc/ipc-contract'
 
@@ -53,6 +55,13 @@ export const ClinArcReviewWorkbench = ({ onGoHome }: { onGoHome?: () => void } =
   const [controlPlaneOriginInput, setControlPlaneOriginInput] = useState('')
   const [activationCodeInput, setActivationCodeInput] = useState('')
   const [targetRuleVersionInput, setTargetRuleVersionInput] = useState('')
+  const [slmStatus, setSlmStatus] = useState<ClinArcSlmStatus | null>(null)
+  const [slmEndpointInput, setSlmEndpointInput] = useState('')
+  const [slmModelInput, setSlmModelInput] = useState('')
+  const [slmBusy, setSlmBusy] = useState(false)
+  const [slmOutcomeByFindingId, setSlmOutcomeByFindingId] = useState<
+    Record<string, ClinArcSlmDisambiguationOutcome>
+  >({})
 
   const [filter, setFilter] = useState<FilterState>('ALL')
   const [rationale, setRationale] = useState('')
@@ -118,6 +127,24 @@ export const ClinArcReviewWorkbench = ({ onGoHome }: { onGoHome?: () => void } =
       }
     } catch {
       // 桥接尚未就绪时保留本地默认状态。
+    }
+
+    try {
+      if (window.clinarc?.getSlmStatus) {
+        void window.clinarc
+          .getSlmStatus()
+          .then((status) => {
+            if (!active) return
+            setSlmStatus(status)
+            setSlmEndpointInput((previous) => previous || status.endpointUrl)
+            setSlmModelInput((previous) => previous || status.modelId)
+          })
+          .catch(() => {
+            // 默认保持本地 SLM 关闭状态。
+          })
+      }
+    } catch {
+      // 桥接尚未就绪时保留默认关闭状态。
     }
 
     return () => {
@@ -194,6 +221,74 @@ export const ClinArcReviewWorkbench = ({ onGoHome }: { onGoHome?: () => void } =
       )
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleConfigureSlm = async (enabled: boolean): Promise<void> => {
+    setErrorMessage(null)
+    setStatusMessage(null)
+    try {
+      if (!window.clinarc?.configureSlm) {
+        throw new Error(t('Local SLM bridge is unavailable in this environment.'))
+      }
+      const next = await window.clinarc.configureSlm({
+        enabled,
+        endpointUrl: slmEndpointInput.trim() || undefined,
+        modelId: slmModelInput.trim() || undefined
+      })
+      setSlmStatus(next)
+      setSlmEndpointInput(next.endpointUrl)
+      setSlmModelInput(next.modelId)
+      setStatusMessage(
+        next.enabled
+          ? next.reachable
+            ? t('Local SLM enabled and reachable at {{url}}', { url: next.endpointUrl })
+            : t('Local SLM enabled, but {{url}} is currently unreachable (fail-closed).', {
+                url: next.endpointUrl
+              })
+          : t('Local SLM disabled (fail-closed).')
+      )
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleCheckSlmHealth = async (): Promise<void> => {
+    setErrorMessage(null)
+    try {
+      if (!window.clinarc?.getSlmStatus) return
+      const next = await window.clinarc.getSlmStatus()
+      setSlmStatus(next)
+      setStatusMessage(
+        next.reachable
+          ? t('Local SLM reachable ({{model}})', { model: next.modelId })
+          : t('Local SLM not reachable (fail-closed).')
+      )
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleRunSlmDisambiguation = async (): Promise<void> => {
+    if (!snapshot || !selectedFinding) return
+    setErrorMessage(null)
+    setSlmBusy(true)
+    try {
+      if (!window.clinarc?.disambiguateFinding) {
+        throw new Error(t('Local SLM bridge is unavailable in this environment.'))
+      }
+      const outcome = await window.clinarc.disambiguateFinding({
+        sessionId: snapshot.sessionId,
+        findingId: selectedFinding.findingId
+      })
+      setSlmOutcomeByFindingId((prev) => ({
+        ...prev,
+        [selectedFinding.findingId]: outcome
+      }))
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSlmBusy(false)
     }
   }
 
@@ -617,6 +712,52 @@ export const ClinArcReviewWorkbench = ({ onGoHome }: { onGoHome?: () => void } =
               </Button>
             </div>
           </div>
+          <div className="mt-2.5 grid grid-cols-1 gap-2 border-t border-border/60 pt-2.5 lg:grid-cols-12">
+            <div className="flex items-center gap-2 text-xs lg:col-span-3">
+              <span className="font-medium">{t('Local SLM (llama-server)')}</span>
+              <span className="rounded bg-bg-300 px-1.5 py-0.5 font-mono text-[10px]">
+                {slmStatus?.enabled
+                  ? slmStatus.reachable
+                    ? t('Ready')
+                    : t('Offline')
+                  : t('Disabled')}
+              </span>
+            </div>
+            <Input
+              value={slmEndpointInput}
+              onChange={(e) => setSlmEndpointInput(e.target.value)}
+              placeholder={t('Loopback endpoint (127.0.0.1:8080/v1)')}
+              aria-label={t('Local SLM endpoint')}
+              className="h-8 font-mono text-xs lg:col-span-3"
+            />
+            <Input
+              value={slmModelInput}
+              onChange={(e) => setSlmModelInput(e.target.value)}
+              placeholder={t('Model ID (clinarc-slm-4b-v1)')}
+              aria-label={t('Local SLM model ID')}
+              className="h-8 font-mono text-xs lg:col-span-3"
+            />
+            <div className="flex items-center gap-1.5 lg:col-span-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 shrink-0 px-2.5 text-xs"
+                onClick={() => void handleConfigureSlm(!slmStatus?.enabled)}
+              >
+                {slmStatus?.enabled ? t('Disable SLM') : t('Enable local SLM')}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 shrink-0 px-2.5 text-xs"
+                onClick={() => void handleCheckSlmHealth()}
+              >
+                {t('Check health')}
+              </Button>
+            </div>
+          </div>
         </section>
       ) : null}
 
@@ -1025,6 +1166,46 @@ export const ClinArcReviewWorkbench = ({ onGoHome }: { onGoHome?: () => void } =
           {selectedFinding ? (
             <div className="space-y-2 border-t border-border pt-3">
               <p className="text-[11px] text-text-100">{selectedFinding.remediationGuidance}</p>
+              {selectedFinding.state === 'NEEDS_HUMAN_VERIFICATION' ? (
+                <div className="space-y-1.5 rounded-lg border border-border bg-bg-100 p-2 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-text-100">
+                      {t('Optional local SLM advisory (never auto-passes)')}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-[11px]"
+                      disabled={!slmStatus?.enabled || slmBusy}
+                      onClick={() => void handleRunSlmDisambiguation()}
+                    >
+                      {slmBusy ? t('Checking...') : t('Run local SLM check')}
+                    </Button>
+                  </div>
+                  {slmOutcomeByFindingId[selectedFinding.findingId] ? (
+                    <div className="space-y-1 text-[11px] text-text-100">
+                      <p>{slmOutcomeByFindingId[selectedFinding.findingId].note}</p>
+                      <div className="flex flex-wrap gap-2 font-mono text-[10px] text-muted-foreground">
+                        <span>
+                          quoteVerified:{' '}
+                          {String(slmOutcomeByFindingId[selectedFinding.findingId].quoteVerified)}
+                        </span>
+                        {slmOutcomeByFindingId[selectedFinding.findingId].latencyMs !== undefined ? (
+                          <span>
+                            {t('{{ms}} ms', {
+                              ms: slmOutcomeByFindingId[selectedFinding.findingId].latencyMs
+                            })}
+                          </span>
+                        ) : null}
+                        {slmOutcomeByFindingId[selectedFinding.findingId].overrideBlocked ? (
+                          <span>{t('Autonomous PASS blocked')}</span>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
               <Input
                 value={rationale}
                 onChange={(e) => setRationale(e.target.value)}

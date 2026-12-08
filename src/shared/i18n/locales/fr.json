@@ -9628,6 +9628,25 @@
     "Import CRF dictionary": "Importer le dictionnaire CRF",
     "The CRF dictionary is invalid.": "Le dictionnaire CRF est invalide.",
     "Could not open this reference. Copy the URL to open it in your browser.": "Impossible d’ouvrir cette référence. Copiez l’URL pour l’ouvrir dans votre navigateur.",
-    "Reference URL": "URL de référence"
+    "Reference URL": "URL de référence",
+    "Local SLM bridge is unavailable in this environment.": "Le pont du SLM local n'est pas disponible dans cet environnement.",
+    "Local SLM enabled and reachable at {{url}}": "SLM local activé et joignable à {{url}}",
+    "Local SLM enabled, but {{url}} is currently unreachable (fail-closed).": "SLM local activé, mais {{url}} est actuellement injoignable (blocage sécurisé).",
+    "Local SLM disabled (fail-closed).": "SLM local désactivé (blocage sécurisé).",
+    "Local SLM reachable ({{model}})": "SLM local joignable ({{model}})",
+    "Local SLM not reachable (fail-closed).": "SLM local injoignable (blocage sécurisé).",
+    "Local SLM (llama-server)": "SLM local (llama-server)",
+    "Loopback endpoint (127.0.0.1:8080/v1)": "Point de terminaison loopback (127.0.0.1:8080/v1)",
+    "Local SLM endpoint": "Point de terminaison du SLM local",
+    "Model ID (clinarc-slm-4b-v1)": "ID du modèle (clinarc-slm-4b-v1)",
+    "Local SLM model ID": "ID du modèle SLM local",
+    "Disable SLM": "Désactiver le SLM",
+    "Enable local SLM": "Activer le SLM local",
+    "Check health": "Vérifier l'état",
+    "Optional local SLM advisory (never auto-passes)": "Avis facultatif du SLM local (ne valide jamais automatiquement)",
+    "Checking...": "Vérification…",
+    "Run local SLM check": "Lancer la vérification SLM locale",
+    "Autonomous PASS blocked": "Validation autonome bloquée",
+    "{{ms}} ms": "{{ms}} ms"
   }
 }
