@@ -39,6 +39,8 @@ export interface RawSectionInput {
   readonly paragraphBboxes?: readonly (BoundingBoxTuple | undefined)[]
   readonly ocrConfidence?: number
   readonly isScannedWithoutText?: boolean
+  /** Text is drawn with a font that has no character mapping (e.g. Type3 glyph procedures). */
+  readonly hasUnreadableTextEncoding?: boolean
 }
 
 export interface StructuredDocumentParseInput {
@@ -111,6 +113,16 @@ export function parseClinicalDocumentToFactIr(
   // 1. Parse sections & threshold / procedure / burden / sample-size statements
   for (const sec of input.sections) {
     let secStatus: ParseStatus = 'PARSED_CLEAN'
+    if (sec.hasUnreadableTextEncoding) {
+      diagnostics.push({
+        status: 'PARSE_FAILED',
+        reasonCode: 'UNREADABLE_TEXT_ENCODING',
+        pageRange: { startPage: sec.pageNumber, endPage: sec.pageNumber },
+        sectionHeading: sec.heading,
+        message: `Page ${sec.pageNumber} draws its text with a font that has no character mapping; the text needs OCR before it can be checked.`
+      })
+      continue
+    }
     if (sec.isScannedWithoutText) {
       secStatus = 'PARSE_FAILED'
       diagnostics.push({
@@ -361,10 +373,14 @@ export function parseClinicalDocumentToFactIr(
         }
 
         const procParsed = extractCellAndFootnotes(row[0])
-        const rawProcKey = procParsed.cleanValue
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '_')
-          .replace(/^_+|_+$/g, '')
+        // Same canonical keys as prose mentions, so "Plasma for PK sampling" in the SoA matches
+        // "pharmacokinetic samples" in the protocol body or ICF.
+        const rawProcKey =
+          canonicalizeClinicalKey(procParsed.cleanValue, input.extraSynonyms) ||
+          procParsed.cleanValue
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_+|_+$/g, '')
         const invasiveFlag = isInvasiveClinicalProcedure(procParsed.cleanValue, input.extraSynonyms)
 
         for (let c = 1; c < row.length; c += 1) {
@@ -382,7 +398,9 @@ export function parseClinicalDocumentToFactIr(
             /^(?:no|n\/a|na|not scheduled|not applicable|not required|none|✗|×)$/.test(marker)
           if (notScheduled && cellParsed.markers.length === 0) continue
           const optional = marker === 'optional'
-          const required = /^(?:x|yes|✓|✔|required|scheduled)$/.test(marker)
+          // Sponsors mark scheduled activities with X, ticks or bullets (● / ○ for with or without
+          // eCRF documentation).
+          const required = /^(?:x|yes|✓|✔|√|●|○|•|■|required|scheduled)$/.test(marker)
           if (!required && !optional) {
             diagnostics.push({
               status: 'PARSE_DEGRADED',
@@ -464,7 +482,7 @@ export function parseClinicalDocumentToFactIr(
 
 const VISIT_HEADER_RE =
   /\b(?:screen(?:ing)?|baseline|randomi[sz]ation|visit\s*\d+|v\d+|day\s*-?\d+|d-?\d+|week\s*-?\d+|w\d+|month\s*\d+|cycle\s*\d+|c\d+\s*d\d+|eot|eos|end\s+of\s+(?:treatment|study)|follow[- ]?up|unscheduled|early\s+termination|pre-?dose|post-?dose)\b/i
-const MARK_RE = /^(?:x|✓|✔|yes|optional|required)(?:\s*[a-z0-9,*†‡§¶]{0,4})?$/i
+const MARK_RE = /^(?:x|✓|✔|√|●|○|•|■|yes|optional|required)(?:\s*[a-z0-9,*†‡§¶]{0,4})?$/i
 
 /**
  * True when the table looks like a schedule of activities: at least two visit-like column headers,

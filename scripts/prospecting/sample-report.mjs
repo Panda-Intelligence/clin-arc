@@ -96,6 +96,17 @@ async function main() {
         rulesNotChecked: (snapshot.ruleCoverage ?? [])
           .filter((c) => c.status !== 'EVALUATED')
           .map((c) => c.ruleId),
+        // The findings to check by hand before anything is sent.
+        toCheck: snapshot.findings
+          .filter((f) => f.state === 'CONFLICT' || f.state === 'NEEDS_HUMAN_VERIFICATION')
+          .map((f) => ({
+            state: f.state,
+            ruleId: f.ruleId,
+            summary: f.summary,
+            where: (f.sourceEvidence ?? [])
+              .slice(0, 3)
+              .map((e) => [e.documentRole, `p${e.pageNumber}`, e.cellRef].filter(Boolean).join(' '))
+          })),
         report: exported.outputDir
       },
       null,
