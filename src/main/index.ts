@@ -60,12 +60,9 @@ function createMainWindow(): BrowserWindow {
   })
 
   window.once('ready-to-show', () => window.show())
-  // The renderer never navigates or opens windows; external links go to the system browser only
-  // when they are https.
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) void shell.openExternal(url)
-    return { action: 'deny' }
-  })
+  // The renderer never navigates or opens windows. Outbound links go only through the validated
+  // study-reference IPC (allow-listed registry and instrument destinations), never window.open.
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event, url) => {
     if (!DEV_RENDERER_URL || !url.startsWith(DEV_RENDERER_URL)) event.preventDefault()
   })
