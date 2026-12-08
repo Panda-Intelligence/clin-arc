@@ -137,6 +137,10 @@ export function parseClinicalDocumentToFactIr(
       const para = sec.paragraphs[pIdx]
       const paraBbox = sec.paragraphBboxes?.[pIdx]
 
+      // Table-of-contents and list-of-tables lines ("10.3 Informed Consent ........ 42") are
+      // navigation, not protocol statements.
+      if (/\.{5,}\s*\d{1,4}\s*$/.test(para) || /(?:\.\s?){6,}/.test(para)) continue
+
       if (para.includes('\uFFFD')) {
         diagnostics.push({
           status: 'PARSE_FAILED',
@@ -284,6 +288,10 @@ export function parseClinicalDocumentToFactIr(
   }
 
   for (const [tableId, slices] of byTable.entries()) {
+    // Inside a protocol or ICF, title pages, signature blocks and revision histories are tables
+    // too; only a table that looks like a schedule of activities is read as one. A file supplied
+    // as the SoA is always read as a schedule, so its unreadable cells are still reported.
+    if (input.documentRole !== 'SOA' && !looksLikeScheduleTable(slices)) continue
     const footnotes = new Map<string, { marker: string; text: string; isConditional: boolean }>()
     for (const s of slices) {
       for (const [k, v] of parseFootnoteBlock(s.footnoteLines ?? [])) {
@@ -440,10 +448,7 @@ export function parseClinicalDocumentToFactIr(
     }
   }
 
-  const overallStatus = mergeParseStatuses([
-    ...facts.map((f) => f.parseStatus),
-    ...diagnostics.map((d) => d.status)
-  ])
+  const overallStatus = documentParseStatus(input, facts, diagnostics)
 
   return {
     documentId: input.documentId,
@@ -455,4 +460,59 @@ export function parseClinicalDocumentToFactIr(
     facts,
     diagnostics
   }
+}
+
+const VISIT_HEADER_RE =
+  /\b(?:screen(?:ing)?|baseline|randomi[sz]ation|visit\s*\d+|v\d+|day\s*-?\d+|d-?\d+|week\s*-?\d+|w\d+|month\s*\d+|cycle\s*\d+|c\d+\s*d\d+|eot|eos|end\s+of\s+(?:treatment|study)|follow[- ]?up|unscheduled|early\s+termination|pre-?dose|post-?dose)\b/i
+const MARK_RE = /^(?:x|✓|✔|yes|optional|required)(?:\s*[a-z0-9,*†‡§¶]{0,4})?$/i
+
+/**
+ * True when the table looks like a schedule of activities: at least two visit-like column headers,
+ * one visit-like header with at least one schedule mark, or a body where most filled cells are marks.
+ */
+export function looksLikeScheduleTable(slices: readonly RawTablePageSlice[]): boolean {
+  const headers = slices.find((s) => s.headers && s.headers.length > 0)?.headers ?? []
+  const visitHeaders = headers.slice(1).filter((h) => VISIT_HEADER_RE.test(h)).length
+  if (visitHeaders >= 2) return true
+  let filled = 0
+  let marks = 0
+  for (const slice of slices) {
+    for (const row of slice.rows) {
+      for (const cell of row.slice(1)) {
+        const value = cell.trim()
+        if (!value || value === '-' || value === '—') continue
+        filled += 1
+        if (MARK_RE.test(value)) marks += 1
+      }
+    }
+  }
+  return (visitHeaders >= 1 && marks >= 1) || (filled >= 4 && marks / filled >= 0.5)
+}
+
+/**
+ * A document is PARSE_FAILED only when nothing usable was extracted or at least half of its pages
+ * could not be read. Otherwise page- and table-level failures stay as diagnostics and the
+ * document is PARSE_DEGRADED, so one scanned signature page does not void a 200-page protocol.
+ */
+function documentParseStatus(
+  input: {
+    readonly sections: readonly { pageNumber: number }[]
+    readonly tables: readonly { pageNumber: number }[]
+  },
+  facts: readonly { parseStatus: ParseStatus }[],
+  diagnostics: readonly ParseDiagnosticRecord[]
+): ParseStatus {
+  const worst = mergeParseStatuses([
+    ...facts.map((f) => f.parseStatus),
+    ...diagnostics.map((d) => d.status)
+  ])
+  if (worst !== 'PARSE_FAILED') return worst
+  if (facts.length === 0) return 'PARSE_FAILED'
+  const pages = new Set([...input.sections, ...input.tables].map((x) => x.pageNumber))
+  const failedPages = new Set<number>()
+  for (const d of diagnostics) {
+    if (d.status !== 'PARSE_FAILED') continue
+    for (let p = d.pageRange.startPage; p <= d.pageRange.endPage; p += 1) failedPages.add(p)
+  }
+  return pages.size > 0 && failedPages.size / pages.size >= 0.5 ? 'PARSE_FAILED' : 'PARSE_DEGRADED'
 }

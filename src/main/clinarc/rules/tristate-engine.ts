@@ -54,6 +54,8 @@ export interface RuleEvaluationDocument {
   readonly role: 'PROTOCOL' | 'SOA' | 'ICF'
   readonly parseStatus: ParseStatus
   readonly facts: readonly RuleFactItem[]
+  /** True for a schedule recovered from tables inside the protocol rather than a dedicated SoA. */
+  readonly derivedFromProtocol?: boolean
   /** Source file digest and version, used to anchor document-level findings. */
   readonly sha256?: string
   readonly versionId?: string
@@ -372,9 +374,17 @@ export function evaluateConsistencyBundle(
         byKey.set(k, list)
       }
       for (const [key, items] of byKey.entries()) {
+        // The same criterion is often repeated (synopsis, body, amendment summaries). Identical
+        // statements agree; each distinct disagreement is reported once.
+        const signature = (f: RuleFactItem): string =>
+          `${f.operator}|${f.threshold}|${(f.thresholdUnit ?? '').toLowerCase().replace(/\s+/g, '')}`
+        const reportedPairs = new Set<string>()
         for (let i = 0; i < items.length; i += 1) {
           const first = items[i]
           for (const other of items.slice(i + 1)) {
+            const pair = [signature(first), signature(other)].sort().join('↔')
+            if (signature(first) === signature(other) || reportedPairs.has(pair)) continue
+            reportedPairs.add(pair)
             const parseStatus = worstStatus(
               proto.parseStatus,
               worstStatus(first.parseStatus, other.parseStatus)
@@ -484,14 +494,19 @@ export function evaluateConsistencyBundle(
           soa.facts.length > 0 &&
           soaMatches.length === 0
         ) {
+          // Absence is only provable against a complete, dedicated SoA. A schedule recovered from
+          // protocol tables, or a partly parsed SoA, may simply have missed the row.
+          const absenceProvable = !soa.derivedFromProtocol && soa.parseStatus === 'PARSED_CLEAN'
           findings.push(
             buildFinding(
               nextId(),
               rule,
               packInfo.sha256,
-              'CONFLICT',
+              absenceProvable ? 'CONFLICT' : 'NEEDS_HUMAN_VERIFICATION',
               'PARSED_CLEAN',
-              `Procedure "${pf.key}" described in Protocol body is absent from the SoA table.`,
+              absenceProvable
+                ? `Procedure "${pf.key}" described in Protocol body is absent from the SoA table.`
+                : `Procedure "${pf.key}" described in Protocol body was not found in the recognized schedule; check the SoA.`,
               'Protocol body schedules a clinical assessment with zero corresponding SoA cells.',
               [pf.evidence]
             )
@@ -623,10 +638,27 @@ export function evaluateConsistencyBundle(
         )
 
       const withN = candidateFacts.filter((f) => f.sampleSizeN !== undefined)
+      // Numbers that some paragraph states together (e.g. "740 subjects, including 480 with
+      // DLL3-high") describe a total and a subgroup, not a contradiction.
+      const statedTogether = (left: number, right: number): boolean =>
+        docs.some((d) =>
+          d.facts.some(
+            (f) =>
+              mentionsNumber(f.evidence.verbatimQuote, left) &&
+              mentionsNumber(f.evidence.verbatimQuote, right)
+          )
+        )
+      const reportedPairs = new Set<string>()
       if (withN.length >= 2) {
         const base = withN[0]
         for (const other of withN.slice(1)) {
-          if (other.sampleSizeN !== base.sampleSizeN) {
+          const pair = [base.sampleSizeN, other.sampleSizeN].sort().join('|')
+          if (
+            other.sampleSizeN !== base.sampleSizeN &&
+            !reportedPairs.has(pair) &&
+            !statedTogether(base.sampleSizeN!, other.sampleSizeN!)
+          ) {
+            reportedPairs.add(pair)
             findings.push(
               buildFinding(
                 nextId(),
@@ -644,10 +676,13 @@ export function evaluateConsistencyBundle(
       }
 
       const withRatio = candidateFacts.filter((f) => Boolean(f.armRatio))
+      const reportedRatios = new Set<string>()
       if (withRatio.length >= 2) {
         const base = withRatio[0]
         for (const other of withRatio.slice(1)) {
-          if (other.armRatio !== base.armRatio) {
+          const pair = [base.armRatio, other.armRatio].sort().join('|')
+          if (other.armRatio !== base.armRatio && !reportedRatios.has(pair)) {
+            reportedRatios.add(pair)
             findings.push(
               buildFinding(
                 nextId(),
@@ -718,4 +753,13 @@ function buildFinding(
     remediationGuidance: rule.remediationGuidance,
     evidence
   }
+}
+
+/** True when the text states the number as a standalone value (not as part of a longer number). */
+function mentionsNumber(text: string, value: number): boolean {
+  const digits = String(value)
+  const grouped = value >= 1000 ? value.toLocaleString('en-US') : digits
+  return [digits, grouped].some((form) =>
+    new RegExp(`(?<![\\d.,])${form.replace(/[.,]/g, '\\$&')}(?![\\d]|[.,]\\d)`).test(text)
+  )
 }

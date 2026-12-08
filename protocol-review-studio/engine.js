@@ -526,12 +526,16 @@ window.ProtocolEngine = (() => {
                     if (inThink) onThink(chunk);
                     else onAnswer(chunk);
                   }
-                } catch {}
+                } catch {
+                  // Skip a malformed stream chunk; later chunks still render.
+                }
               }
             }
             return { usedLive4B: true };
           }
-        } catch {}
+        } catch {
+          // Local model unavailable: fall through to the deterministic engine.
+        }
       }
     }
 
