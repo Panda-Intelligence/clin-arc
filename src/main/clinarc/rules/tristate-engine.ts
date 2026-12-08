@@ -54,6 +54,9 @@ export interface RuleEvaluationDocument {
   readonly role: 'PROTOCOL' | 'SOA' | 'ICF'
   readonly parseStatus: ParseStatus
   readonly facts: readonly RuleFactItem[]
+  /** Source file digest and version, used to anchor document-level findings. */
+  readonly sha256?: string
+  readonly versionId?: string
 }
 
 export interface EvaluatedTriStateFinding {
@@ -201,10 +204,10 @@ export function evaluateConsistencyBundle(
                     {
                       documentId: doc.documentId,
                       documentRole: doc.role,
-                      versionId: 'v1',
-                      sha256: '0'.repeat(64),
+                      versionId: doc.versionId ?? (doc.sha256 ? `sha256:${doc.sha256}` : 'unknown'),
+                      sha256: doc.sha256 ?? '0'.repeat(64),
                       pageNumber: 1,
-                      verbatimQuote: `[${doc.parseStatus}] Unreadable slice in ${doc.documentId}`,
+                      verbatimQuote: `[${doc.parseStatus}] No readable text could be anchored in ${doc.documentId}`,
                       footnoteMarkers: []
                     }
                   ]

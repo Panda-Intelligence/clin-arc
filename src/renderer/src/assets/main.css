@@ -1,10 +1,6 @@
-/* Hallmark · genre: modern-minimal · tone: quiet productivity · palette: existing teal semantic tokens · macrostructure: library split pane with contextual heading actions · pre-emit critique: P5 H5 E5 S5 R5 V4 */
 @import 'tailwindcss';
 @import 'tw-animate-css';
-@import './agent-markdown.css';
 
-/* Explicit source root so utility scanning is independent of the Vite root — the localhost web
-   build (vite.web.config.ts) roots at src/renderer/web and would otherwise miss these files. */
 @source '../';
 
 @custom-variant dark (&:is(.dark *));

@@ -1,203 +1,65 @@
+# Dedicated minimal electron-builder configuration for ClinArc Check-Track MVP (mvp-10).
+# Packages ONLY the local-first Electron main/preload/renderer bundle and signed core consistency rules.
+# Zero legacy academic/notebook/cloud-agent payloads, zero AGPL libraries, zero auto-upload feeds.
+
 appId: com.clinarc.desktop
-protocols:
-  - name: ClinArc browser import
-    schemes:
-      - clinarc
 productName: ClinArc
 copyright: Copyright © 2026 ClinArc
+asar: true
+npmRebuild: false
+publish: null
+
 directories:
   buildResources: build
-# Apply a valid deep ad-hoc signature on macOS (no Developer ID available). Without this,
-# electron-builder ships an incompletely-signed bundle that Gatekeeper flags as "damaged"
-# on downloaded/quarantined copies, so the app won't launch on other machines. See the hook.
-beforePack: build/prepare-desktop.cjs
-afterPack: build/adhoc-sign.cjs
-afterSign: build/sign-windows.cjs
+  output: dist-clinarc
+
+protocols:
+  - name: ClinArc Protocol Workspace
+    schemes:
+      - clinarc
+
 files:
-  # Runtime code and resources are compiled/staged separately; repository tooling is not app data.
-  - '!{scripts,test,e2e,docs,release-notes,patches,prisma}{,/**/*}'
-  # Only the Electron build outputs belong in app.asar; backend stages and local packaging
-  # experiments may have arbitrary directory names and must never be recursively bundled.
-  - '!out/!(main|preload|renderer){,/**/*}'
-  - '!**/.vscode/*'
-  # Agent/AI tooling state lives in the project (.claude holds git worktrees — full nested repo
-  # copies, easily >1GB — plus memory/logs; .codex is similar). electron-builder sweeps in everything
-  # under the project root by default, so without this it bundles all of that into app.asar, bloating
-  # the app to multiple GB AND leaking local agent state into the shipped bundle.
-  - '!.claude{,/**/*}'
-  - '!.codex{,/**/*}'
-  - '!**/{.worktree,.worktrees,.codegraph,.agents,.agent,.trellis}{,/**/*}'
-  # Runtime source builds, diagnostic traces and internal plans are local-only artifacts.
-  - '!tmp{,/**/*}'
-  # An output-directory override only excludes that destination. Never package old default outputs.
-  - '!dist{,/**/*}'
-  # electron-builder does not apply .gitignore: local papers, model spikes, screenshots and
-  # traces must never enter an installer built from a developer checkout.
-  - '!docs/{internal,superpowers}{,/**/*}'
-  - '!{test-results,playwright-report,blob-report,coverage,local,.dev-isolate,.hallmark,.scratch,.superpowers}{,/**/*}'
-  - '!src/*'
-  - '!electron.vite.config.{js,ts,mjs,cjs}'
-  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
-  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
-  # Installed local packages are already copied through their node_modules runtime entry points.
-  - '!packages{,/**/*}'
-  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
-  # Business dependencies live in the ordinary Node backend. The Electron host only runs
-  # desktop integration; retaining these here duplicates the backend's native/PDF/AI payload.
-  - '!node_modules/{@prisma,.prisma,prisma,typescript}{,/**/*}'
-  - '!node_modules/{@huggingface,onnxruntime-*,pdfjs-dist,sharp,@img,@napi-rs,fontkit,pdf-lib,@embedpdf,@pdf-lib}{,/**/*}'
-  - '!node_modules/@aipoch/{pdf-structure,pdf-translation}{,/**/*}'
-  - '!node_modules/{tesseract.js,tesseract.js-core,@tesseract.js-data}{,/**/*}'
-  - '!node_modules/@anthropic-ai{,/**/*}'
-  - '!node_modules/@agentclientprotocol/claude-agent-acp{,/**/*}'
-  # The Node backend owns Claude ACP install assets. Keep the Electron host copy out of app.asar.
-  - '!resources/claude-acp{,/**/*}'
-  - '!node_modules/{tiktoken,js-tiktoken,web-tree-sitter,openchemlib,citeme-engine-wasm}{,/**/*}'
-  # These feature packages run in resources/backend; renderer imports are already bundled.
-  # electronHostDependencyGuard rejects new direct/transitive Electron consumers before packaging.
-  - '!node_modules/@aipoch/{connector-builtins,notebook-analysis,notebook-code-risk,notebook-syntax,environment,compute,skills,specialists,journal-catalog,literature-citations,literature-discovery,literature-library,literature-reading,literature-screening,reproducibility,research-film}{,/**/*}'
-  - '!node_modules/{styled-exceljs,tar,brotli,pako,unicode-trie,protobufjs,flatbuffers,guid-typescript,fflate}{,/**/*}'
-  # The internal Notebook sandbox is bundled into the main process by electron-vite. Keep its
-  # vendored source/native trees out of app.asar; the executable resources are copied explicitly per
-  # platform below so path resolution and code signing remain deterministic.
-  - '!node_modules/@aipoch/notebook-network-sandbox{,/**/*}'
-  # stage-backend supplies the target's primary and Windows compatibility micromamba binaries.
-  # Keep the staging tree out of app.asar; the backend resource copy is the only runtime copy.
-  - '!resources/bin{,/**/*}'
-asarUnpack:
-  - node_modules/@aipoch/notebook-syntax/assets/**
-  - node_modules/@aipoch/literature-citations/resources/**
-  - resources/**
-  - '!resources/bin{,/**/*}'
-  # The desktop credential bridge still launches these helpers from the Electron host.
-  - node_modules/@aipoch/credential-identity-probe-native/build/Release/credential_*
-  - node_modules/@aipoch/process-tree-native/build/Release/*.node
-  - node_modules/@aipoch/safe-file-publisher-native/build/Release/*.node
+  - out/main/**/*
+  - out/preload/**/*
+  - out/renderer/**/*
+  - package.json
+  - '!**/*.map'
+  - '!{src,test,e2e,docs,scripts,packages,cloud-control-plane,cli,prisma,patches,tmp,dist,dist-clinarc}{,/**/*}'
+  - '!**/{.git,.github,.trellis,.claude,.codex,.vscode,.superpowers}{,/**/*}'
+  - '!node_modules/**'
+
 extraResources:
-  - from: out/desktop-backend
-    to: backend
-  # electron-builder excludes a source root's node_modules even for extraResources.
-  # Copy that directory explicitly so ordinary Node can resolve its staged dependencies.
-  - from: out/desktop-backend/node_modules
-    to: backend/node_modules
-  - from: out/node-runtime/${platform}-${arch}
-    to: node-runtime
-  - from: out/node-runtime/${platform}-${arch}/node_modules
-    to: node-runtime/node_modules
-  # Keep the project license readable outside app.asar on every platform.
+  - from: resources/clinarc-rules/core-consistency-v1.json
+    to: clinarc-rules/core-consistency-v1.json
   - from: LICENSE
     to: LICENSE.txt
-  # Keep the copied third-party provider icon paths' MIT notice readable in every packaged app.
-  - from: src/renderer/src/assets/provider-icons/LobeHub-icons-LICENSE
-    to: LobeHub-icons-LICENSE
-  - from: src/renderer/src/assets/provider-icons/provider-icon-credits.txt
-    to: provider-icon-credits.txt
-  # Ship the `open-science` CLI as plain files (not in the asar) so the installed command-line launcher
-  # can run it with the app's own Electron in Node mode. Only the runtime .mjs files; tests are excluded.
-  - from: cli
-    to: cli
-    filter:
-      - '**/*.mjs'
-  - from: packages/open-science
-    to: packages/open-science
-    filter:
-      - '*.mjs'
-      - '*.cjs'
-      - '*.d.ts'
-      - '*.d.cts'
-      - 'LICENSE'
-      - 'package.json'
-# Windows: stable releases use Azure Artifact Signing; nightly and other builds remain unsigned.
-# The afterSign hook supplements missing bundled PE signatures for Store submissions after
-# electron-builder edits/signs the launcher. Existing helper/vendor signatures are preserved.
-win:
-  # Windows ProgID is a persisted association identity; other platforms use a display name.
-  fileAssociations:
-    - ext: science
-      name: Open Science Session package
-      description: ClinArc Session package
-      mimeType: application/x-open-science-session
-      role: Viewer
-      rank: Default
-  # Preserve the exact pre-signed component bytes. The afterPack hook verifies their pinned hashes.
-  signExts:
-    - '!credential_identity_probe.exe'
-    - '!credential_key_validator.exe'
-    - '!credential_secret.exe'
-  executableName: open-science
-  icon: build/icon.ico
-  artifactName: aipoch-${name}-${version}-win-${arch}.${ext}
-  # AppContainer profiles and firewall rules require a product uninstaller, so Windows ships only
-  # through NSIS. A portable ZIP could be deleted without releasing those durable resources.
-  target:
-    - nsis
-  extraResources:
-    - from: out/windows-delta/${arch}/bin
-      to: windows-delta
-    - from: packages/notebook-network-sandbox/vendor/windows/${arch}/notebook-appcontainer-host.exe
-      to: notebook-network-sandbox/windows/${arch}/notebook-appcontainer-host.exe
-    - from: packages/notebook-network-sandbox/vendor/wsl2/manifest.json
-      to: notebook-network-sandbox/wsl2/manifest.json
-nsis:
-  artifactName: aipoch-${name}-${version}-win-${arch}-setup.${ext}
-  shortcutName: ${productName}
-  uninstallDisplayName: ${productName}
-  createDesktopShortcut: always
-  oneClick: false
-  # AppContainer profiles are per-user. The custom install-mode hook forces CurrentUser, while
-  # these options keep electron-builder from offering or internally preparing an elevation path.
-  perMachine: false
-  allowElevation: false
-  allowToChangeInstallationDirectory: true
-  license: LICENSE
-  include: build/installer-license.nsh
+
 mac:
-  extraResources:
-    - from: build/mac-quit-handoff.cjs
-      to: mac-quit-handoff.cjs
-    - from: out/desktop-service-launcher
-      to: backend/desktop-service-launcher
-  # Windows ProgID is a persisted association identity; other platforms use a display name.
-  fileAssociations:
-    - ext: science
-      name: ClinArc Session package
-      description: ClinArc Session package
-      mimeType: application/x-open-science-session
-      role: Viewer
-      rank: Default
-  # Compile the Icon Composer package into the app bundle (Assets.car + an ICNS fallback for
-  # pre-Tahoe macOS). This is intentionally separate from dmg.icon below: the mounted installer
-  # volume still uses the legacy, explicitly-designed ICNS artwork.
-  icon: build/icon.icon
+  category: public.app-category.medical
+  icon: build/icon.icns
   darkModeSupport: true
-  artifactName: aipoch-${name}-${version}-mac-${arch}.${ext}
-  # Minimum macOS to run the app (written to Info.plist LSMinimumSystemVersion). macOS 12 (Monterey)
-  # and up; below this the OS refuses to launch. Independent of the CI build runner's macOS version.
   minimumSystemVersion: '12.0.0'
-  # Loose first-party components already have reviewed Developer ID signatures.
-  signIgnore:
-    - '/node_modules/@aipoch/(credential-identity-probe-native|process-tree-native|safe-file-publisher-native)/build/Release/'
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  notarize: false
+  target:
+    - dmg
+    - zip
+  artifactName: ClinArc-${version}-mac-${arch}.${ext}
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
-    # Electron locates its Helper bundles using this internal name. Keep it aligned with productName.
     CFBundleName: ClinArc
     CFBundleDisplayName: ClinArc
-    NSCameraUsageDescription: Application requests access to the device's camera.
-    NSMicrophoneUsageDescription: Application requests access to the device's microphone.
-    NSDesktopFolderUsageDescription: ClinArc needs access to Desktop files to browse, open, and save your research files.
-    NSDocumentsFolderUsageDescription: ClinArc needs access to Documents files to browse, open, and save your research files.
-    NSDownloadsFolderUsageDescription: ClinArc needs access to Downloads files to browse, open, and save your research files.
-    NSNetworkVolumesUsageDescription: ClinArc needs access to network volumes to browse, open, and save your research files.
-    NSRemovableVolumesUsageDescription: ClinArc needs access to removable volumes to browse, open, and save your research files.
-    NSLocalNetworkUsageDescription: ClinArc needs local network access to connect to compute hosts and services you configure.
-  notarize: false
+    NSDesktopFolderUsageDescription: ClinArc requires read-only access to clinical documents you select on Desktop and writes QA reports only to your chosen output folder.
+    NSDocumentsFolderUsageDescription: ClinArc requires read-only access to clinical documents you select in Documents and writes QA reports only to your chosen output folder.
+    NSDownloadsFolderUsageDescription: ClinArc requires read-only access to clinical documents you select in Downloads and writes QA reports only to your chosen output folder.
+
 dmg:
-  # Bzip2 reduces the full desktop payload without changing the installed application.
   format: UDBZ
   title: ClinArc
-  background: build/dmg-background.png
-  iconSize: 88
-  iconTextSize: 12
+  icon: build/icon.icns
+  sign: false
+  artifactName: ClinArc-${version}-mac-${arch}.${ext}
   contents:
     - x: 130
       y: 286
@@ -211,64 +73,31 @@ dmg:
       type: file
       path: LICENSE
       name: LICENSE.txt
-  # The DMG volume icon does not consume the app's Icon Composer asset catalog. Keep the existing
-  # ICNS dedicated to the mounted disk image instead of electron-builder's generated app fallback.
-  icon: build/icon.icns
-  # Stable macOS releases require a primary signature on the outer DMG in addition to the signed app
-  # and notarization ticket. Nightly and certificate-free builds override this to false in build.yml.
-  sign: true
-  artifactName: aipoch-${name}-${version}-mac-${arch}.${ext}
+
+win:
+  executableName: ClinArc
+  icon: build/icon.ico
+  target:
+    - nsis
+  artifactName: ClinArc-${version}-win-${arch}-setup.${ext}
+
+nsis:
+  artifactName: ClinArc-${version}-win-${arch}-setup.${ext}
+  shortcutName: ClinArc
+  uninstallDisplayName: ClinArc
+  createDesktopShortcut: always
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  license: LICENSE
+
 linux:
-  # Windows ProgID is a persisted association identity; other platforms use a display name.
-  fileAssociations:
-    - ext: science
-      name: ClinArc Session package
-      description: ClinArc Session package
-      mimeType: application/x-open-science-session
-      role: Viewer
-      rank: Default
-  # Keep the installed launcher filename aligned with Electron's Linux app_id/WM_CLASS so desktop
-  # environments associate urgency requests with the existing dock/taskbar entry.
   executableName: clinarc
+  maintainer: ClinArc UK
+  category: Office
   syncDesktopName: true
-  # snap is intentionally omitted: building it on a stock GitHub runner needs snapcraft + LXD and
-  # is flaky in CI. AppImage (portable, runs anywhere) + deb (Debian/Ubuntu) cover the common cases.
   target:
     - AppImage
     - deb
-  maintainer: ClinArc
-  category: Utility
-  extraResources:
-    # Debian registers this CLI entry; AppImage retains its explicit user launcher workflow.
-    - from: build/deb-cli-launcher
-      to: open-science-cli
-appImage:
-  artifactName: aipoch-${name}-${version}-linux-${arch}.${ext}
-deb:
-  fpm:
-    - build/deb-copyright=/usr/share/doc/open-science/copyright
-  afterInstall: build/deb-after-install.tpl
-  afterRemove: build/deb-after-remove.tpl
-  artifactName: aipoch-${name}_${version}_${arch}.${ext}
-  depends:
-    - libgtk-3-0
-    - libnotify4
-    - libnss3
-    - libxss1
-    - libxtst6
-    - xdg-utils
-    - libatspi2.0-0
-    - libuuid1
-    - libsecret-1-0
-    - bubblewrap
-npmRebuild: false
-# electron-updater feed. Win/Linux/macOS auto-update reads app-update.yml (generated from this block)
-# and fetches its feed from <url>. Each installed app uses the default latest channel. macOS
-# builds preserve uniquely named per-arch feed artifacts; release.yml merges them into latest-mac.yml
-# after optional notarization. --publish never means this configuration does not upload anything.
-publish:
-  provider: generic
-  url: https://updates.clinarc.local/clinarc/app/stable
-  channel: latest
-electronDownload:
-  mirror: https://npmmirror.com/mirrors/electron/
+  artifactName: ClinArc-${version}-linux-${arch}.${ext}

@@ -18,7 +18,12 @@ export const CLINARC_IPC_CHANNELS = {
   syncRulePackUpdate: 'clinarc:sync-rule-pack-update',
   getSlmStatus: 'clinarc:get-slm-status',
   configureSlm: 'clinarc:configure-slm',
-  disambiguateFinding: 'clinarc:disambiguate-finding'
+  disambiguateFinding: 'clinarc:disambiguate-finding',
+  revealOutputDir: 'clinarc:reveal-output-dir',
+  deleteSession: 'clinarc:delete-session',
+  pickEvidenceBundle: 'clinarc:pick-evidence-bundle',
+  getSettings: 'clinarc:get-settings',
+  updateSettings: 'clinarc:update-settings'
 } as const
 
 export interface ClinArcSourceInputItem {
@@ -58,11 +63,68 @@ export interface ClinArcWorkbenchFinding {
   readonly rulePackVersion?: string
   readonly rulePackSha256?: string
   readonly anchors?: readonly ClinArcFindingAnchor[]
-  readonly disposition?:
-    'ACCEPT_CONFLICT' | 'DISMISS_FALSE_POSITIVE' | 'DEFER_WITH_NOTE' | 'RESOLVE_VERIFICATION'
+  readonly category?: string
+  readonly severity?: 'CRITICAL' | 'MAJOR' | 'MINOR'
+  readonly disposition?: ClinArcDispositionAction
   readonly reviewerRationale?: string
+  readonly reviewReasonCode?: ClinArcReviewReasonCode
   readonly reviewedBy?: string
   readonly reviewedAtIso?: string
+  /** Total active review time recorded for this finding across all decisions, in milliseconds. */
+  readonly reviewElapsedMs?: number
+  /** Number of decisions recorded for this finding (later decisions supersede earlier ones). */
+  readonly reviewDecisionCount?: number
+}
+
+export type ClinArcDispositionAction =
+  'ACCEPT_CONFLICT' | 'DISMISS_FALSE_POSITIVE' | 'DEFER_WITH_NOTE' | 'RESOLVE_VERIFICATION'
+
+/** Structured reasons a reviewer can attach to a decision. */
+export const CLINARC_REVIEW_REASON_CODES = {
+  ACCEPT_CONFLICT: ['CORRECTION_REQUIRED', 'CLARIFICATION_REQUIRED'],
+  RESOLVE_VERIFICATION: ['VERIFIED_CONSISTENT', 'VERIFIED_INCONSISTENT'],
+  DISMISS_FALSE_POSITIVE: [
+    'EQUIVALENT_WORDING',
+    'UNIT_OR_FORMAT_EQUIVALENT',
+    'NOT_APPLICABLE_TO_DOCUMENT',
+    'EXTRACTION_ERROR',
+    'OTHER'
+  ],
+  DEFER_WITH_NOTE: ['NEEDS_SPONSOR_INPUT', 'NEEDS_MEDICAL_REVIEW', 'PENDING_AMENDMENT', 'OTHER']
+} as const satisfies Record<ClinArcDispositionAction, readonly string[]>
+
+export type ClinArcReviewReasonCode =
+  (typeof CLINARC_REVIEW_REASON_CODES)[ClinArcDispositionAction][number]
+
+export const isReasonCodeAllowed = (
+  action: ClinArcDispositionAction,
+  code: string | undefined
+): code is ClinArcReviewReasonCode =>
+  code !== undefined && (CLINARC_REVIEW_REASON_CODES[action] as readonly string[]).includes(code)
+
+/** Whether each rule could run with the documents supplied. */
+export interface ClinArcRuleCoverageRecord {
+  readonly ruleId: string
+  readonly category: string
+  /** EVALUATED: all required documents present. PARTIAL: some comparisons impossible. */
+  readonly status: 'EVALUATED' | 'PARTIAL' | 'NOT_EVALUATED'
+  readonly requiredRoles: ReadonlyArray<'PROTOCOL' | 'SOA' | 'ICF'>
+  readonly missingRoles: ReadonlyArray<'PROTOCOL' | 'SOA' | 'ICF'>
+  /** True when a required document parsed with degradation or failure. */
+  readonly parseLimited: boolean
+  readonly findingCount: number
+}
+
+export interface ClinArcParseDiagnostic {
+  readonly documentId: string
+  readonly role: 'PROTOCOL' | 'SOA' | 'ICF'
+  readonly status: 'PARSE_DEGRADED' | 'PARSE_FAILED'
+  readonly reasonCode: string
+  readonly startPage: number
+  readonly endPage: number
+  readonly sectionHeading?: string
+  readonly tableId?: string
+  readonly message: string
 }
 
 export interface ClinArcDocumentPreviewSection {
@@ -114,6 +176,8 @@ export interface ClinArcPreCheckSnapshot {
   readonly findings: readonly ClinArcWorkbenchFinding[]
   readonly documentPreviews?: readonly ClinArcDocumentPreviewModel[]
   readonly sources?: readonly ClinArcSourceInputItem[]
+  readonly ruleCoverage?: readonly ClinArcRuleCoverageRecord[]
+  readonly parseDiagnostics?: readonly ClinArcParseDiagnostic[]
   readonly latestEventHash: string
   readonly eventCount?: number
 }
@@ -121,17 +185,27 @@ export interface ClinArcPreCheckSnapshot {
 export interface ClinArcRecordDispositionRequest {
   readonly sessionId: string
   readonly findingId: string
-  readonly action:
-    'ACCEPT_CONFLICT' | 'DISMISS_FALSE_POSITIVE' | 'DEFER_WITH_NOTE' | 'RESOLVE_VERIFICATION'
+  readonly action: ClinArcDispositionAction
+  readonly reasonCode?: ClinArcReviewReasonCode
   readonly rationale?: string
   readonly actorAlias: string
+  /** Active review time for this decision, measured in the renderer, in milliseconds. */
+  readonly elapsedMs?: number
 }
 
 export interface ClinArcExportOutcome {
   readonly outputDir: string
   readonly exportedFiles: readonly string[]
   readonly encryptedBundlePath?: string
-  readonly keyDerivation?: 'scrypt-passphrase' | 'ephemeral-random'
+  readonly keyDerivation?: 'scrypt-passphrase'
+}
+
+/** Reviewer and workspace defaults, stored per device in the app's data folder. */
+export interface ClinArcSettings {
+  readonly actorAlias: string
+  readonly defaultOutputDir: string
+  /** Send rule/status counters (no document content) to the licensing control plane. */
+  readonly shareUsageCounters: boolean
 }
 
 export interface ClinArcSavedSessionSummary {
@@ -160,6 +234,12 @@ export type ClinArcEntitlementMode =
   'UNACTIVATED' | 'ACTIVE' | 'OFFLINE_GRACE' | 'EXPIRED_READ_ONLY'
 
 export interface ClinArcLicenseAndRuleStatus {
+  /**
+   * LICENSED: this build has a control-plane origin and pinned signing key; seats are enforced.
+   * EVALUATION: no licensing configured in this build; pre-checks run without a seat and signed
+   * rule-pack updates are unavailable.
+   */
+  readonly licensingMode?: 'LICENSED' | 'EVALUATION'
   readonly entitlementMode: ClinArcEntitlementMode
   readonly entitledForPreCheck: boolean
   readonly readOnlyDegraded: boolean
@@ -193,7 +273,6 @@ export interface ClinArcRulePackSyncOutcome {
   readonly status: ClinArcLicenseAndRuleStatus
 }
 
-
 export interface ClinArcSlmStatus {
   readonly enabled: boolean
   readonly backend: 'local-llama-cpp' | 'self-hosted-vllm' | 'cloudflare-workers-ai-lora'
@@ -226,10 +305,7 @@ export interface ClinArcSlmDisambiguationOutcome {
   readonly note: string
   readonly usedLiveModel: boolean
   readonly slmProposedStatus?:
-    | 'CONFLICT'
-    | 'NEEDS_HUMAN_VERIFICATION'
-    | 'INSUFFICIENT_EVIDENCE'
-    | 'NO_CONFLICT'
+    'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION' | 'INSUFFICIENT_EVIDENCE' | 'NO_CONFLICT'
   readonly quoteVerified: boolean
   readonly overrideBlocked: boolean
   readonly latencyMs?: number
@@ -245,6 +321,14 @@ export interface ClinArcBridgeApi {
     passphrase?: string
   }) => Promise<ClinArcExportOutcome>
   exportEdcDraft: (req: { sessionId: string; studyOid: string }) => Promise<ClinArcExportOutcome>
+  revealOutputDir: (req: { sessionId: string }) => Promise<void>
+  deleteSession: (req: { stateFilePath: string }) => Promise<readonly ClinArcSavedSessionSummary[]>
+  pickEvidenceBundle: () => Promise<{
+    readonly canceled: boolean
+    readonly filePath: string | null
+  }>
+  getSettings: () => Promise<ClinArcSettings>
+  updateSettings: (req: Partial<ClinArcSettings>) => Promise<ClinArcSettings>
   pickClinicalFile: (req: {
     role: 'PROTOCOL' | 'SOA' | 'ICF'
   }) => Promise<{ readonly canceled: boolean; readonly filePath: string | null }>

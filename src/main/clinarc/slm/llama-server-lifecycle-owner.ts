@@ -87,7 +87,11 @@ export interface LlamaServerLifecycleOptions {
   readonly gracefulStopTimeoutMs?: number
   readonly idleTimeoutMs?: number
   readonly fetchFn?: typeof fetch
-  readonly spawnFn?: (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess
+  readonly spawnFn?: (
+    command: string,
+    args: readonly string[],
+    options: SpawnOptions
+  ) => ChildProcess
   readonly inspectPidCommandFn?: (pid: number) => string | null
   readonly nowMs?: () => number
 }
@@ -340,7 +344,11 @@ export class LlamaServerLifecycleOwner {
   readonly #storageDir: string
   readonly #leasePath: string
   readonly #fetchFn: typeof fetch
-  readonly #spawnFn: (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess
+  readonly #spawnFn: (
+    command: string,
+    args: readonly string[],
+    options: SpawnOptions
+  ) => ChildProcess
   readonly #inspectPidCommandFn: (pid: number) => string | null
   readonly #nowMs: () => number
   readonly #statCache = new Map<string, VerifiedStatCacheEntry>()
@@ -400,9 +408,7 @@ export class LlamaServerLifecycleOwner {
     this.#gracefulStopTimeoutMs = options.gracefulStopTimeoutMs ?? 2_500
     this.#idleTimeoutMs = options.idleTimeoutMs ?? 10 * 60_000
     this.#fetchFn = options.fetchFn ?? globalThis.fetch
-    this.#spawnFn =
-      options.spawnFn ??
-      ((cmd, args, opts) => spawn(cmd, [...args], opts))
+    this.#spawnFn = options.spawnFn ?? ((cmd, args, opts) => spawn(cmd, [...args], opts))
     this.#inspectPidCommandFn = options.inspectPidCommandFn ?? defaultInspectPidCommand
     this.#nowMs = options.nowMs ?? (() => Date.now())
   }
@@ -586,7 +592,9 @@ export class LlamaServerLifecycleOwner {
     return this.#inflightStart
   }
 
-  async stop(targetState: 'STOPPED' | 'IDLE_EVICTED' = 'STOPPED'): Promise<ManagedSlmRuntimeSnapshot> {
+  async stop(
+    targetState: 'STOPPED' | 'IDLE_EVICTED' = 'STOPPED'
+  ): Promise<ManagedSlmRuntimeSnapshot> {
     this.#clearIdleTimer()
     const child = this.#child
     this.#child = null

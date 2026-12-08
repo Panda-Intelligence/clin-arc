@@ -10,9 +10,9 @@ const SUPERSCRIPT_MAP: Record<string, string> = {
   '¹': '1',
   '²': '2',
   '³': '3',
-  'ᵃ': 'a',
-  'ᵇ': 'b',
-  'ᶜ': 'c'
+  ᵃ: 'a',
+  ᵇ: 'b',
+  ᶜ: 'c'
 }
 
 const CONDITIONAL_RE =
@@ -66,7 +66,8 @@ export function extractCellAndFootnotes(rawCell: string): {
 
 export function parseFootnoteBlock(lines: readonly string[]): Map<string, BoundFootnote> {
   const map = new Map<string, BoundFootnote>()
-  const prefixRe = /^\s*(?:(\*{1,3}|†{1,2}|‡|[¹²³ᵃᵇᶜ])|\[([a-zA-Z0-9*†‡]+)\]|([a-zA-Z]|\d{1,2})[.):])\s*(.+)$/u
+  const prefixRe =
+    /^\s*(?:(\*{1,3}|†{1,2}|‡|[¹²³ᵃᵇᶜ])|\[([a-zA-Z0-9*†‡]+)\]|([a-zA-Z]|\d{1,2})[.):])\s*(.+)$/u
   for (const raw of lines) {
     const trimmed = raw.trim()
     const m = trimmed.match(prefixRe)
@@ -95,7 +96,8 @@ function parseUnit(raw: string | undefined): TimepointUnit {
 function detectAnchor(text: string): TimepointAnchorEvent {
   if (/randomi[sz]ation/i.test(text)) return 'RANDOMIZATION'
   if (/first\s+dose|initial\s+dose/i.test(text)) return 'FIRST_DOSE'
-  if (/dosing|dose\s+administration|pre[-\s]?dose|post[-\s]?dose/i.test(text)) return 'DOSE_ADMINISTRATION'
+  if (/dosing|dose\s+administration|pre[-\s]?dose|post[-\s]?dose/i.test(text))
+    return 'DOSE_ADMINISTRATION'
   if (/cycle\s*\d+|c\d+d\d+/i.test(text)) return 'CYCLE_START'
   if (/\beot\b|end\s+of\s+treatment/i.test(text)) return 'END_OF_TREATMENT'
   if (/follow[-\s]?up/i.test(text)) return 'FOLLOW_UP'
@@ -142,8 +144,12 @@ export function parseTimepointExpression(
       if (dayMatch) {
         nominalOffset = Number.parseInt(dayMatch[1], 10)
       }
-      const symWin = rawText.match(/(?:±|\+\/-)\s*(\d+(?:\.\d+)?)\s*(minutes?|hours?|hrs?|days?|weeks?)?/i)
-      const asymWin = rawText.match(/\(\s*([+-]\d+)\s*\/\s*([+-]\d+)\s*(minutes?|hours?|hrs?|days?|weeks?)?\s*\)/i)
+      const symWin = rawText.match(
+        /(?:±|\+\/-)\s*(\d+(?:\.\d+)?)\s*(minutes?|hours?|hrs?|days?|weeks?)?/i
+      )
+      const asymWin = rawText.match(
+        /\(\s*([+-]\d+)\s*\/\s*([+-]\d+)\s*(minutes?|hours?|hrs?|days?|weeks?)?\s*\)/i
+      )
       if (symWin) {
         const w = Number.parseFloat(symWin[1])
         unit = parseUnit(symWin[2])
@@ -157,7 +163,9 @@ export function parseTimepointExpression(
         direction = 'BIDIRECTIONAL'
       } else if (/after|post[-\s]?dose/i.test(rawText)) {
         direction = 'AFTER'
-        const afterMatch = rawText.match(/(\d+(?:\.\d+)?)\s*(minutes?|hours?|hrs?|days?|weeks?)\s+(?:after|post)/i)
+        const afterMatch = rawText.match(
+          /(\d+(?:\.\d+)?)\s*(minutes?|hours?|hrs?|days?|weeks?)\s+(?:after|post)/i
+        )
         if (afterMatch) {
           nominalOffset = Number.parseFloat(afterMatch[1])
           unit = parseUnit(afterMatch[2])
@@ -166,7 +174,9 @@ export function parseTimepointExpression(
     }
   }
 
-  const cycleMatch = `${visitLabel} ${rawText}`.match(/\b(C\d+D\d+|Cycle\s*\d+\s*Day\s*\d+|Q\d+W)\b/i)
+  const cycleMatch = `${visitLabel} ${rawText}`.match(
+    /\b(C\d+D\d+|Cycle\s*\d+\s*Day\s*\d+|Q\d+W)\b/i
+  )
   const footnoteTexts = boundFootnotes.map((f) => `${f.marker}: ${f.text}`)
   const isConditional = boundFootnotes.some((f) => f.isConditional) || CONDITIONAL_RE.test(rawText)
 

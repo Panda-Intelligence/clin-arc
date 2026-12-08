@@ -1,18 +1,20 @@
 {
   "extends": "@electron-toolkit/tsconfig/tsconfig.web.json",
   "include": [
-    "src/renderer/src/env.d.ts",
     "src/renderer/src/**/*",
     "src/renderer/src/**/*.tsx",
-    "src/renderer/web/**/*",
     "src/preload/*.d.ts",
-    "src/shared/**/*",
-    "e2e/browser/fixture/**/*"
+    "src/shared/**/*"
+  ],
+  "exclude": [
+    "src/shared/**/*.node.test.ts",
+    "src/renderer/src/i18n/catalogs.test.ts"
   ],
   "compilerOptions": {
     "composite": true,
     "noImplicitAny": true,
-    "rewriteRelativeImportExtensions": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
     "lib": [
       "ESNext",
       "DOM",
@@ -20,11 +22,11 @@
       "DOM.AsyncIterable"
     ],
     "jsx": "react-jsx",
+    "types": [
+      "vite/client"
+    ],
     "paths": {
       "@/*": [
-        "./src/renderer/src/*"
-      ],
-      "@renderer/*": [
         "./src/renderer/src/*"
       ]
     }

@@ -109,6 +109,10 @@ export class DesktopLicenseAndRuleUpdater {
   readonly #pinnedPublicKeyPem?: string
   readonly #enforceActivationGate: boolean
   readonly #clockNowSec: () => number
+  readonly #defaultControlPlaneOrigin: string
+  readonly #lockControlPlaneOrigin: boolean
+  readonly #allowTrustOnFirstUse: boolean
+  readonly #licensingMode: 'LICENSED' | 'EVALUATION' | undefined
 
   constructor(options: {
     readonly storageDir: string
@@ -118,6 +122,17 @@ export class DesktopLicenseAndRuleUpdater {
     readonly pinnedPublicKeyPem?: string
     readonly enforceActivationGate?: boolean
     readonly clockNowSec?: () => number
+    /** Control plane used when none has been chosen (release builds set this at build time). */
+    readonly defaultControlPlaneOrigin?: string
+    /** Ignore renderer-supplied origins and always use the default. */
+    readonly lockControlPlaneOrigin?: boolean
+    /**
+     * Accept a signing key supplied by the server when none is pinned. Only for tests and local
+     * development; release builds pin the key so a hostile server cannot sign its own packs.
+     */
+    readonly allowTrustOnFirstUse?: boolean
+    /** Reported to the UI. EVALUATION disables activation and signed updates entirely. */
+    readonly licensingMode?: 'LICENSED' | 'EVALUATION'
   }) {
     this.#storageDir = options.storageDir
     this.#bundledRulePackPath = options.bundledRulePackPath
@@ -126,6 +141,11 @@ export class DesktopLicenseAndRuleUpdater {
     this.#pinnedPublicKeyPem = options.pinnedPublicKeyPem
     this.#enforceActivationGate = options.enforceActivationGate ?? false
     this.#clockNowSec = options.clockNowSec ?? (() => Math.floor(Date.now() / 1000))
+    this.#defaultControlPlaneOrigin =
+      options.defaultControlPlaneOrigin ?? DEFAULT_LOCAL_CONTROL_PLANE_ORIGIN
+    this.#lockControlPlaneOrigin = options.lockControlPlaneOrigin ?? false
+    this.#allowTrustOnFirstUse = options.allowTrustOnFirstUse ?? true
+    this.#licensingMode = options.licensingMode
     mkdirSync(this.#storageDir, { recursive: true })
   }
 
@@ -145,9 +165,30 @@ export class DesktopLicenseAndRuleUpdater {
     return createHash('sha256').update(seed).digest('hex')
   }
 
+  #trustedKey(state: PersistedDesktopLicenseState, serverKey?: string): string | undefined {
+    if (this.#pinnedPublicKeyPem) return this.#pinnedPublicKeyPem
+    if (!this.#allowTrustOnFirstUse) return undefined
+    return state.publicKeyPem ?? serverKey
+  }
+
+  #resolveOrigin(state: PersistedDesktopLicenseState, requested?: string): string {
+    if (this.#lockControlPlaneOrigin) {
+      return this.#normalizeAndValidateOrigin(this.#defaultControlPlaneOrigin)
+    }
+    return this.#normalizeAndValidateOrigin(requested?.trim() || state.controlPlaneOrigin)
+  }
+
+  #assertLicensingAvailable(): void {
+    if (this.#licensingMode === 'EVALUATION') {
+      throw new Error(
+        'LICENSING_NOT_CONFIGURED: This evaluation build has no licensing server or signing key.'
+      )
+    }
+  }
+
   resolveActiveRulePackPath(): string {
     const state = this.#readPersistedState()
-    const verifyKey = this.#pinnedPublicKeyPem ?? state.publicKeyPem
+    const verifyKey = this.#trustedKey(state)
     if (state.hotRulePack && verifyKey && existsSync(state.hotRulePack.filePath)) {
       const rawBytes = readFileSync(state.hotRulePack.filePath)
       const ok = verifyDesktopRulePackEd25519(
@@ -173,9 +214,10 @@ export class DesktopLicenseAndRuleUpdater {
     const rulePackSource =
       activePackPath === this.#bundledRulePackPath ? ('bundled' as const) : ('hot-updated' as const)
 
-    const verifyKey = this.#pinnedPublicKeyPem ?? state.publicKeyPem
+    const verifyKey = this.#trustedKey(state)
     if (!state.lease || !verifyKey) {
       return {
+        ...(this.#licensingMode ? { licensingMode: this.#licensingMode } : {}),
         entitlementMode: 'UNACTIVATED',
         entitledForPreCheck: !this.#enforceActivationGate,
         readOnlyDegraded: this.#enforceActivationGate,
@@ -195,6 +237,7 @@ export class DesktopLicenseAndRuleUpdater {
         : Math.max(0, Math.round(((state.lease.offlineGraceUntilSec - nowSec) / 3600) * 10) / 10)
 
     return {
+      ...(this.#licensingMode ? { licensingMode: this.#licensingMode } : {}),
       entitlementMode: verified.mode,
       entitledForPreCheck: verified.entitled,
       readOnlyDegraded: !verified.entitled,
@@ -218,15 +261,12 @@ export class DesktopLicenseAndRuleUpdater {
   async activateSeat(req: ClinArcActivateSeatRequest): Promise<ClinArcLicenseAndRuleStatus> {
     const cleanCode = req.activationCode.trim().toUpperCase()
     if (!ACTIVATION_CODE_RE.test(cleanCode)) {
-      throw new Error(
-        'Invalid seat activation code format (expected CLINARC-ACT-XXXX-XXXX-XXXX).'
-      )
+      throw new Error('Invalid seat activation code format (expected CLINARC-ACT-XXXX-XXXX-XXXX).')
     }
 
+    this.#assertLicensingAvailable()
     const state = this.#readPersistedState()
-    const origin = this.#normalizeAndValidateOrigin(
-      req.controlPlaneOrigin?.trim() || state.controlPlaneOrigin
-    )
+    const origin = this.#resolveOrigin(state, req.controlPlaneOrigin)
     const bodyText = JSON.stringify({
       activationCode: cleanCode,
       deviceFingerprintSha256: this.deviceFingerprintSha256,
@@ -253,9 +293,9 @@ export class DesktopLicenseAndRuleUpdater {
       throw new Error(`Seat activation failed: ${payload.error ?? `HTTP_${resp.status}`}`)
     }
 
-    const verifyKey = this.#pinnedPublicKeyPem ?? payload.publicKeyPem ?? state.publicKeyPem
+    const verifyKey = this.#trustedKey(state, payload.publicKeyPem)
     if (!verifyKey) {
-      throw new Error('Control plane response omitted Ed25519 public key.')
+      throw new Error('No trusted Ed25519 public key is available to verify the lease.')
     }
 
     const nowSec = this.#clockNowSec()
@@ -280,12 +320,11 @@ export class DesktopLicenseAndRuleUpdater {
     return this.getStatus(nowSec)
   }
 
-  async refreshLease(options?: {
-    readonly controlPlaneOrigin?: string
-  }): Promise<{
+  async refreshLease(options?: { readonly controlPlaneOrigin?: string }): Promise<{
     readonly offlineFallback: boolean
     readonly status: ClinArcLicenseAndRuleStatus
   }> {
+    this.#assertLicensingAvailable()
     const state = this.#readPersistedState()
     const subId = state.subscriptionId ?? state.lease?.subscriptionId
     if (!subId) {
@@ -300,9 +339,7 @@ export class DesktopLicenseAndRuleUpdater {
       throw new Error('SEAT_BINDING_REQUIRED_REACTIVATE')
     }
 
-    const origin = this.#normalizeAndValidateOrigin(
-      options?.controlPlaneOrigin?.trim() || state.controlPlaneOrigin
-    )
+    const origin = this.#resolveOrigin(state, options?.controlPlaneOrigin)
     const bodyText = JSON.stringify({
       subscriptionId: subId,
       seatId: state.seatId,
@@ -332,7 +369,7 @@ export class DesktopLicenseAndRuleUpdater {
         lease: DesktopSignedLicenseLease
         publicKeyPem?: string
       }
-      const verifyKey = this.#pinnedPublicKeyPem ?? state.publicKeyPem ?? data.publicKeyPem
+      const verifyKey = this.#trustedKey(state, data.publicKeyPem)
       if (!verifyKey) {
         throw new Error('Missing Ed25519 verification key for refreshed lease.')
       }
@@ -364,10 +401,9 @@ export class DesktopLicenseAndRuleUpdater {
     readonly controlPlaneOrigin?: string
     readonly targetVersion?: string
   }): Promise<ClinArcRulePackSyncOutcome> {
+    this.#assertLicensingAvailable()
     const state = this.#readPersistedState()
-    const origin = this.#normalizeAndValidateOrigin(
-      options?.controlPlaneOrigin?.trim() || state.controlPlaneOrigin
-    )
+    const origin = this.#resolveOrigin(state, options?.controlPlaneOrigin)
 
     const manifestUrl = `${origin}/v1/updates/manifest`
     this.#assertEgressAllowed(origin, { url: manifestUrl, method: 'GET' })
@@ -391,8 +427,7 @@ export class DesktopLicenseAndRuleUpdater {
       throw new Error('Invalid or missing semantic version in rule-pack manifest.')
     }
 
-    const verifyKey =
-      this.#pinnedPublicKeyPem ?? state.publicKeyPem ?? manifestData.publicKeyPem
+    const verifyKey = this.#trustedKey(state, manifestData.publicKeyPem)
     if (!verifyKey) {
       throw new Error('Missing Ed25519 public key to verify signed rule pack.')
     }
@@ -429,7 +464,9 @@ export class DesktopLicenseAndRuleUpdater {
       ''
     const rawBytes = new Uint8Array(await packResp.arrayBuffer())
 
-    if (!verifyDesktopRulePackEd25519(desiredVersion, rawBytes, headerSha256, headerSig, verifyKey)) {
+    if (
+      !verifyDesktopRulePackEd25519(desiredVersion, rawBytes, headerSha256, headerSig, verifyKey)
+    ) {
       throw new Error('RULE_PACK_ED25519_SIGNATURE_INVALID')
     }
 
@@ -507,7 +544,7 @@ export class DesktopLicenseAndRuleUpdater {
     if (!existsSync(this.stateFilePath)) {
       return {
         schemaVersion: 1,
-        controlPlaneOrigin: DEFAULT_LOCAL_CONTROL_PLANE_ORIGIN
+        controlPlaneOrigin: this.#defaultControlPlaneOrigin
       }
     }
     try {
@@ -522,7 +559,7 @@ export class DesktopLicenseAndRuleUpdater {
     }
     return {
       schemaVersion: 1,
-      controlPlaneOrigin: DEFAULT_LOCAL_CONTROL_PLANE_ORIGIN
+      controlPlaneOrigin: this.#defaultControlPlaneOrigin
     }
   }
 

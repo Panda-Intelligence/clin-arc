@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# SLM freeze (task 12-08-p0-freeze-slm-spend): refuse to provision or train while FROZEN exists.
+CLINARC_FREEZE_MARKER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/FROZEN"
+if [[ -f "$CLINARC_FREEZE_MARKER" ]]; then
+  echo "[SLM FREEZE] hostinger_run_qwen4_35b_10h.sh refused to start." >&2
+  cat "$CLINARC_FREEZE_MARKER" >&2
+  exit 3
+fi
 # ==============================================================================
 # Hostinger GPU VPS (RTX PRO 6000 Blackwell Server, 96GB VRAM) One-Click Launcher
 # Recommended Plan: 16 Cores • 32/64+ GB RAM • 300 GB NVMe (<= 8.0h Dual-Phase Budget)

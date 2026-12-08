@@ -16,10 +16,7 @@ export type ClinicalDocumentRole = 'PROTOCOL' | 'SOA' | 'ICF' | 'OTHER'
 export type ParseStatus = 'PARSED_CLEAN' | 'PARSE_DEGRADED' | 'PARSE_FAILED'
 export type FindingState = 'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION' | 'INSUFFICIENT_EVIDENCE'
 export type LicenseRightStatus =
-  | 'PERMITTED'
-  | 'PROHIBITED'
-  | 'REQUIRES_WRITTEN_LICENSE'
-  | 'PENDING_COUNSEL_REVIEW'
+  'PERMITTED' | 'PROHIBITED' | 'REQUIRES_WRITTEN_LICENSE' | 'PENDING_COUNSEL_REVIEW'
 
 export interface ValidationOutcome<T> {
   readonly ok: boolean
@@ -29,18 +26,36 @@ export interface ValidationOutcome<T> {
 
 const FORBIDDEN_PRODUCT_SUFFIX_RE = /\bClinArc\s+(?:AI|Assistant|Copilot|GPT)\b/i
 const FORBIDDEN_REGULATORY_CLAIM_PATTERNS: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
-  { pattern: /(?<!\bnot\s+)\b21\s*CFR\s*Part\s*11\s*(?:certified|compliant|validated)\b/i, reason: 'Forbidden Part 11 certification claim' },
-  { pattern: /(?<!不声明\s*(?:21\s*CFR\s*)?)(?<!非\s*)Part\s*11\s*认证|符合\s*Part\s*11/u, reason: 'Forbidden Chinese Part 11 claim' },
-  { pattern: /\bimmutable\s+WORM\b|不可篡改\s*WORM/iu, reason: 'Forbidden WORM storage claim without hardware backing' },
-  { pattern: /自动生成\s*CSR|\bauto[- ]?generate\s+CSR\b|\bClinical\s+Study\s+Report\s+generator\b/iu, reason: 'Forbidden CSR generation claim in Check-Track MVP' },
+  {
+    pattern: /(?<!\bnot\s+)\b21\s*CFR\s*Part\s*11\s*(?:certified|compliant|validated)\b/i,
+    reason: 'Forbidden Part 11 certification claim'
+  },
+  {
+    pattern: /(?<!不声明\s*(?:21\s*CFR\s*)?)(?<!非\s*)Part\s*11\s*认证|符合\s*Part\s*11/u,
+    reason: 'Forbidden Chinese Part 11 claim'
+  },
+  {
+    pattern: /\bimmutable\s+WORM\b|不可篡改\s*WORM/iu,
+    reason: 'Forbidden WORM storage claim without hardware backing'
+  },
+  {
+    pattern:
+      /自动生成\s*CSR|\bauto[- ]?generate\s+CSR\b|\bClinical\s+Study\s+Report\s+generator\b/iu,
+    reason: 'Forbidden CSR generation claim in Check-Track MVP'
+  },
   { pattern: /隐私预审/u, reason: 'Deprecated wording "隐私预审"; must use "本地方案一致性预审"' },
-  { pattern: /\b(?:diagnose|clinical\s+decision\s+maker|autonomous\s+medical\s+judgment)\b/i, reason: 'Forbidden SaMD clinical-decision claim' }
+  {
+    pattern: /\b(?:diagnose|clinical\s+decision\s+maker|autonomous\s+medical\s+judgment)\b/i,
+    reason: 'Forbidden SaMD clinical-decision claim'
+  }
 ]
 
 export function validateClinArcCopyCompliance(copyText: string): ValidationOutcome<string> {
   const errors: string[] = []
   if (FORBIDDEN_PRODUCT_SUFFIX_RE.test(copyText)) {
-    errors.push('Product name must be strictly "ClinArc" with zero AI/Assistant/Copilot/GPT suffixes.')
+    errors.push(
+      'Product name must be strictly "ClinArc" with zero AI/Assistant/Copilot/GPT suffixes.'
+    )
   }
   for (const { pattern, reason } of FORBIDDEN_REGULATORY_CLAIM_PATTERNS) {
     if (pattern.test(copyText)) {
@@ -60,11 +75,19 @@ export interface ConsistencyFindingCandidate {
 
 // §4.1③ invariant: PARSE_DEGRADED / PARSE_FAILED can NEVER resolve as a silent clean pass,
 // and finding states are strictly tri-state (CONFLICT | NEEDS_HUMAN_VERIFICATION | INSUFFICIENT_EVIDENCE).
-export function validateTriStateFinding(candidate: ConsistencyFindingCandidate): ValidationOutcome<ConsistencyFindingCandidate> {
+export function validateTriStateFinding(
+  candidate: ConsistencyFindingCandidate
+): ValidationOutcome<ConsistencyFindingCandidate> {
   const errors: string[] = []
-  const allowedStates = new Set<string>(['CONFLICT', 'NEEDS_HUMAN_VERIFICATION', 'INSUFFICIENT_EVIDENCE'])
+  const allowedStates = new Set<string>([
+    'CONFLICT',
+    'NEEDS_HUMAN_VERIFICATION',
+    'INSUFFICIENT_EVIDENCE'
+  ])
   if (!allowedStates.has(candidate.state)) {
-    errors.push(`Invalid finding state "${candidate.state}"; PASS/AUTO_APPROVE states are prohibited.`)
+    errors.push(
+      `Invalid finding state "${candidate.state}"; PASS/AUTO_APPROVE states are prohibited.`
+    )
   }
   if (!/^CA-[A-Z0-9_-]{2,48}$/.test(candidate.ruleId)) {
     errors.push(`Invalid ruleId "${candidate.ruleId}".`)
@@ -88,7 +111,8 @@ export function canEvaluateDocumentAsPass(parseStatus: ParseStatus): boolean {
 
 export interface MinimalCloudEventCandidate {
   readonly schemaVersion: 1
-  readonly eventType: 'LICENSE_CHECK' | 'RULE_PACK_SYNC' | 'APP_UPDATE_CHECK' | 'RULE_STATUS_COUNTER'
+  readonly eventType:
+    'LICENSE_CHECK' | 'RULE_PACK_SYNC' | 'APP_UPDATE_CHECK' | 'RULE_STATUS_COUNTER'
   readonly ruleId?: string
   readonly status:
     | 'OK'
@@ -100,8 +124,19 @@ export interface MinimalCloudEventCandidate {
   readonly versionId: string
 }
 
-const ALLOWED_MINIMAL_KEYS = new Set(['schemaVersion', 'eventType', 'ruleId', 'status', 'versionId'])
-const ALLOWED_EVENT_TYPES = new Set(['LICENSE_CHECK', 'RULE_PACK_SYNC', 'APP_UPDATE_CHECK', 'RULE_STATUS_COUNTER'])
+const ALLOWED_MINIMAL_KEYS = new Set([
+  'schemaVersion',
+  'eventType',
+  'ruleId',
+  'status',
+  'versionId'
+])
+const ALLOWED_EVENT_TYPES = new Set([
+  'LICENSE_CHECK',
+  'RULE_PACK_SYNC',
+  'APP_UPDATE_CHECK',
+  'RULE_STATUS_COUNTER'
+])
 const ALLOWED_EVENT_STATUSES = new Set([
   'OK',
   'CONFLICT',
@@ -140,7 +175,9 @@ export function validateMinimalCloudEventPayload(
     !BOUNDED_TOKEN_RE.test(obj.versionId) ||
     PATH_OR_LEAK_RE.test(obj.versionId)
   ) {
-    errors.push('versionId must be a bounded uppercase/numeric code token without paths or whitespace.')
+    errors.push(
+      'versionId must be a bounded uppercase/numeric code token without paths or whitespace.'
+    )
   }
   if (obj.ruleId !== undefined) {
     if (
@@ -148,7 +185,9 @@ export function validateMinimalCloudEventPayload(
       !BOUNDED_TOKEN_RE.test(obj.ruleId) ||
       PATH_OR_LEAK_RE.test(obj.ruleId)
     ) {
-      errors.push('ruleId must be a bounded uppercase/numeric code token without paths or whitespace.')
+      errors.push(
+        'ruleId must be a bounded uppercase/numeric code token without paths or whitespace.'
+      )
     }
   }
   return errors.length === 0
@@ -220,5 +259,9 @@ export function validateLicenseLedgerEntry(raw: unknown): ValidationOutcome<Lice
 }
 
 export function isTrainingClearedByLedger(entry: LicenseLedgerRecord): boolean {
-  return entry.canDownload === 'PERMITTED' && entry.canProcess === 'PERMITTED' && entry.canTrain === 'PERMITTED'
+  return (
+    entry.canDownload === 'PERMITTED' &&
+    entry.canProcess === 'PERMITTED' &&
+    entry.canTrain === 'PERMITTED'
+  )
 }

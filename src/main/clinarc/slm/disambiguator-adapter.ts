@@ -1,4 +1,7 @@
-import type { DisambiguationCandidate, SemanticDisambiguatorPort } from '../../../shared/clinarc/rule-dsl.ts'
+import type {
+  DisambiguationCandidate,
+  SemanticDisambiguatorPort
+} from '../../../shared/clinarc/rule-dsl.ts'
 import {
   DEFAULT_SLM_CONFIG,
   enforceSlmOutputAuthority,
@@ -18,7 +21,8 @@ export interface SlmDisambiguationResult {
   readonly state: 'NEEDS_HUMAN_VERIFICATION'
   readonly note: string
   readonly usedLiveModel: boolean
-  readonly slmProposedStatus?: 'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION' | 'INSUFFICIENT_EVIDENCE' | 'NO_CONFLICT'
+  readonly slmProposedStatus?:
+    'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION' | 'INSUFFICIENT_EVIDENCE' | 'NO_CONFLICT'
   readonly quoteVerified: boolean
   readonly leftQuoteMatchKind?: QuoteMatchKind
   readonly rightQuoteMatchKind?: QuoteMatchKind
@@ -171,7 +175,8 @@ export class LlamaCppOrVllmDisambiguator implements SemanticDisambiguatorPort {
         }
       }
 
-      const rawStatus = typeof parsed.status === 'string' ? parsed.status : 'NEEDS_HUMAN_VERIFICATION'
+      const rawStatus =
+        typeof parsed.status === 'string' ? parsed.status : 'NEEDS_HUMAN_VERIFICATION'
       const validStatuses = new Set([
         'CONFLICT',
         'NEEDS_HUMAN_VERIFICATION',

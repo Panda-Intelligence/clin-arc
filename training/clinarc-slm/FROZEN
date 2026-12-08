@@ -1,0 +1,3 @@
+ClinArc-SLM training and GPU provisioning are frozen since 2026-12-08 (task 12-08-p0-freeze-slm-spend).
+Reason: the pilot is on HOLD and the SLM trigger in docs/clinarc/eval-protocol.md §3 has not been met on a real corpus.
+To lift the freeze, delete this file in a reviewed commit that links the blind-eval result.

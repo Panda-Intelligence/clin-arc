@@ -1,65 +1,53 @@
 import * as React from 'react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
+import { X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/utils'
 
-import { useChildLayerDismissalGuard } from './use-child-layer-dismissal-guard'
+export const Dialog = DialogPrimitive.Root
 
-import { OverlayLayerProvider, useOverlayLayer } from './overlay-layer'
-
-function Root({
-  layer,
+export function DialogContent({
+  title,
+  description,
+  className,
+  children,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Root> & { layer?: number }): React.JSX.Element {
-  const parentLayer = useOverlayLayer()
+}: React.ComponentProps<typeof DialogPrimitive.Content> & {
+  title: string
+  description?: string
+}): React.JSX.Element {
+  const { t } = useTranslation()
   return (
-    <OverlayLayerProvider value={layer ?? parentLayer + 20}>
-      <DialogPrimitive.Root {...props} />
-    </OverlayLayerProvider>
+    <DialogPrimitive.Portal>
+      <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/40 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+      <DialogPrimitive.Content
+        className={cn(
+          'fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-card p-5 text-card-foreground shadow-lg outline-none',
+          className
+        )}
+        {...(description ? {} : { 'aria-describedby': undefined })}
+        {...props}
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <DialogPrimitive.Title className="text-base font-semibold">
+              {title}
+            </DialogPrimitive.Title>
+            {description ? (
+              <DialogPrimitive.Description className="text-sm text-muted-foreground">
+                {description}
+              </DialogPrimitive.Description>
+            ) : null}
+          </div>
+          <DialogPrimitive.Close
+            className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:keyboard-focus"
+            aria-label={t('Close')}
+          >
+            <X className="size-4" aria-hidden="true" />
+          </DialogPrimitive.Close>
+        </div>
+        {children}
+      </DialogPrimitive.Content>
+    </DialogPrimitive.Portal>
   )
 }
-function Overlay({
-  style,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Overlay>): React.JSX.Element {
-  const layer = useOverlayLayer()
-  return <DialogPrimitive.Overlay {...props} style={{ ...style, zIndex: layer }} />
-}
-
-function Content({
-  ref,
-  style,
-  onInteractOutside,
-  onEscapeKeyDown,
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content>): React.JSX.Element {
-  const layer = useOverlayLayer()
-  const { setContentRef, onInteractOutside: guardChildDismissal } = useChildLayerDismissalGuard(ref)
-  return (
-    <DialogPrimitive.Content
-      {...props}
-      ref={setContentRef}
-      style={{ ...style, zIndex: layer }}
-      onEscapeKeyDown={(event) => {
-        // Guard before caller effects as well as Radix's default dismissal.
-        if (event.isComposing) {
-          event.preventDefault()
-          return
-        }
-        onEscapeKeyDown?.(event)
-      }}
-      onInteractOutside={(event) => {
-        guardChildDismissal(event)
-        onInteractOutside?.(event)
-      }}
-    />
-  )
-}
-
-// Keep Radix's API and behavior, with composition and child-layer protection at every
-// Dialog boundary. Callers still own styles and any stricter dismissal policy.
-const Trigger = DialogPrimitive.Trigger
-const Close = DialogPrimitive.Close
-const Portal = DialogPrimitive.Portal
-const Title = DialogPrimitive.Title
-const Description = DialogPrimitive.Description
-
-export { Root, Trigger, Close, Portal, Overlay, Title, Description, Content }

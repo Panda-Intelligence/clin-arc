@@ -220,7 +220,7 @@ test('LlamaCppOrVllmDisambiguator disambiguateAsync calls loopback llama-server,
   const okRes = await slm.disambiguateAsync({
     leftText: 'Planned total sample size is N = 120 participants.',
     rightText: 'ICF states 120 participants will be enrolled in this study.',
-    contextCategory: 'SAMPLE_SIZE_AND_ARMS'
+    contextCategory: 'SAMPLE_SIZE_ARMS_CONSISTENCY'
   })
   assert.equal(capturedUrl, `${endpointUrl}/chat/completions`)
   assert.equal(okRes.state, 'NEEDS_HUMAN_VERIFICATION')
@@ -261,7 +261,7 @@ test('LlamaCppOrVllmDisambiguator disambiguateAsync calls loopback llama-server,
   const halRes = await hallucinatingSlm.disambiguateAsync({
     leftText: 'Planned total sample size is N = 120 participants.',
     rightText: 'ICF states 120 participants will be enrolled.',
-    contextCategory: 'SAMPLE_SIZE_AND_ARMS'
+    contextCategory: 'SAMPLE_SIZE_ARMS_CONSISTENCY'
   })
   assert.equal(halRes.state, 'NEEDS_HUMAN_VERIFICATION')
   assert.equal(halRes.quoteVerified, false)
@@ -310,7 +310,8 @@ test('LlamaCppOrVllmDisambiguator verifies pypdf multi-line wrapped and hyphen-s
                     status: 'CONFLICT',
                     leftQuote: 'patients aged >= 18 years with serum creatinine <= 2.0 mg/dL',
                     rightQuote: 'patients aged >= 18 years with serum creatinine <= 1.5 mg/dL',
-                    rationale: 'Synopsis allows <= 2.0 mg/dL whereas Eligibility restricts to <= 1.5 mg/dL.'
+                    rationale:
+                      'Synopsis allows <= 2.0 mg/dL whereas Eligibility restricts to <= 1.5 mg/dL.'
                   })
                 }
               }
@@ -322,9 +323,11 @@ test('LlamaCppOrVllmDisambiguator verifies pypdf multi-line wrapped and hyphen-s
   )
 
   const verifiedPdfRes = await pdfSlm.disambiguateAsync({
-    leftText: '[PAGE 4]\nProtocol Synopsis: Male or female patients aged \n≥ 18 years with serum creatinine <= 2.0 mg/dL.',
-    rightText: '[PAGE 22]\n5.1\u00a0 Inclusion Criteria \n1. Male or female patients aged >= 18 years with serum creati-\nnine ≤ 1.5 mg/dL.',
-    contextCategory: 'ELIGIBILITY_CRITERIA'
+    leftText:
+      '[PAGE 4]\nProtocol Synopsis: Male or female patients aged \n≥ 18 years with serum creatinine <= 2.0 mg/dL.',
+    rightText:
+      '[PAGE 22]\n5.1\u00a0 Inclusion Criteria \n1. Male or female patients aged >= 18 years with serum creati-\nnine ≤ 1.5 mg/dL.',
+    contextCategory: 'INCLUSION_EXCLUSION_ALIGNMENT'
   })
   assert.equal(verifiedPdfRes.quoteVerified, true)
   assert.equal(verifiedPdfRes.leftQuoteMatchKind, 'pdf_ws_norm')
@@ -333,9 +336,11 @@ test('LlamaCppOrVllmDisambiguator verifies pypdf multi-line wrapped and hyphen-s
 
   // Numeric mutation in rightText (1.2 vs 1.5) must still fail closed!
   const mutatedPdfRes = await pdfSlm.disambiguateAsync({
-    leftText: '[PAGE 4]\nProtocol Synopsis: Male or female patients aged \n≥ 18 years with serum creatinine <= 2.0 mg/dL.',
-    rightText: '[PAGE 22]\n5.1\u00a0 Inclusion Criteria \n1. Male or female patients aged >= 18 years with serum creati-\nnine ≤ 1.2 mg/dL.',
-    contextCategory: 'ELIGIBILITY_CRITERIA'
+    leftText:
+      '[PAGE 4]\nProtocol Synopsis: Male or female patients aged \n≥ 18 years with serum creatinine <= 2.0 mg/dL.',
+    rightText:
+      '[PAGE 22]\n5.1\u00a0 Inclusion Criteria \n1. Male or female patients aged >= 18 years with serum creati-\nnine ≤ 1.2 mg/dL.',
+    contextCategory: 'INCLUSION_EXCLUSION_ALIGNMENT'
   })
   assert.equal(mutatedPdfRes.quoteVerified, false)
   assert.equal(mutatedPdfRes.rightQuoteMatchKind, 'unmatched')

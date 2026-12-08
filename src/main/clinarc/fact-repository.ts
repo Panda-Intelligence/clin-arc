@@ -29,7 +29,9 @@ export class EncryptedFactRepository {
 
   saveSnapshot(lease: ImmutableSourceLease, bundle: DocumentFactIrBundle): string {
     if (!this.#authority.verifyUnmodified(lease.documentId)) {
-      throw new Error(`Source file integrity check failed prior to snapshot save: ${lease.documentId}`)
+      throw new Error(
+        `Source file integrity check failed prior to snapshot save: ${lease.documentId}`
+      )
     }
     const targetPath = this.#authority.assertWriteTargetAllowed(
       join(this.#snapshotsDir, `${lease.documentId}.ir.enc.json`)

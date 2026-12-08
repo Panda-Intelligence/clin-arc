@@ -23,14 +23,17 @@ export function crc32(buf: Buffer): number {
   return (crc ^ 0xffffffff) >>> 0
 }
 
-export function createZipArchive(entries: ReadonlyArray<{ name: string; content: string | Buffer }>): Buffer {
+export function createZipArchive(
+  entries: ReadonlyArray<{ name: string; content: string | Buffer }>
+): Buffer {
   const localParts: Buffer[] = []
   const centralParts: Buffer[] = []
   let offset = 0
 
   for (const entry of entries) {
     const nameBuf = Buffer.from(entry.name, 'utf8')
-    const rawBuf = typeof entry.content === 'string' ? Buffer.from(entry.content, 'utf8') : entry.content
+    const rawBuf =
+      typeof entry.content === 'string' ? Buffer.from(entry.content, 'utf8') : entry.content
     const compressed = deflateRawSync(rawBuf)
     const crc = crc32(rawBuf)
 

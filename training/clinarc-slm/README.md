@@ -2,6 +2,10 @@
 
 Runnable scaffold for training **ClinArc-SLM** under strict copyright isolation (`docs/clinarc/license-ledger.json`) and first-principles direct SFT + verifiable GRPO (skipping full-registry CPT).
 
+> **Frozen since 2026-12-08.** No new training or GPU provisioning until the real SME blind evaluation meets the SLM trigger in [`docs/clinarc/eval-protocol.md`](../../docs/clinarc/eval-protocol.md) §3. Metrics produced by this pipeline are internal engineering measurements, not clinical accuracy evidence (see [pilot evidence status](../../docs/clinarc/pilot-readiness-decision.md)).
+>
+> `03_build_sft_fact_ir.py` reads the license ledger and skips any track whose `canTrain` is not `PERMITTED`. ClinicalTrials.gov (Track A) is currently `PENDING_COUNSEL_REVIEW`, so it is excluded. Existing datasets and checkpoints that already contain Track A must not be redistributed or used for release until counsel clears it. Run `python3 -m unittest data_pipeline/test_license_gate.py` after editing the gate.
+
 ## Dual-Tier Configs (`configs/`)
 
 | Tier | Deployment Mode | Base Model | SFT Config | GRPO Config | 8×H100 Total Time |

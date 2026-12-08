@@ -246,7 +246,11 @@ async function createBoundLeaseFixture(): Promise<{
     status: 'active',
     currentPeriodEndSec: clock.nowSec + 86400
   })
-  const code = service.issueSeatActivationCode({ subscriptionId, maxSeats: 1, nowSec: clock.nowSec })
+  const code = service.issueSeatActivationCode({
+    subscriptionId,
+    maxSeats: 1,
+    nowSec: clock.nowSec
+  })
   const worker = createControlPlaneWorker(service)
   const env = { CONTROL_PLANE_ADMIN_TOKEN: 'synthetic_w11_admin_token' }
   const updater = new DesktopLicenseAndRuleUpdater({
@@ -414,7 +418,10 @@ test('Desktop refresh rejects a validly signed lease for another subscription an
 test('Admin default rule publication hot-updates the real desktop with eight complete versioned rules', async () => {
   const fixture = await createBoundLeaseFixture()
   try {
-    const publication = await fixture.adminPost('rules/sign', { version: '2.0.0', channel: 'stable' })
+    const publication = await fixture.adminPost('rules/sign', {
+      version: '2.0.0',
+      channel: 'stable'
+    })
     assert.equal(publication.status, 201)
     const sync = await fixture.updater.syncSignedRulePack()
     assert.equal(sync.updated, true)

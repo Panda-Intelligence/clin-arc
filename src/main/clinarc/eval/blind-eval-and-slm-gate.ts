@@ -5,18 +5,13 @@
 // and can NEVER downgrade a deterministic CONFLICT or emit an autonomous PASS.
 
 export type ErrorAttributionClass =
-  | 'PARSER_LAYOUT_ERROR'
-  | 'RULE_COVERAGE_GAP'
-  | 'GENUINE_SEMANTIC_AMBIGUITY'
+  'PARSER_LAYOUT_ERROR' | 'RULE_COVERAGE_GAP' | 'GENUINE_SEMANTIC_AMBIGUITY'
 
 export interface BlindEvalCase {
   readonly caseId: string
   readonly expectedFindingState: 'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION' | 'NONE'
   readonly actualFindingState:
-    | 'CONFLICT'
-    | 'NEEDS_HUMAN_VERIFICATION'
-    | 'INSUFFICIENT_EVIDENCE'
-    | 'NONE'
+    'CONFLICT' | 'NEEDS_HUMAN_VERIFICATION' | 'INSUFFICIENT_EVIDENCE' | 'NONE'
   readonly parseStatus: 'PARSED_CLEAN' | 'PARSE_DEGRADED' | 'PARSE_FAILED'
   readonly hasRuleForCategory: boolean
 }

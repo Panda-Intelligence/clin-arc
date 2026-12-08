@@ -44,9 +44,7 @@ export const AnchorQuoteEvidenceSchema = z
     tableId: z.string().max(128).optional(),
     cellRef: z.string().max(64).optional(),
     verbatimQuote: z.string().min(1).max(4000),
-    bbox: z
-      .tuple([z.number(), z.number(), z.number(), z.number()])
-      .optional(),
+    bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
     footnoteMarkers: z.array(z.string().min(1).max(32)).default([])
   })
   .strict()
@@ -160,7 +158,10 @@ export const VerifiableReviewEventSchema = z
       'QA_REPORT_EXPORTED'
     ]),
     findingId: z.string().max(128).optional(),
-    ruleId: z.string().regex(/^CA-[A-Z0-9_-]{2,48}$/).optional(),
+    ruleId: z
+      .string()
+      .regex(/^CA-[A-Z0-9_-]{2,48}$/)
+      .optional(),
     action: HumanReviewActionSchema.optional(),
     actorLocalAlias: z.string().min(1).max(128),
     recordedAt: z.string().datetime()

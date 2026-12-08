@@ -50,7 +50,9 @@ test('SoA parser binds conditional footnotes (*, a, ¹) and anchors coordinates'
   assert.equal(bundle.parseStatus, 'PARSED_CLEAN')
   assert.equal(bundle.canEvaluateAsComplete, true)
 
-  const pkC1 = bundle.facts.find((f) => f.procedureKey === 'pk_blood_draw' && f.visitLabel?.startsWith('C1D1'))
+  const pkC1 = bundle.facts.find(
+    (f) => f.procedureKey === 'pk_blood_draw' && f.visitLabel?.startsWith('C1D1')
+  )
   assert.ok(pkC1)
   assert.equal(pkC1.requirementLevel, 'CONDITIONAL')
   assert.deepEqual([...pkC1.evidence.footnoteMarkers].sort(), ['*', 'a'])
