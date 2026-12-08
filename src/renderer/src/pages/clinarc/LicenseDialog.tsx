@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { RefreshCw } from 'lucide-react'
+import { CreditCard, ExternalLink, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Field } from '@/components/ui/field'
@@ -13,17 +13,20 @@ import type { ClinArcLicenseAndRuleStatus } from '../../../../shared/clinarc/ipc
 export function LicenseDialog({
   open,
   status,
+  prefillCode,
   onOpenChange,
   onStatusChange
 }: {
   open: boolean
   status: ClinArcLicenseAndRuleStatus
+  /** Activation code from a clinarc://activate link. The parent remounts the dialog per code. */
+  prefillCode?: string
   onOpenChange: (open: boolean) => void
   onStatusChange: (status: ClinArcLicenseAndRuleStatus) => void
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const idBase = useId()
-  const [code, setCode] = useState('')
+  const [code, setCode] = useState(prefillCode ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<UserFacingError | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -94,6 +97,29 @@ export function LicenseDialog({
           />
         ) : (
           <div className="space-y-3">
+            {status.entitlementMode === 'UNACTIVATED' && !prefillCode ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3 text-sm">
+                <span className="flex-1">
+                  {t('No activation code yet? Individual plans start with a 14-day free trial.')}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await window.clinarc.openPurchasePage()
+                      return t(
+                        'The pricing page is open in your browser. Your code will arrive by email.'
+                      )
+                    })
+                  }
+                >
+                  <ExternalLink aria-hidden="true" />
+                  {t('Buy or start a free trial')}
+                </Button>
+              </div>
+            ) : null}
             <Field label={t('Activation code')} htmlFor={`${idBase}-code`}>
               <div className="flex gap-2">
                 <Input
@@ -155,6 +181,22 @@ export function LicenseDialog({
               >
                 {t('Check for rule updates')}
               </Button>
+              {status.subscriptionId ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await window.clinarc.openBillingPortal()
+                      return t('Subscription management is open in your browser.')
+                    })
+                  }
+                >
+                  <CreditCard aria-hidden="true" />
+                  {t('Manage subscription')}
+                </Button>
+              ) : null}
             </div>
           </div>
         )}

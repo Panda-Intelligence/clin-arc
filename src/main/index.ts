@@ -15,6 +15,11 @@ import {
   resolveClinArcLocalSlmPaths
 } from './clinarc/product-profile.ts'
 import { isRendererRequestAllowed } from './renderer-network-policy.ts'
+import { activationCodeFromArgv, CLINARC_PROTOCOL, parseActivationLink } from './deep-link.ts'
+import {
+  CLINARC_ACTIVATION_LINK_EVENT,
+  CLINARC_IPC_CHANNELS
+} from '../shared/clinarc/ipc-contract.ts'
 
 const DEV_RENDERER_URL = process.env.ELECTRON_RENDERER_URL
 
@@ -29,6 +34,27 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 let mainWindow: BrowserWindow | undefined
+
+// Activation codes from clinarc://activate links, delivered once the window has loaded.
+let pendingActivationCode: string | undefined = activationCodeFromArgv(process.argv)
+
+function deliverActivationCode(code: string | undefined): void {
+  if (!code) return
+  pendingActivationCode = code
+  const window = mainWindow
+  if (!window || window.webContents.isLoading()) return
+  // Kept pending until the renderer takes it, in case its listener is not subscribed yet.
+  window.webContents.send(CLINARC_ACTIVATION_LINK_EVENT, code)
+  if (window.isMinimized()) window.restore()
+  window.focus()
+}
+
+if (app.isPackaged) app.setAsDefaultProtocolClient(CLINARC_PROTOCOL)
+// macOS delivers protocol links through open-url, possibly before the app is ready.
+app.on('open-url', (event, url) => {
+  event.preventDefault()
+  deliverActivationCode(parseActivationLink(url))
+})
 
 function lockDownRendererNetwork(): void {
   const devOrigin = DEV_RENDERER_URL ? new URL(DEV_RENDERER_URL).origin : undefined
@@ -60,6 +86,7 @@ function createMainWindow(): BrowserWindow {
   })
 
   window.once('ready-to-show', () => window.show())
+  window.webContents.on('did-finish-load', () => deliverActivationCode(pendingActivationCode))
   // The renderer never navigates or opens windows. Outbound links go only through the validated
   // study-reference IPC (allow-listed registry and instrument destinations), never window.open.
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -158,7 +185,8 @@ function scheduleLicenseMaintenance(
   return setInterval(() => void run(), LICENSE_MAINTENANCE_INTERVAL_MS)
 }
 
-app.on('second-instance', () => {
+app.on('second-instance', (_event, argv) => {
+  deliverActivationCode(activationCodeFromArgv(argv))
   if (!mainWindow) return
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.focus()
@@ -216,9 +244,15 @@ void app
       },
       {
         openPath: (path) => shell.openPath(path),
+        openExternal: (url) => shell.openExternal(url),
         settings: { get: () => settings.get(), update: (patch) => settings.update(patch) }
       }
     )
+    handle(CLINARC_IPC_CHANNELS.takeActivationCode, () => {
+      const code = pendingActivationCode
+      pendingActivationCode = undefined
+      return code ?? null
+    })
     registerSponsorDesign(
       handle,
       app.getPath('userData'),

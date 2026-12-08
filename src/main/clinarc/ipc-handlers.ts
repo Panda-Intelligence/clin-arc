@@ -351,6 +351,14 @@ export class ClinArcMainCoordinator {
     return this.#licenseManager.getStatus()
   }
 
+  purchasePageUrl(): string {
+    return this.#licenseManager.purchasePageUrl()
+  }
+
+  billingPortalUrl(): Promise<string> {
+    return this.#licenseManager.billingPortalUrl()
+  }
+
   activateSeat(req: ClinArcActivateSeatRequest): Promise<ClinArcLicenseAndRuleStatus> {
     return this.#licenseManager.activateSeat(req)
   }
@@ -1047,6 +1055,8 @@ export class ClinArcMainCoordinator {
 export interface ClinArcHostPorts {
   /** Opens a folder in the system file manager. */
   readonly openPath?: (path: string) => Promise<string>
+  /** Opens an https URL in the system browser. */
+  readonly openExternal?: (url: string) => Promise<void>
   readonly settings?: {
     get: () => ClinArcSettings
     update: (patch: Partial<ClinArcSettings>) => ClinArcSettings
@@ -1066,6 +1076,16 @@ export function registerClinArcIpcHandlers(
   handle(CLINARC_IPC_CHANNELS.deleteSession, (_ev, req: { stateFilePath: string }) =>
     coordinator.deleteSession(req)
   )
+  handle(CLINARC_IPC_CHANNELS.openPurchasePage, async () => {
+    const target = coordinator.purchasePageUrl()
+    if (!target.startsWith('https://')) throw new Error('PURCHASE_UNAVAILABLE')
+    await hostPorts.openExternal?.(target)
+  })
+  handle(CLINARC_IPC_CHANNELS.openBillingPortal, async () => {
+    const target = await coordinator.billingPortalUrl()
+    if (!target.startsWith('https://billing.stripe.com/')) throw new Error('BILLING_PORTAL_FAILED')
+    await hostPorts.openExternal?.(target)
+  })
   handle(CLINARC_IPC_CHANNELS.getSettings, () => {
     if (!hostPorts.settings) throw new Error('Settings are unavailable in this environment.')
     return hostPorts.settings.get()

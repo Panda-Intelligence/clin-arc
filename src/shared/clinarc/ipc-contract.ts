@@ -33,8 +33,14 @@ export const CLINARC_IPC_CHANNELS = {
   deleteSession: 'clinarc:delete-session',
   pickEvidenceBundle: 'clinarc:pick-evidence-bundle',
   getSettings: 'clinarc:get-settings',
-  updateSettings: 'clinarc:update-settings'
+  updateSettings: 'clinarc:update-settings',
+  openPurchasePage: 'clinarc:open-purchase-page',
+  openBillingPortal: 'clinarc:open-billing-portal',
+  takeActivationCode: 'clinarc:take-activation-code'
 } as const
+
+/** Main → renderer event carrying an activation code from a clinarc://activate link. */
+export const CLINARC_ACTIVATION_LINK_EVENT = 'clinarc:activation-link'
 
 export interface ClinArcSourceInputItem {
   readonly documentId: string
@@ -341,6 +347,12 @@ export interface ClinArcBridgeApi {
   }>
   getSettings: () => Promise<ClinArcSettings>
   updateSettings: (req: Partial<ClinArcSettings>) => Promise<ClinArcSettings>
+  /** Opens the control plane's pricing page in the browser (licensed builds). */
+  openPurchasePage: () => Promise<void>
+  /** Opens the Stripe customer portal for this computer's subscription. */
+  openBillingPortal: () => Promise<void>
+  /** Subscribes to activation codes from clinarc://activate links; returns an unsubscribe. */
+  onActivationLink: (listener: (activationCode: string) => void) => () => void
   pickClinicalFile: (req: {
     role: 'PROTOCOL' | 'SOA' | 'ICF'
   }) => Promise<{ readonly canceled: boolean; readonly filePath: string | null }>

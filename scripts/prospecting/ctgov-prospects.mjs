@@ -15,8 +15,16 @@ import { rankSponsors, summarizeStudy, toCsv } from './prospects-core.mjs'
 const API = 'https://clinicaltrials.gov/api/v2/studies'
 const HEADERS = { 'user-agent': 'clinarc-prospecting/0.1', accept: 'application/json' }
 const FIELDS = [
-  'NCTId', 'BriefTitle', 'LeadSponsorName', 'Phase', 'OverallStatus', 'StudyFirstPostDate',
-  'Condition', 'LocationCountry', 'LargeDocHasProtocol', 'LargeDocHasICF'
+  'NCTId',
+  'BriefTitle',
+  'LeadSponsorName',
+  'Phase',
+  'OverallStatus',
+  'StudyFirstPostDate',
+  'Condition',
+  'LocationCountry',
+  'LargeDocHasProtocol',
+  'LargeDocHasICF'
 ].join(',')
 
 function arg(name, fallback) {

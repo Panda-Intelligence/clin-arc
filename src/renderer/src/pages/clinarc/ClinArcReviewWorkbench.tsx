@@ -49,6 +49,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
   const [licenseOpen, setLicenseOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [showStudyDesign, setShowStudyDesign] = useState(false)
+  const [linkedCode, setLinkedCode] = useState<string | undefined>()
   const generationRef = useRef(0)
 
   const firstRun = settings !== null && !settings.actorAlias
@@ -84,6 +85,17 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
       active = false
     }
   }, [reportError])
+
+  // clinarc://activate links from the post-payment page or the activation email.
+  useEffect(
+    () =>
+      window.clinarc.onActivationLink((code) => {
+        setLinkedCode(code)
+        setShowStudyDesign(false)
+        setLicenseOpen(true)
+      }),
+    []
+  )
 
   const visibleFindings = useMemo(
     () => (snapshot ? filterFindings(snapshot.findings, filters) : []),
@@ -424,8 +436,10 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
       ) : null}
       {license ? (
         <LicenseDialog
+          key={linkedCode ?? 'manual'}
           open={licenseOpen}
           status={license}
+          prefillCode={linkedCode}
           onOpenChange={setLicenseOpen}
           onStatusChange={setLicense}
         />
