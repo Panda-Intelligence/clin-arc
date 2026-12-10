@@ -12,7 +12,11 @@ interface StagingConfiguration {
   preview_urls: boolean
   triggers: { crons: string[] }
   routes: { pattern: string; custom_domain: boolean }[]
-  vars: { ADMIN_PUBLIC_ORIGIN: string; ALLOW_LOCAL_PREVIEW_NO_AUTH: string }
+  vars: {
+    ADMIN_PUBLIC_ORIGIN: string
+    ALLOW_LOCAL_PREVIEW_NO_AUTH: string
+    REQUIRE_PINNED_ED25519?: '1'
+  }
   assets: { directory: string; binding: string; run_worker_first: string[] }
   d1_databases: {
     binding: string
@@ -47,7 +51,7 @@ export function stagingConfiguration(
     assets: {
       directory: resolve(workerRoot, 'dist/client'),
       binding: 'ASSETS',
-      run_worker_first: ['/v1/*', '/healthz']
+      run_worker_first: ['/v1/*', '/healthz', '/pricing']
     },
     d1_databases: [
       {
@@ -67,14 +71,38 @@ export function stagingConfiguration(
   }
 }
 
+/**
+ * Production differs from staging in names only, plus the workers.dev URL: it stays on until the
+ * custom domain is bound, so the deployment can be smoke-tested before DNS points at Cloudflare.
+ */
+export function productionConfiguration(
+  databaseId: string | undefined,
+  bindDomain = false
+): StagingConfiguration {
+  if (!databaseId) {
+    throw new Error('Set CLINARC_PRODUCTION_D1_ID to the UUID of the production D1 database.')
+  }
+  const base = stagingConfiguration(databaseId, bindDomain)
+  return {
+    ...base,
+    name: 'clinarc-control-plane',
+    workers_dev: !bindDomain,
+    // Leases must be signed with the key the desktop build pins, never an ephemeral one.
+    vars: { ...base.vars, REQUIRE_PINNED_ED25519: '1' },
+    d1_databases: [{ ...base.d1_databases[0], database_name: 'clinarc-production' }],
+    r2_buckets: [{ ...base.r2_buckets[0], bucket_name: 'clinarc-signed-rules' }]
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const configuration = stagingConfiguration(
-    process.env.CLINARC_STAGING_D1_ID,
-    process.argv.includes('--bind-domain')
-  )
+  const production = process.argv.includes('--production')
+  const bindDomain = process.argv.includes('--bind-domain')
+  const configuration = production
+    ? productionConfiguration(process.env.CLINARC_PRODUCTION_D1_ID, bindDomain)
+    : stagingConfiguration(process.env.CLINARC_STAGING_D1_ID, bindDomain)
   const dir = resolve(workerRoot, '.wrangler')
   mkdirSync(dir, { recursive: true })
-  const target = resolve(dir, 'clinarc-staging.json')
+  const target = resolve(dir, production ? 'clinarc-production.json' : 'clinarc-staging.json')
   writeFileSync(target, JSON.stringify(configuration, null, 2) + '\n', { mode: 0o600 })
   console.log(target)
 }
