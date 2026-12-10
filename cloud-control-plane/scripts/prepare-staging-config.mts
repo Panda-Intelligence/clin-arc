@@ -25,6 +25,7 @@ interface StagingConfiguration {
     migrations_dir: string
   }[]
   r2_buckets: { binding: string; bucket_name: string; jurisdiction: string }[]
+  send_email?: { name: string; allowed_sender_addresses: string[] }[]
 }
 
 export function stagingConfiguration(
@@ -91,7 +92,9 @@ export function productionConfiguration(
     // Leases must be signed with the key the desktop build pins, never an ephemeral one.
     vars: { ALLOW_LOCAL_PREVIEW_NO_AUTH: '0', REQUIRE_PINNED_ED25519: '1' },
     d1_databases: [{ ...base.d1_databases[0], database_name: 'clinarc-control-eu' }],
-    r2_buckets: [{ ...base.r2_buckets[0], bucket_name: 'clinarc-signed-rule-packs' }]
+    r2_buckets: [{ ...base.r2_buckets[0], bucket_name: 'clinarc-signed-rule-packs' }],
+    // Cloudflare Email Service sends activation emails; the binding can only use this sender.
+    send_email: [{ name: 'EMAIL', allowed_sender_addresses: ['support@clinarc.io'] }]
   }
 }
 

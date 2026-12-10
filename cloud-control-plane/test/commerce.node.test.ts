@@ -9,7 +9,8 @@ import {
   parseCheckoutRequest,
   sealCode,
   unsealCode,
-  type CommerceEnv
+  type CommerceEnv,
+  type EmailSendBinding
 } from '../src/commerce.ts'
 import { LocalSqliteD1Adapter } from '../src/local-sqlite-d1-adapter.ts'
 import { createControlPlaneWorker, type ControlPlaneEnv } from '../src/worker.ts'
@@ -24,8 +25,25 @@ const commerceEnv: CommerceEnv = {
   STRIPE_PRICE_INDIVIDUAL_YEAR: 'price_indyear01',
   STRIPE_PRICE_TEAM_YEAR: 'price_teamyear01',
   STRIPE_PRICE_STUDY: 'price_study0001',
-  CHECKOUT_CODE_SEAL_KEY: randomBytes(32).toString('base64'),
-  RESEND_API_KEY: 're_fixture'
+  CHECKOUT_CODE_SEAL_KEY: randomBytes(32).toString('base64')
+}
+
+type SentEmail = Parameters<EmailSendBinding['send']>[0]
+
+/** Fake Cloudflare `send_email` binding that records what it was asked to send. */
+function fakeEmail(fail = false): EmailSendBinding & { sent: SentEmail[] } {
+  const sent: SentEmail[] = []
+  return {
+    sent,
+    async send(message) {
+      if (fail)
+        throw Object.assign(new Error('domain not onboarded'), {
+          code: 'E_SENDER_DOMAIN_NOT_AVAILABLE'
+        })
+      sent.push(message)
+      return { messageId: `msg_${sent.length}` }
+    }
+  }
 }
 
 function database(): LocalSqliteD1Adapter {
@@ -39,7 +57,7 @@ interface Call {
   init: RequestInit
 }
 
-/** Fake Stripe + Resend. Sessions are keyed by ID; created sessions are recorded. */
+/** Fake Stripe. Sessions are keyed by ID; created sessions are recorded. */
 function fakeServices(sessions: Record<string, Record<string, unknown>>): {
   fetchFn: typeof fetch
   calls: Call[]
@@ -64,7 +82,6 @@ function fakeServices(sessions: Record<string, Record<string, unknown>>): {
     if (url === 'https://api.stripe.com/v1/billing_portal/sessions') {
       return Response.json({ url: 'https://billing.stripe.com/p/session/test_portal' })
     }
-    if (url === 'https://api.resend.com/emails') return Response.json({ id: 'email_1' })
     return new Response('unexpected', { status: 500 })
   }) as typeof fetch
   return { fetchFn, calls }
@@ -163,8 +180,10 @@ test('checkout session carries plan, seats, trial and promotion codes', async ()
 
 test('fulfilment creates the subscription and a redeemable code once, and emails it from support@clinarc.io', async () => {
   const db = database()
-  const { fetchFn, calls } = fakeServices({ cs_test_team01: subscriptionSession('cs_test_team01') })
-  const first = await fulfilCheckoutSession(commerceEnv, db, 'cs_test_team01', now, fetchFn)
+  const { fetchFn } = fakeServices({ cs_test_team01: subscriptionSession('cs_test_team01') })
+  const EMAIL = fakeEmail()
+  const env = { ...commerceEnv, EMAIL }
+  const first = await fulfilCheckoutSession(env, db, 'cs_test_team01', now, fetchFn)
   assert.equal(first.status, 'fulfilled')
   assert.equal(first.seats, 4)
   assert.equal(first.emailStatus, 'sent')
@@ -183,37 +202,53 @@ test('fulfilment creates the subscription and a redeemable code once, and emails
     .first()
   assert.deepEqual({ ...sub }, { status: 'active', customer_id: 'cus_team01' })
 
-  const email = calls.find((call) => call.url === 'https://api.resend.com/emails')!
-  const payload = JSON.parse(String(email.init.body))
-  assert.equal(payload.from, 'ClinArc <support@clinarc.io>')
-  assert.deepEqual(payload.to, ['qa.lead@biotech.example'])
-  assert.ok(payload.text.includes(first.activationCode))
-  assert.equal(
-    (email.init.headers as Record<string, string>)['idempotency-key'],
-    'clinarc-activation-cs_test_team01'
-  )
+  assert.equal(EMAIL.sent.length, 1)
+  const [payload] = EMAIL.sent
+  assert.deepEqual(payload.from, { email: 'support@clinarc.io', name: 'ClinArc' })
+  assert.equal(payload.to, 'qa.lead@biotech.example')
+  assert.equal(payload.replyTo, 'support@clinarc.io')
+  assert.ok(payload.text?.includes(first.activationCode!))
 
   // Webhook retries and the return page reuse the same fulfilment and code.
-  const again = await fulfilCheckoutSession(commerceEnv, db, 'cs_test_team01', now + 60, fetchFn)
+  const again = await fulfilCheckoutSession(env, db, 'cs_test_team01', now + 60, fetchFn)
   assert.equal(again.activationCode, first.activationCode)
-  assert.equal(calls.filter((call) => call.url === 'https://api.resend.com/emails').length, 1)
+  assert.equal(EMAIL.sent.length, 1)
   const codes = await db
     .prepare('SELECT COUNT(*) AS n FROM seat_activation_codes')
     .first<{ n: number }>()
   assert.equal(codes?.n, 1)
 
   // The code is no longer revealed after 24 hours, and no customer email is stored.
-  const later = await fulfilCheckoutSession(
-    commerceEnv,
-    db,
-    'cs_test_team01',
-    now + 25 * 3600,
-    fetchFn
-  )
+  const later = await fulfilCheckoutSession(env, db, 'cs_test_team01', now + 25 * 3600, fetchFn)
   assert.equal(later.activationCode, undefined)
   const row = JSON.stringify(await db.prepare('SELECT * FROM checkout_fulfilments').first())
   assert.equal(row.includes('qa.lead@biotech.example'), false)
   assert.equal(row.includes(first.activationCode!), false)
+})
+
+test('the code is still issued when email is not configured or the send fails', async () => {
+  const sessions = {
+    cs_test_noemail: subscriptionSession('cs_test_noemail', {
+      subscription: { ...(subscriptionSession('x').subscription as object), id: 'sub_noemail' }
+    }),
+    cs_test_failed: subscriptionSession('cs_test_failed', {
+      subscription: { ...(subscriptionSession('x').subscription as object), id: 'sub_failed' }
+    })
+  }
+  const { fetchFn } = fakeServices(sessions)
+  const db = database()
+  const off = await fulfilCheckoutSession(commerceEnv, db, 'cs_test_noemail', now, fetchFn)
+  assert.equal(off.emailStatus, 'not_configured')
+  assert.ok(off.activationCode)
+  const failed = await fulfilCheckoutSession(
+    { ...commerceEnv, EMAIL: fakeEmail(true), EMAIL_FROM: 'Support <help@clinarc.io>' },
+    db,
+    'cs_test_failed',
+    now,
+    fetchFn
+  )
+  assert.equal(failed.emailStatus, 'failed')
+  assert.ok(failed.activationCode)
 })
 
 test('unfinished or unpaid sessions do not issue codes; a study pass is a fixed-term entitlement', async () => {
