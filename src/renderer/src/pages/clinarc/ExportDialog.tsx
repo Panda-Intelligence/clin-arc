@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileSpreadsheet, FileText, FolderOpen, ShieldCheck } from 'lucide-react'
+import { ChevronRight, FileSpreadsheet, FileText, FolderOpen, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Field } from '@/components/ui/field'
@@ -75,9 +75,6 @@ function ExportBody({ snapshot, actorAlias, onExported }: ExportProps): React.JS
         <ErrorNotice
           tone="warning"
           title={t('{{count}} findings are still pending.', { count: pending })}
-          description={t(
-            'You can export now; pending findings are marked as pending in the report.'
-          )}
         />
       ) : null}
 
@@ -86,24 +83,23 @@ function ExportBody({ snapshot, actorAlias, onExported }: ExportProps): React.JS
           <FileText className="size-4" aria-hidden="true" />
           {t('QA review report')}
         </h3>
-        <p className="text-xs text-muted-foreground">
-          {t(
-            'Writes Word, Excel, Markdown, JSON and CSV reports with quotes, locations, decisions and review time.'
-          )}
-        </p>
         <Field
           label={t('Evidence bundle passphrase (optional)')}
           htmlFor={`${idBase}-pass`}
-          hint={t(
-            'With a passphrase of at least 8 characters, an encrypted evidence bundle is also written. Keep the passphrase: it cannot be recovered.'
-          )}
+          hint={
+            passphrase
+              ? t(
+                  'With a passphrase of at least 8 characters, an encrypted evidence bundle is also written. Keep the passphrase: it cannot be recovered.'
+                )
+              : undefined
+          }
         >
           <Input
             id={`${idBase}-pass`}
             type="password"
             value={passphrase}
             aria-invalid={passphraseTooShort || undefined}
-            aria-describedby={`${idBase}-pass-hint`}
+            aria-describedby={passphrase ? `${idBase}-pass-hint` : undefined}
             onChange={(e) => setPassphrase(e.target.value)}
           />
         </Field>
@@ -127,16 +123,16 @@ function ExportBody({ snapshot, actorAlias, onExported }: ExportProps): React.JS
         </Button>
       </section>
 
-      <section className="space-y-3 border-t border-border pt-4">
-        <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+      <section className="space-y-3 pt-2">
+        <h3
+          className="flex items-center gap-1.5 text-sm font-semibold"
+          title={t(
+            'A generic visit and form draft from the schedule of activities. It is a starting point for EDC build, not an import file for a specific vendor.'
+          )}
+        >
           <FileSpreadsheet className="size-4" aria-hidden="true" />
           {t('EDC draft specification')}
         </h3>
-        <p className="text-xs text-muted-foreground">
-          {t(
-            'A generic visit and form draft from the schedule of activities. It is a starting point for EDC build, not an import file for a specific vendor.'
-          )}
-        </p>
         <Field label={t('Study identifier')} htmlFor={`${idBase}-oid`}>
           <div className="flex gap-2">
             <Input
@@ -147,7 +143,7 @@ function ExportBody({ snapshot, actorAlias, onExported }: ExportProps): React.JS
             />
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               disabled={busy || !studyOid.trim()}
               onClick={() =>
                 void guard(async () => {
@@ -180,7 +176,7 @@ function ExportBody({ snapshot, actorAlias, onExported }: ExportProps): React.JS
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="secondary"
               onClick={() =>
                 void guard(() => window.clinarc.revealOutputDir({ sessionId: snapshot.sessionId }))
               }
@@ -192,15 +188,19 @@ function ExportBody({ snapshot, actorAlias, onExported }: ExportProps): React.JS
         />
       ) : null}
 
-      <section className="space-y-3 border-t border-border pt-4">
-        <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+      <details className="group space-y-3">
+        <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded text-sm text-ink-muted select-none hover:text-foreground focus-visible:keyboard-focus [&::-webkit-details-marker]:hidden">
+          <ChevronRight
+            className="size-3.5 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+            aria-hidden="true"
+          />
           <ShieldCheck className="size-4" aria-hidden="true" />
           {t('Verify an evidence bundle')}
-        </h3>
+        </summary>
         <div className="flex items-center gap-2">
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={() =>
               void guard(async () => {
@@ -231,7 +231,7 @@ function ExportBody({ snapshot, actorAlias, onExported }: ExportProps): React.JS
           />
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             disabled={busy || !bundlePath || verifyPassphrase.trim().length < 8}
             onClick={() =>
               void guard(async () => {
@@ -267,7 +267,7 @@ function ExportBody({ snapshot, actorAlias, onExported }: ExportProps): React.JS
             />
           )
         ) : null}
-      </section>
+      </details>
 
       {error ? <ErrorNotice title={error.title} description={error.detail} /> : null}
     </>

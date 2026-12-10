@@ -54,16 +54,16 @@ export function FindingDecision({
           : null
 
   return (
-    <section aria-labelledby={`${idBase}-title`} className="space-y-3 border-t border-border pt-3">
-      <div className="space-y-1">
-        <h3 id={`${idBase}-title`} className="text-sm font-semibold">
-          {t('Your decision')}
-        </h3>
-        {finding.remediationGuidance ? (
-          <p className="text-xs text-muted-foreground">{finding.remediationGuidance}</p>
-        ) : null}
-        {finding.disposition ? (
-          <p className="text-xs">
+    <section
+      aria-labelledby={`${idBase}-title`}
+      className="m-2 mt-0 shrink-0 space-y-3 rounded-xl bg-card p-3 shadow-[0_1px_2px_rgb(23_23_21/0.05)]"
+    >
+      <h3 id={`${idBase}-title`} className="sr-only">
+        {t('Your decision')}
+      </h3>
+      {finding.disposition ? (
+        <div>
+          <p className="text-xs leading-relaxed text-ink-muted">
             {t('Current: {{decision}} by {{reviewer}}', {
               decision: decisionLabel(t, finding.disposition),
               reviewer: finding.reviewedBy ?? '—'
@@ -76,10 +76,10 @@ export function FindingDecision({
               : ''}
             {finding.reviewerRationale ? ` · “${finding.reviewerRationale}”` : ''}
           </p>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
-      <div role="radiogroup" aria-label={t('Decision')} className="flex flex-wrap gap-2">
+      <div role="radiogroup" aria-label={t('Decision')} className="grid grid-cols-2 gap-1.5">
         {ACTIONS.map((a) => (
           <Button
             key={a}
@@ -87,7 +87,8 @@ export function FindingDecision({
             size="sm"
             role="radio"
             aria-checked={action === a}
-            variant={action === a ? 'default' : 'outline'}
+            variant={action === a ? 'default' : 'secondary'}
+            className="justify-start"
             disabled={readOnly}
             onClick={() => {
               setAction(a)
@@ -137,7 +138,7 @@ export function FindingDecision({
             >
               {finding.disposition ? t('Replace decision') : t('Record decision')}
             </Button>
-            {missing ? <span className="text-xs text-muted-foreground">{missing}</span> : null}
+            {missing ? <span className="text-xs text-ink-muted">{missing}</span> : null}
           </div>
         </div>
       ) : null}

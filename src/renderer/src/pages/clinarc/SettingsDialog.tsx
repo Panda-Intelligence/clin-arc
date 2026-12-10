@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FolderOpen } from 'lucide-react'
+import { FolderOpen, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Field, NativeSelect } from '@/components/ui/field'
@@ -43,6 +43,7 @@ export function SettingsDialog({
             ? t('Enter the name that should appear on your review decisions and reports.')
             : undefined
         }
+        dismissible={!firstRun}
         onEscapeKeyDown={(e) => firstRun && e.preventDefault()}
         onPointerDownOutside={(e) => firstRun && e.preventDefault()}
       >
@@ -97,40 +98,44 @@ function SettingsBody({
   }
 
   return (
-    <div className="space-y-4">
-      <Field
-        label={t('Reviewer name')}
-        htmlFor={`${idBase}-alias`}
-        hint={t('Recorded with every decision and in exported reports.')}
-      >
+    <div className="space-y-5">
+      {firstRun ? (
+        <p className="tone-success flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
+          <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          {t('Files are opened read-only and never leave this computer.')}
+        </p>
+      ) : null}
+      <Field label={t('Reviewer name')} htmlFor={`${idBase}-alias`}>
         <Input
           id={`${idBase}-alias`}
           value={alias}
           maxLength={80}
           autoFocus
           onChange={(e) => setAlias(e.target.value)}
-          aria-describedby={`${idBase}-alias-hint`}
         />
       </Field>
-      <Field
-        label={t('Default output folder')}
-        htmlFor={`${idBase}-out`}
-        hint={t('Used for new pre-checks. You can change it for each one.')}
-      >
-        <div className="flex gap-2">
-          <Input
-            id={`${idBase}-out`}
-            value={outputDir}
-            onChange={(e) => setOutputDir(e.target.value)}
-            aria-describedby={`${idBase}-out-hint`}
-            className="font-mono text-xs"
-          />
-          <Button type="button" variant="outline" onClick={() => void browse()}>
-            <FolderOpen aria-hidden="true" />
-            {t('Choose…')}
-          </Button>
+      {!firstRun ? (
+        <div className="space-y-1.5">
+          <span id={`${idBase}-out`} className="block text-sm font-medium">
+            {t('Default output folder')}
+          </span>
+          <div className="flex h-8 items-center gap-2 rounded-md bg-paper-subtle pr-1 pl-2.5">
+            <FolderOpen className="size-4 shrink-0 text-ink-muted" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate font-mono text-xs" title={outputDir}>
+              {outputDir || '—'}
+            </span>
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              aria-describedby={`${idBase}-out`}
+              onClick={() => void browse()}
+            >
+              {t('Choose…')}
+            </Button>
+          </div>
         </div>
-      </Field>
+      ) : null}
       <Field label={t('Language')} htmlFor={`${idBase}-lang`}>
         <NativeSelect
           id={`${idBase}-lang`}
@@ -145,10 +150,10 @@ function SettingsBody({
         </NativeSelect>
       </Field>
       {licensed ? (
-        <label className="flex items-start gap-2 text-sm">
+        <label className="flex items-start gap-2.5 text-sm">
           <input
             type="checkbox"
-            className="mt-1"
+            className="mt-1 accent-[var(--ink)]"
             checked={share}
             onChange={(e) => setShare(e.target.checked)}
           />
@@ -156,7 +161,7 @@ function SettingsBody({
             <span className="font-medium">
               {t('Share rule counters with the licensing server')}
             </span>
-            <span className="block text-xs text-muted-foreground">
+            <span className="block text-xs leading-relaxed text-ink-muted">
               {t(
                 'Sends only rule IDs, result types and the rule pack version. Never document text, file names or quotes.'
               )}
@@ -165,7 +170,7 @@ function SettingsBody({
         </label>
       ) : null}
       {error ? <ErrorNotice title={error.title} description={error.detail} /> : null}
-      <div className="flex justify-end gap-2">
+      <div className="flex justify-end gap-2 pt-1">
         {!firstRun ? (
           <Button type="button" variant="ghost" onClick={onClose}>
             {t('Cancel')}

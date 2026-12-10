@@ -1,783 +1,199 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
 
 @source '../';
 
 @custom-variant dark (&:is(.dark *));
 
-/* Windows alone replaces its native title text with an application-menu row. CSS safe-area
-   variables reserve the actual system caption controls, including DPI and interface zoom. */
-html[data-windows-titlebar] {
-  --windows-titlebar-height: 36px;
-  --windows-content-center-y: calc(
-    var(--windows-titlebar-height) + (100dvh - var(--windows-titlebar-height)) / 2
-  );
-  --windows-content-max-height: calc(100svh - var(--windows-titlebar-height) - 2rem);
+/* ClinArc design tokens.
+
+   The palette, type and badge tones are shared with the product website
+   (clinarc-website, src/styles/Theme.css): warm paper surfaces, ink text, hairline borders, an
+   amber brand accent and the three finding tones. Keep the two in step; change a value here only
+   together with the website. The shadcn-style names below are aliases onto those tokens so the
+   UI primitives keep their usual utility names. */
+
+:root {
+  color-scheme: light;
+  --paper: #fdfcf7;
+  --paper-subtle: #f7f5ee;
+  --paper-card: #ffffff;
+  --ink: #171715;
+  --ink-hover: #2c2b28;
+  --ink-muted: #5c5852;
+  --ink-faint: #8e8980;
+  --hairline: #e7e3d8;
+  --hairline-strong: #d6d1c3;
+  --on-ink: #ffffff;
+
+  --amber: #efa026;
+  --amber-bg: #fef6e6;
+  --amber-border: #f2d399;
+  --amber-fg: #9a5b00;
+  --beta-bg: #e7f6ee;
+  --beta-border: #b9e4cc;
+  --beta-fg: #177245;
+  --conflict-bg: #fff1f2;
+  --conflict-border: #fecdd3;
+  --conflict-fg: #be123c;
+  --verify-bg: #fffbeb;
+  --verify-border: #fde68a;
+  --verify-fg: #92400e;
+  --insuff-bg: #f0f9ff;
+  --insuff-border: #bae6fd;
+  --insuff-fg: #0369a1;
+
+  --shadow-dialog-value: 0 1px 2px rgb(23 23 21 / 0.04), 0 16px 48px rgb(23 23 21 / 0.12);
+  --radius: 0.5rem;
 }
 
-html[data-windows-titlebar='fullscreen'] {
-  --windows-titlebar-height: 0px;
-}
+.dark {
+  color-scheme: dark;
+  --paper: #111110;
+  --paper-subtle: #181816;
+  --paper-card: #1d1d1a;
+  --ink: #f5f4ef;
+  --ink-hover: #e5e2d8;
+  --ink-muted: #aba69d;
+  --ink-faint: #7d7971;
+  --hairline: #2b2a26;
+  --hairline-strong: #3d3b35;
+  --on-ink: #111110;
 
-.windows-titlebar {
-  position: fixed;
-  inset: 0 0 auto;
-  height: var(--windows-titlebar-height);
-  /* Keep the Windows application menu legible when a renderer overlay covers the app content. */
-  z-index: var(--z-index-titlebar);
-  -webkit-app-region: drag;
-}
+  --amber-bg: rgb(239 160 38 / 0.16);
+  --amber-border: rgb(239 160 38 / 0.38);
+  --amber-fg: #fcd34d;
+  --beta-bg: rgb(23 114 69 / 0.22);
+  --beta-border: rgb(52 211 153 / 0.35);
+  --beta-fg: #6ee7b7;
+  --conflict-bg: rgb(244 63 94 / 0.15);
+  --conflict-border: rgb(244 63 94 / 0.35);
+  --conflict-fg: #fda4af;
+  --verify-bg: rgb(245 158 11 / 0.15);
+  --verify-border: rgb(245 158 11 / 0.35);
+  --verify-fg: #fcd34d;
+  --insuff-bg: rgb(56 189 248 / 0.15);
+  --insuff-border: rgb(56 189 248 / 0.35);
+  --insuff-fg: #7dd3fc;
 
-.windows-titlebar-safe-area {
-  display: flex;
-  align-items: center;
-  margin-left: env(titlebar-area-x, 0px);
-  width: env(titlebar-area-width, 100%);
-  height: 100%;
-}
-
-.windows-titlebar-menu {
-  -webkit-app-region: no-drag;
-}
-
-.windows-app-content {
-  padding-top: var(--windows-titlebar-height);
-}
-
-html[data-windows-titlebar] .windows-app-content :is(.h-svh, .h-screen, .h-\[100dvh\]) {
-  height: calc(100svh - var(--windows-titlebar-height));
-}
-
-html[data-windows-titlebar] .windows-app-content :is(.min-h-svh, .min-h-screen) {
-  min-height: calc(100svh - var(--windows-titlebar-height));
-}
-
-@media (min-width: 768px) {
-  html[data-windows-titlebar] .windows-app-content .md\:h-screen {
-    height: calc(100svh - var(--windows-titlebar-height));
-  }
-}
-
-/* iOS Safari zooms the page when a focused field is below 16px. Unlayered so it outranks the
-   compact text-* utilities that call sites apply for desktop density. */
-@media (pointer: coarse) {
-  input:not([type='checkbox'], [type='radio'], [type='range']),
-  textarea,
-  select,
-  [contenteditable]:not([contenteditable='false']) {
-    font-size: max(16px, 1em);
-  }
-}
-
-/* Scope highlight inheritance to its text surface: global highlight styles make unrelated
-   token-heavy Notebook trees recalculate every named highlight during panel resizing. */
-[data-annotation-surface]::highlight(agent-annotation-draft) {
-  background-color: color-mix(in oklab, var(--primary) 22%, transparent);
-  text-decoration: underline 0.125rem var(--primary);
-}
-
-[data-annotation-surface]::highlight(personal-bookmark),
-[data-preview-text-annotation-surface]::highlight(preview-personal-bookmark) {
-  background-color: color-mix(in oklab, var(--color-status-warning-foreground) 24%, transparent);
-}
-
-/* A short, stronger flash when a composer card jumps back to the quoted
-   text; cleared by the reveal module after its timeout. */
-:is([data-annotation-surface], [data-preview-text-annotation-surface])::highlight(
-  agent-annotation-reveal
-) {
-  background-color: color-mix(in oklab, var(--primary) 45%, transparent);
-  text-decoration: underline 0.125rem var(--primary);
-}
-
-/* Sent PDF Evidence gets one quiet, fading overlay after navigation. The persistent Evidence
-   highlight stays underneath, so removing the reveal state cannot cause a visual jump. */
-.pdf-evidence-reveal {
-  isolation: isolate;
-}
-
-.pdf-evidence-reveal::after {
-  position: absolute;
-  inset: -2px;
-  border-radius: inherit;
-  background-color: color-mix(in oklab, var(--primary) 14%, transparent);
-  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--primary) 32%, transparent);
-  content: '';
-  pointer-events: none;
-  animation: pdf-evidence-reveal-fade 1600ms cubic-bezier(0.4, 0, 0.2, 1) both;
-}
-
-@keyframes pdf-evidence-reveal-fade {
-  0%,
-  22% {
-    opacity: 0.8;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pdf-evidence-reveal::after {
-    animation: none;
-    opacity: 0.45;
-  }
-}
-
-@custom-variant onboarding-narrow (@media (max-width: 680px));
-@custom-variant onboarding-short (@media (max-height: 740px));
-
-@theme {
-  --ease-onboarding-default: ease;
-  --ease-onboarding: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --animate-onboarding-ring: onboarding-ring-gather 3.06s var(--ease-onboarding) both;
-  --animate-onboarding-download: onboarding-download-pending 1.6s ease-in-out infinite alternate;
-  --animate-onboarding-guide: onboarding-guide-cycle 5.2s linear both;
-  --font-onboarding-serif: Georgia, 'Times New Roman', serif;
+  --shadow-dialog-value: 0 0 0 1px rgb(0 0 0 / 0.4), 0 16px 48px rgb(0 0 0 / 0.55);
 }
 
 @theme inline {
-  --shadow-onboarding-shell:
-    var(--shadow-dialog), 0 1.5rem 5rem color-mix(in oklab, var(--foreground) 18%, transparent);
-  --shadow-onboarding-card-hover:
-    var(--shadow-card), 0 0.5rem 1.5rem color-mix(in oklab, var(--provider-accent) 12%, transparent);
-  --shadow-onboarding-guide-focus: 0 0 0 3px color-mix(in oklab, var(--primary) 25%, transparent);
+  --color-paper: var(--paper);
+  --color-paper-subtle: var(--paper-subtle);
+  --color-paper-card: var(--paper-card);
+  --color-ink: var(--ink);
+  --color-ink-hover: var(--ink-hover);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-hairline: var(--hairline);
+  --color-hairline-strong: var(--hairline-strong);
+  --color-amber-accent: var(--amber);
 
-  --background-image-onboarding-silk:
-    radial-gradient(
-      circle at 17% 26%,
-      color-mix(in oklab, var(--provider-accent) 42%, transparent) 0 1px,
-      transparent 1.25px
-    ),
-    repeating-linear-gradient(
-      38deg,
-      transparent 0 2.8rem,
-      color-mix(in oklab, var(--provider-accent) 14%, transparent) 3rem 3.25rem,
-      transparent 3.5rem 6.4rem
-    ),
-    linear-gradient(
-      25deg,
-      color-mix(in oklab, var(--provider-accent) 26%, transparent),
-      transparent 68%
-    );
-  --background-image-onboarding-guide-bars: repeating-linear-gradient(
-    90deg,
-    transparent 0 0.8rem,
-    color-mix(in oklab, var(--primary) 70%, transparent) 0.8rem 1.25rem,
-    transparent 1.25rem 1.7rem
-  );
-  --background-image-onboarding-guide-scatter:
-    radial-gradient(circle at 30% 40%, var(--primary) 0 0.14rem, transparent 0.16rem),
-    radial-gradient(circle at 62% 65%, var(--primary) 0 0.14rem, transparent 0.16rem),
-    radial-gradient(circle at 76% 30%, var(--primary) 0 0.14rem, transparent 0.16rem);
-  --background-image-onboarding-card: linear-gradient(
-    165deg,
-    color-mix(in oklab, var(--provider-accent) 22%, var(--bg-10)),
-    color-mix(in oklab, var(--provider-accent) 6%, var(--bg-10)) 65%,
-    var(--bg-10)
-  );
-  --background-image-onboarding-sheen: linear-gradient(
-    120deg,
-    transparent,
-    color-mix(in oklab, var(--bg-000) 24%, transparent),
-    transparent
-  );
-  --background-image-onboarding-tray: linear-gradient(
-    transparent,
-    color-mix(in oklab, var(--bg-10) 46%, transparent)
-  );
-}
+  /* shadcn-style aliases used by the UI primitives. */
+  --color-background: var(--paper);
+  --color-foreground: var(--ink);
+  --color-card: var(--paper-card);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--paper-card);
+  --color-popover-foreground: var(--ink);
+  --color-primary: var(--ink);
+  --color-primary-foreground: var(--on-ink);
+  --color-secondary: var(--paper-subtle);
+  --color-secondary-foreground: var(--ink);
+  --color-muted: var(--paper-subtle);
+  --color-muted-foreground: var(--ink-muted);
+  --color-accent: var(--amber);
+  --color-accent-foreground: #171715;
+  --color-destructive: var(--conflict-fg);
+  --color-border: var(--hairline);
+  --color-input: var(--hairline-strong);
+  --color-ring: var(--ink);
 
-@utility onboarding-card-palette {
-  /* Provider cards keep the approved dark glass palette in both app themes. */
-  --bg-10: hsl(60 3% 10%);
-  --bg-000: hsl(48 4% 15%);
-  --bg-200: hsl(50 3% 18%);
-  --bg-300: hsl(48 3% 22%);
-  --bg-400: hsl(46 3% 28%);
-  --border: #3a3931;
-  --input: #3a3931;
-  --text-000: hsl(48 12% 92%);
-  --text-100: hsl(45 5% 80%);
-  --text-200: hsl(45 5% 76%);
-  --text-300: hsl(45 4% 72%);
-  --foreground: #e8e6df;
-  --card: #26251f;
-  --card-foreground: #e8e6df;
-  --muted-foreground: hsl(45 5% 78%);
-  --primary: oklch(0.72 0.1 184);
-  --primary-foreground: oklch(0.18 0.03 190);
-  --shadow-card-value: 0 0 0 1px rgb(0 0 0 / 0.5), 0 4px 24px rgb(0 0 0 / 0.45);
-}
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
 
-@keyframes onboarding-ring-gather {
-  0% {
-    opacity: 0.82;
-    transform: rotate(0deg) scale(1);
-  }
-  62% {
-    opacity: 0.82;
-    transform: rotate(240deg) scale(0.92);
-  }
-  100% {
-    opacity: 0;
-    transform: rotate(540deg) scale(0.12);
-  }
-}
-
-@keyframes onboarding-download-pending {
-  to {
-    background-position: right center;
-  }
-}
-
-@keyframes onboarding-guide-cycle {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-/* The annotate trigger hangs below the selection's last line, inside a transcript row whose
-   `content-visibility: auto` containment makes it a stacking context. Later sibling rows and
-   the composer card would otherwise paint over the trigger whenever it overhangs its row, so
-   promote the owning row while the trigger is mounted. */
-[data-slot='message-scroller-item']:has([data-annotation-trigger]) {
-  position: relative;
-  z-index: 20;
-}
-
-/* PDF.js positions transparent text over each rasterized page. Keeping the layer local avoids
-   importing the full viewer stylesheet while preserving native selection and copy behavior. */
-.pdf-text-layer {
-  --min-font-size: 1;
-  --text-scale-factor: calc(var(--total-scale-factor, 1) * var(--min-font-size));
-  --min-font-size-inv: calc(1 / var(--min-font-size));
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  overflow: clip;
-  line-height: 1;
-  text-align: initial;
-  text-size-adjust: none;
-  transform-origin: 0 0;
-}
-
-/* TextLayer stores glyph positions before the page's intrinsic rotation, then marks its container
-   with data-main-rotation. Keep the selectable DOM aligned with the rotated PDF canvas. */
-.pdf-text-layer[data-main-rotation='90'] {
-  transform: rotate(90deg) translateY(-100%);
-}
-
-.pdf-text-layer[data-main-rotation='180'] {
-  transform: rotate(180deg) translate(-100%, -100%);
-}
-
-.pdf-text-layer[data-main-rotation='270'] {
-  transform: rotate(270deg) translateX(-100%);
-}
-
-/* PDF.js owns link geometry, including crop boxes and quads. Only links are mounted here;
-   the app's annotation tools keep ownership of editing, forms and evidence overlays. */
-.pdf-native-links {
-  position: absolute;
-  top: 0;
-  left: 0;
-  overflow: clip;
-  pointer-events: none;
-  transform-origin: 0 0;
-}
-
-:is(.pdf-native-links, .pdf-native-links section)[data-main-rotation='90'] {
-  transform: rotate(90deg) translateY(-100%);
-}
-
-:is(.pdf-native-links, .pdf-native-links section)[data-main-rotation='180'] {
-  transform: rotate(180deg) translate(-100%, -100%);
-}
-
-:is(.pdf-native-links, .pdf-native-links section)[data-main-rotation='270'] {
-  transform: rotate(270deg) translateX(-100%);
-}
-
-.pdf-native-links[data-main-rotation='90'] .norotate {
-  transform: rotate(270deg) translateX(-100%);
-}
-
-.pdf-native-links[data-main-rotation='180'] .norotate {
-  transform: rotate(180deg) translate(-100%, -100%);
-}
-
-.pdf-native-links[data-main-rotation='270'] .norotate {
-  transform: rotate(90deg) translateY(-100%);
-}
-
-.pdf-native-links section {
-  position: absolute;
-  box-sizing: border-box;
-  transform-origin: 0 0;
-  pointer-events: auto;
-  user-select: none;
-}
-
-.pdf-native-links a {
-  position: absolute;
-  inset: 0;
-  cursor: pointer;
-}
-
-.pdf-native-links a:hover,
-.pdf-native-links a:focus-visible {
-  background: color-mix(in oklab, var(--primary) 14%, transparent);
-  outline: 2px solid var(--ring);
-}
-
-.pdf-native-links a:active {
-  background: color-mix(in oklab, var(--primary) 24%, transparent);
-}
-
-[data-pdf-native-links][inert] .pdf-native-links section,
-[data-pdf-cursor-mode]:has(.pdf-text-layer:active) .pdf-native-links section {
-  pointer-events: none;
-}
-
-.pdf-text-layer :is(span, br) {
-  position: absolute;
-  color: transparent;
-  cursor: text;
-  white-space: pre;
-  transform-origin: 0 0;
-}
-
-/* Hand mode owns the pointer across the raster and PDF.js text layer alike. */
-[data-pdf-cursor-mode='hand'] .pdf-text-layer :is(span, br, .endOfContent) {
-  cursor: inherit;
-}
-
-.pdf-text-layer > :not(.markedContent),
-.pdf-text-layer .markedContent span:not(.markedContent) {
-  --font-height: 0;
-  --rotate: 0deg;
-  --scale-x: 1;
-  z-index: 1;
-  font-size: calc(var(--text-scale-factor) * var(--font-height));
-  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
-}
-
-.pdf-text-layer .markedContent {
-  display: contents;
-}
-
-.pdf-text-layer ::selection {
-  color: transparent;
-  background: color-mix(in oklab, var(--primary) 28%, transparent);
-}
-
-/* PDF.js inserts line-break and end-of-content sentinels to keep native browser selections inside
-   the visual text flow. The break itself must stay transparent or it paints stray vertical bars. */
-.pdf-text-layer br::selection {
-  background: transparent;
-}
-
-/* PDF.js emits standalone whitespace spans to preserve copied text. Keep them selectable so copy
-   semantics stay intact, but do not paint detached highlight blocks between adjacent fragments. */
-.pdf-text-layer .pdf-text-layer-whitespace::selection {
-  background: transparent;
-}
-
-.pdf-text-layer .endOfContent {
-  position: absolute;
-  display: block;
-  inset: 100% 0 0;
-  z-index: 0;
-  cursor: default;
-  user-select: none;
-}
-
-/* Marking mode advertises text selection across the page, including whitespace. */
-[data-pdf-cursor-mode='text-annotation'],
-[data-pdf-cursor-mode='text-annotation'] .pdf-text-layer .endOfContent {
-  cursor: text;
-}
-
-[data-pdf-cursor-mode='text-annotation'] [data-pdf-annotation-marker] {
-  cursor: pointer;
-}
-
-.pdf-text-layer.selecting .endOfContent {
-  top: 0;
-}
-
-/* Annotation controls sit after the text layer in DOM order. Hitting them during native
-   selection moves the endpoint past the page text, reversing backward drags. Let an active
-   text drag pass through overlays across this viewer; :active ends on release, so ordinary
-   annotation clicks and keyboard access remain available without another gesture state. */
-[data-pdf-cursor-mode]:has(.pdf-text-layer:active)
-  :is(
-    [data-pdf-bookmark-highlight],
-    [data-pdf-evidence-highlight],
-    [data-pdf-annotation-marker],
-    [data-pdf-area-remove]
-  ) {
-  pointer-events: none;
-}
-
-/* Full-document find uses the browser Highlight API over PDF.js' text mapping. */
-.pdf-text-layer::highlight(pdf-search-results) {
-  background-color: color-mix(in oklab, var(--primary) 17%, transparent);
-}
-
-.pdf-text-layer::highlight(pdf-search-current) {
-  background-color: color-mix(in oklab, var(--primary) 32%, transparent);
-  text-decoration: underline 0.1rem color-mix(in oklab, var(--primary) 75%, transparent);
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--danger-foreground);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --color-session-running: var(--session-running);
-  --color-session-waiting: var(--session-waiting);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-bg-10: var(--bg-10);
-  --color-bg-000: var(--bg-000);
-  --color-bg-200: var(--bg-200);
-  --color-bg-300: var(--bg-300);
-  --color-bg-400: var(--bg-400);
-  --color-border-200: hsl(var(--border-ink-channel) / 0.15);
-  --color-border-300: hsl(var(--border-ink-channel) / 0.2);
-  --color-border-100: hsl(var(--border-ink-channel));
-  --color-text-000: var(--text-000);
-  --color-text-100: var(--text-100);
-  --color-text-200: var(--text-200);
-  --color-text-300: var(--text-300);
-  --color-danger-000: var(--danger-000);
-  --color-danger-foreground: var(--danger-foreground);
-  --color-danger-900: var(--danger-900);
-  --color-warning-100: var(--warning-100);
-  --color-warning-900: var(--warning-900);
-  /* Settings-only categorical and status roles. These aliases preserve the established palette
-     while keeping feature components independent from raw Tailwind color names. */
-  --color-storage-artifacts: var(--color-sky-500);
-  --color-storage-compute: var(--color-indigo-500);
-  --color-storage-content: var(--color-teal-500);
-  --color-storage-literature: var(--color-orange-500);
-  --color-storage-delegation: var(--color-cyan-500);
-  --color-storage-runtime: var(--color-violet-500);
-  --color-storage-uploads: var(--color-amber-500);
-  --color-storage-notebooks: var(--color-emerald-500);
-  --color-storage-notebook-evidence: var(--color-indigo-500);
-  --color-storage-workspaces: var(--color-rose-500);
-  --color-status-success-surface: var(--color-emerald-100);
-  --color-status-success-foreground: var(--color-emerald-700);
-  --color-status-success-accent: var(--color-emerald-500);
-  --color-status-success-accent-foreground: var(--color-emerald-600);
-  --color-status-success-dark-surface: var(--color-emerald-950);
-  --color-status-success-dark-foreground: var(--color-emerald-400);
-  --color-status-failure-surface: var(--color-rose-100);
-  --color-status-failure-subtle: var(--color-rose-50);
-  --color-status-failure-border: var(--color-rose-200);
-  --color-status-failure-foreground: var(--color-rose-700);
-  --color-status-failure-accent: var(--color-rose-600);
-  --color-status-failure-strong: var(--color-rose-800);
-  --color-status-failure-dark-surface: var(--color-rose-950);
-  --color-status-failure-dark-border: var(--color-rose-800);
-  --color-status-failure-dark-foreground: var(--color-rose-400);
-  --color-status-failure-dark-emphasis: var(--color-rose-300);
-  --color-status-failure-dark-code: var(--color-rose-900);
-  --color-status-info-surface: var(--color-teal-100);
-  --color-status-info-foreground: var(--color-teal-700);
-  --color-status-info-dark-surface: var(--color-teal-950);
-  --color-status-info-dark-foreground: var(--color-teal-300);
-  --color-status-warning-surface: var(--color-amber-100);
-  --color-status-warning-foreground: var(--color-amber-800);
-  --color-status-warning-dark-surface: var(--color-amber-950);
-  --color-status-warning-dark-foreground: var(--color-amber-400);
-  --color-success-000: var(--success-000);
-  --color-diff-added-surface: var(--diff-added-surface);
-  --color-diff-added-highlight: var(--diff-added-highlight);
-  --color-diff-added-foreground: var(--diff-added-foreground);
-  --color-diff-removed-surface: var(--diff-removed-surface);
-  --color-diff-removed-highlight: var(--diff-removed-highlight);
-  --color-diff-removed-foreground: var(--diff-removed-foreground);
-  --color-syntax-keyword: var(--syntax-keyword);
-  --color-syntax-string: var(--syntax-string);
-  --color-syntax-number: var(--syntax-number);
-  --color-action-panel-toggle: var(--action-panel-toggle);
-  --color-surface-control-hover: var(--surface-control-hover);
-  --color-message-user-text: var(--message-user-text);
-  --color-mention-chip: var(--mention-chip);
-  --color-mention-chip-foreground: var(--mention-chip-foreground);
-  --color-skill-chip: var(--skill-chip);
-  --color-skill-chip-foreground: var(--skill-chip-foreground);
-  --color-path-chip: var(--path-chip);
-  --color-path-chip-foreground: var(--path-chip-foreground);
-  --color-rail-card-bg: hsl(var(--rail-card-bg));
-  /* Routed through var() so .dark can strengthen elevation — subtle black shadows vanish on dark
-     surfaces, so the dark theme uses higher-opacity values (defined in :root / .dark below). */
-  --shadow-card: var(--shadow-card-value);
-  --shadow-card-opaque: var(--shadow-card-opaque-value);
-  --shadow-menu: var(--shadow-menu-value);
-  --shadow-notice: var(--shadow-notice-value);
   --shadow-dialog: var(--shadow-dialog-value);
-  --shadow-sheet: var(--shadow-sheet-value);
-  --z-index-modal: 50;
-  --z-index-toast: 40;
-  --z-index-markdown-menu: 200;
-  --z-index-titlebar: 1000;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-:root {
-  color-scheme: light;
-  --radius: 0.5rem;
-  /* Portaled surfaces are positioned against the browser viewport rather than the content
-     wrapper. Keep a zero-height default so the same geometry works on non-Windows surfaces. */
-  --windows-titlebar-height: 0px;
-  /* dvh tracks mobile browser toolbars, so centered dialogs stay above the bottom toolbar. */
-  --windows-content-center-y: 50dvh;
-  --windows-content-max-height: calc(100svh - 2rem);
-  /* Light-theme elevation (referenced by the shadow-* utilities via @theme inline). */
-  --shadow-card-value: 0 0 0 1px rgb(10 10 10 / 0.06), 0 4px 24px rgb(10 10 10 / 0.04);
-  --shadow-card-opaque-value: 0 0 0 1px rgb(10 10 10 / 0.08), 0 8px 28px rgb(10 10 10 / 0.1);
-  --shadow-menu-value: 0 2px 8px rgb(0 0 0 / 0.08);
-  --shadow-notice-value: 0 2px 4px rgb(10 10 10 / 0.08), 0 6px 12px rgb(10 10 10 / 0.08);
-  --shadow-dialog-value: 0 8px 32px rgb(10 10 10 / 12%);
-  /* Ringless variant of the card elevation for surfaces that must not read as bordered. */
-  --shadow-sheet-value: 0 4px 24px rgb(10 10 10 / 0.04);
-  --bg-10: hsl(60 14% 99%);
-  --bg-000: hsl(0 0% 100%);
-  --bg-200: hsl(60 11% 95%);
-  --bg-300: hsl(45 12% 93%);
-  --bg-400: hsl(45 10% 88%);
-  --border-ink-channel: 60 2% 12%;
-  --text-000: hsl(0 0% 7%);
-  --text-100: var(--muted-foreground);
-  --text-200: hsl(43 3% 36%);
-  --text-300: hsl(43 3% 38%);
-  /* Standard ANSI roles follow the local color-scheme, not an ancestor .dark selector.
-     Soft backgrounds keep explicit SGR foreground/background pairs readable in either scheme. */
-  --notebook-ansi-30: light-dark(hsl(43 3% 20%), hsl(43 3% 78%));
-  --notebook-ansi-31: light-dark(hsl(0 65% 28%), hsl(0 65% 80%));
-  --notebook-ansi-32: light-dark(hsl(145 55% 24%), hsl(145 55% 78%));
-  --notebook-ansi-33: light-dark(hsl(35 65% 26%), hsl(35 65% 80%));
-  --notebook-ansi-34: light-dark(hsl(220 65% 32%), hsl(220 65% 82%));
-  --notebook-ansi-35: light-dark(hsl(280 50% 30%), hsl(280 50% 82%));
-  --notebook-ansi-36: light-dark(hsl(185 65% 24%), hsl(185 55% 78%));
-  --notebook-ansi-37: light-dark(hsl(43 3% 30%), hsl(43 3% 84%));
-  --notebook-ansi-90: light-dark(hsl(43 3% 32%), hsl(43 3% 82%));
-  --notebook-ansi-91: light-dark(hsl(0 65% 32%), hsl(0 65% 86%));
-  --notebook-ansi-92: light-dark(hsl(145 55% 24%), hsl(145 55% 84%));
-  --notebook-ansi-93: light-dark(hsl(35 65% 27%), hsl(35 65% 86%));
-  --notebook-ansi-94: light-dark(hsl(220 65% 36%), hsl(220 65% 88%));
-  --notebook-ansi-95: light-dark(hsl(280 50% 34%), hsl(280 50% 88%));
-  --notebook-ansi-96: light-dark(hsl(185 65% 24%), hsl(185 55% 84%));
-  --notebook-ansi-97: light-dark(hsl(43 3% 32%), hsl(43 3% 90%));
-  --notebook-ansi-bg-40: light-dark(hsl(43 3% 90%), hsl(43 3% 12%));
-  --notebook-ansi-bg-41: light-dark(hsl(0 35% 94%), hsl(0 35% 12%));
-  --notebook-ansi-bg-42: light-dark(hsl(145 35% 94%), hsl(145 35% 12%));
-  --notebook-ansi-bg-43: light-dark(hsl(35 35% 94%), hsl(35 35% 12%));
-  --notebook-ansi-bg-44: light-dark(hsl(220 35% 94%), hsl(220 35% 12%));
-  --notebook-ansi-bg-45: light-dark(hsl(280 35% 94%), hsl(280 35% 12%));
-  --notebook-ansi-bg-46: light-dark(hsl(185 35% 94%), hsl(185 35% 12%));
-  --notebook-ansi-bg-47: light-dark(hsl(43 3% 94%), hsl(43 3% 12%));
-  --notebook-ansi-bg-100: light-dark(hsl(43 3% 96%), hsl(43 3% 16%));
-  --notebook-ansi-bg-101: light-dark(hsl(0 35% 96%), hsl(0 35% 16%));
-  --notebook-ansi-bg-102: light-dark(hsl(145 35% 96%), hsl(145 35% 16%));
-  --notebook-ansi-bg-103: light-dark(hsl(35 35% 96%), hsl(35 35% 16%));
-  --notebook-ansi-bg-104: light-dark(hsl(220 35% 96%), hsl(220 35% 16%));
-  --notebook-ansi-bg-105: light-dark(hsl(280 35% 96%), hsl(280 35% 16%));
-  --notebook-ansi-bg-106: light-dark(hsl(185 35% 96%), hsl(185 35% 16%));
-  --notebook-ansi-bg-107: light-dark(hsl(43 3% 96%), hsl(43 3% 16%));
-  --rail-card-bg: 0 0% 100%;
-  --danger-000: hsl(0 45% 38%);
-  --danger-foreground: hsl(0 0% 100%);
-  --danger-900: hsl(0 55% 95%);
-  --warning-100: hsl(45 80% 90%);
-  --warning-900: hsl(32 65% 28%);
-  --success-000: hsl(145 45% 30%);
-  /* Version diffs keep semantic markers and body text above WCAG AA contrast on both row and
-     inline-highlight surfaces. */
-  --diff-added-surface: hsl(145 45% 92%);
-  --diff-added-highlight: hsl(145 45% 84%);
-  --diff-added-foreground: hsl(145 60% 24%);
-  --diff-removed-surface: hsl(0 55% 95%);
-  --diff-removed-highlight: hsl(0 50% 88%);
-  --diff-removed-foreground: hsl(0 55% 32%);
-  /* Notebook code highlighting: distinct blue/green/purple hues so keywords, strings, and numbers
-     read apart from plain text on the warm paper surface. */
-  --syntax-keyword: hsl(222 60% 46%);
-  --syntax-string: hsl(140 52% 32%);
-  --syntax-number: hsl(280 48% 48%);
-  --action-panel-toggle: hsl(0 0% 42%);
-  --surface-control-hover: hsl(38 20% 90%);
-  --message-user-text: hsl(0 0% 12%);
-  /* Green pill for composer artifact/upload `@` mention chips, distinct from the blue skill chip. */
-  --mention-chip: hsl(110 42% 90%);
-  --mention-chip-foreground: hsl(140 55% 30%);
-  /* Blue pill for composer skill `/` mention chips. */
-  --skill-chip: hsl(214 95% 90%);
-  --skill-chip-foreground: hsl(222 63% 47%);
-  /* Dark gray pill for linked-folder `@path:` mention chips, distinct from the green/blue ones. */
-  --path-chip: hsl(43 3% 32%);
-  --path-chip-foreground: hsl(60 14% 96%);
-  --always-black: 0 0% 0%;
-  --background: #fafaf8;
-  --foreground: #202321;
-  --card: #ffffff;
-  --card-foreground: #202321;
-  --popover: #ffffff;
-  --popover-foreground: #202321;
-  --primary: oklch(0.47 0.105 184);
-  --primary-foreground: oklch(0.985 0.008 180);
-  --secondary: #ececea;
-  --secondary-foreground: #202321;
-  --muted: #ececea;
-  --muted-foreground: hsl(90 3% 34%);
-  --accent: oklch(0.87 0.115 82);
-  --accent-foreground: oklch(0.2 0.03 62);
-  --destructive: oklch(0.52 0.19 25);
-  --chart-1: rgb(109 167 236);
-  --chart-2: rgb(88 176 133);
-  --chart-3: rgb(210 157 56);
-  --chart-4: rgb(178 132 229);
-  --chart-5: rgb(225 113 91);
-  --session-running: oklch(0.51 0.15 255);
-  --session-running-shimmer: rgb(255 255 255 / 78%);
-  --session-waiting: oklch(0.62 0.16 68);
-  --border: #dededa;
-  --input: #dededa;
-  --ring: oklch(0.58 0.11 184);
-}
-
-/* Dark theme: warm, low-chroma dark surfaces that keep the app's paper feel rather than a cold
-   pure-neutral gray. Activated by the `.dark` class on <html> (see @custom-variant above); every
-   token here overrides its :root light counterpart, so utilities like bg-background / text-foreground
-   flip automatically. Relative lightness ordering is preserved (bg-000 is the "raised" surface, the
-   bg-2/3/400 ramp gets progressively lighter for depth) so existing layering reads the same. */
-.dark {
-  color-scheme: dark;
-  /* Stronger, deeper shadows + a faint light ring so cards/menus read as raised against dark surfaces. */
-  --shadow-card-value: 0 0 0 1px rgb(0 0 0 / 0.5), 0 4px 24px rgb(0 0 0 / 0.45);
-  --shadow-card-opaque-value: 0 0 0 1px rgb(0 0 0 / 0.6), 0 8px 28px rgb(0 0 0 / 0.55);
-  --shadow-menu-value: 0 2px 8px rgb(0 0 0 / 0.5);
-  --shadow-notice-value: 0 2px 4px rgb(0 0 0 / 0.42), 0 6px 12px rgb(0 0 0 / 0.45);
-  --shadow-dialog-value: 0 8px 32px rgb(0 0 0 / 0.6);
-  --shadow-sheet-value: 0 4px 24px rgb(0 0 0 / 0.45);
-  --bg-10: hsl(60 3% 10%);
-  --bg-000: hsl(48 4% 15%);
-  --bg-200: hsl(50 3% 18%);
-  --bg-300: hsl(48 3% 22%);
-  --bg-400: hsl(46 3% 28%);
-  --border-ink-channel: 48 8% 82%;
-  --text-000: hsl(48 12% 92%);
-  --text-100: hsl(45 5% 80%);
-  --text-200: hsl(45 5% 76%);
-  --text-300: hsl(45 4% 72%);
-  --rail-card-bg: 48 4% 15%;
-  --danger-000: hsl(0 70% 72%);
-  --danger-foreground: hsl(0 30% 14%);
-  --danger-900: hsl(0 35% 20%);
-  --warning-100: hsl(45 45% 18%);
-  --warning-900: hsl(45 90% 62%);
-  --success-000: hsl(145 70% 72%);
-  --diff-added-surface: hsl(145 30% 19%);
-  --diff-added-highlight: hsl(145 28% 26%);
-  --diff-added-foreground: hsl(145 65% 78%);
-  --diff-removed-surface: hsl(0 30% 20%);
-  --diff-removed-highlight: hsl(0 28% 27%);
-  --diff-removed-foreground: hsl(0 65% 80%);
-  /* Brighter code-highlight hues so keywords/strings/numbers keep enough contrast on the dark surface. */
-  --syntax-keyword: hsl(215 75% 72%);
-  --syntax-string: hsl(140 45% 62%);
-  --syntax-number: hsl(280 60% 74%);
-  --action-panel-toggle: hsl(45 5% 68%);
-  --surface-control-hover: hsl(48 4% 24%);
-  --message-user-text: hsl(48 12% 92%);
-  --mention-chip: hsl(140 30% 22%);
-  --mention-chip-foreground: hsl(140 45% 72%);
-  --skill-chip: hsl(217 45% 26%);
-  --skill-chip-foreground: hsl(214 90% 80%);
-  /* Flipped for dark: a light gray pill with dark text keeps the `@path:` chip neutral against the
-     dark-green/dark-blue mention chips. */
-  --path-chip: hsl(48 6% 78%);
-  --path-chip-foreground: hsl(43 3% 18%);
-  --background: #1a1a18;
-  --foreground: #e8e6df;
-  --card: #26251f;
-  --card-foreground: #e8e6df;
-  --popover: #26251f;
-  --popover-foreground: #e8e6df;
-  --primary: oklch(0.72 0.1 184);
-  --primary-foreground: oklch(0.18 0.03 190);
-  --secondary: #33322b;
-  --secondary-foreground: #e8e6df;
-  --muted: #33322b;
-  --muted-foreground: hsl(45 5% 78%);
-  --accent: oklch(0.78 0.11 82);
-  --accent-foreground: oklch(0.2 0.03 62);
-  --destructive: oklch(0.76 0.15 25);
-  --chart-1: rgb(109 167 236);
-  --chart-2: rgb(88 176 133);
-  --chart-3: rgb(210 157 56);
-  --chart-4: rgb(178 132 229);
-  --chart-5: rgb(225 113 91);
-  --session-running: oklch(0.77 0.1 255);
-  --session-waiting: oklch(0.74 0.14 68);
-  --border: #3a3931;
-  --input: #3a3931;
-  --ring: oklch(0.66 0.1 184);
-}
-
-/* Muted mode colors from the approved Notebook access design. */
-@utility notebook-network-relaxed {
-  @apply border-emerald-200 bg-emerald-50 text-emerald-800;
-  @variant dark {
-    border-color: #495449;
-    background-color: #343f35;
-    color: #b1c7b8;
-  }
-}
-
-@utility notebook-network-strict {
-  @apply border-indigo-200 bg-indigo-50 text-indigo-800;
-  @variant dark {
-    border-color: #4c4c61;
-    background-color: #353542;
-    color: #c2c3df;
-  }
-}
-
 /* Keyboard focus must remain visible in forced colors and appear without a transition. */
 @utility keyboard-focus {
-  outline: 2px solid var(--ring);
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
   transition-property: none;
+}
+
+/* Small uppercase mono eyebrow, as on the website. */
+@utility mono-label {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+/* Tone surfaces: background, border and text from one token family. */
+@utility tone-conflict {
+  background-color: var(--conflict-bg);
+  border-color: var(--conflict-border);
+  color: var(--conflict-fg);
+}
+
+@utility tone-verify {
+  background-color: var(--verify-bg);
+  border-color: var(--verify-border);
+  color: var(--verify-fg);
+}
+
+@utility tone-insufficient {
+  background-color: var(--insuff-bg);
+  border-color: var(--insuff-border);
+  color: var(--insuff-fg);
+}
+
+@utility tone-amber {
+  background-color: var(--amber-bg);
+  border-color: var(--amber-border);
+  color: var(--amber-fg);
+}
+
+@utility tone-success {
+  background-color: var(--beta-bg);
+  border-color: var(--beta-border);
+  color: var(--beta-fg);
+}
+
+@utility tone-neutral {
+  background-color: var(--paper-subtle);
+  border-color: var(--hairline);
+  color: var(--ink-muted);
+}
+
+/* Badge shape shared by finding states and session status, as on the website. */
+@utility tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-width: 1px;
+  border-radius: 0.25rem;
+  padding: 0.0625rem 0.375rem;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.5;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 @layer base {
@@ -785,7 +201,7 @@ html[data-windows-titlebar] .windows-app-content :is(.min-h-svh, .min-h-screen) 
   *::before,
   *::after {
     box-sizing: border-box;
-    letter-spacing: 0;
+    border-color: var(--hairline);
   }
 
   :focus-visible {
@@ -796,35 +212,23 @@ html[data-windows-titlebar] .windows-app-content :is(.min-h-svh, .min-h-screen) 
   body,
   #root {
     min-height: 100dvh;
-    @apply bg-bg-10;
+    background-color: var(--paper);
   }
 
   body {
-    @apply bg-bg-10 text-foreground;
     margin: 0;
     overflow: hidden;
-    font-family:
-      Inter,
-      ui-sans-serif,
-      system-ui,
-      -apple-system,
-      BlinkMacSystemFont,
-      'Segoe UI',
-      sans-serif;
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-feature-settings: 'cv11', 'ss01';
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
-  html,
-  body {
-    overflow-x: clip;
-    /* Remote phone sessions: no rubber-band drag of the shell and no pull-to-refresh reload. */
-    overscroll-behavior: none;
-  }
-
-  html {
-    -webkit-tap-highlight-color: transparent;
+  ::selection {
+    background-color: var(--amber-bg);
+    color: var(--ink);
   }
 
   button,
@@ -834,943 +238,25 @@ html[data-windows-titlebar] .windows-app-content :is(.min-h-svh, .min-h-screen) 
   select {
     font: inherit;
   }
+
+  /* Native selects keep their platform menu but draw a quiet chevron in the ink-muted tone. */
+  select {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235c5852' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-position: right 0.5rem center;
+    background-repeat: no-repeat;
+    background-size: 0.875rem;
+  }
+
+  .dark select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23aba69d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  }
 }
 
+/* Thin, quiet scrollbars on the desktop surfaces. */
 @layer components {
-  @keyframes pdf-translation-content-expand {
-    from {
-      height: 0;
-    }
-    to {
-      height: var(--radix-collapsible-content-height);
-    }
-  }
-
-  @keyframes pdf-translation-content-collapse {
-    from {
-      height: var(--radix-collapsible-content-height);
-    }
-    to {
-      height: 0;
-    }
-  }
-
-  .pdf-translation-collapsible-content[data-state='open'] {
-    animation: pdf-translation-content-expand 180ms ease-out;
-  }
-
-  .pdf-translation-collapsible-content[data-state='closed'] {
-    animation: pdf-translation-content-collapse 150ms ease-in;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .pdf-translation-collapsible-content {
-      animation: none;
-    }
-  }
-
-  @keyframes package-setup-nudge {
-    0%,
-    60%,
-    100% {
-      transform: translateX(0);
-    }
-    30% {
-      transform: translateX(3px);
-    }
-  }
-
-  @keyframes literature-review-cta-attention-bounce {
-    0%,
-    100% {
-      transform: translateY(0);
-    }
-    40% {
-      transform: translateY(-0.25rem);
-    }
-  }
-
-  /* A finite discovery cue for the scoped review entry; the session flag prevents repeat motion. */
-  .literature-review-cta[data-attention='true'] .literature-review-cta__mark {
-    animation: literature-review-cta-attention-bounce 500ms cubic-bezier(0.28, 0.84, 0.42, 1) 700ms
-      both;
-  }
-
-  /* Settings quick-search jump target: a --primary ring held off the content by an offset gap,
-     with scroll breathing room. The animation holds the ring, then fades it to transparent in the
-     last 200ms; JS only needs the removal timer afterwards. */
-  .settings-search-highlight {
-    border-radius: 8px;
-    outline: 2px solid var(--primary);
-    outline-offset: 4px;
-    scroll-margin-block: 16px;
-    animation: settings-search-highlight-out 1600ms ease-out forwards;
-  }
-
-  @keyframes settings-search-highlight-out {
-    0%,
-    87.5% {
-      outline-color: var(--primary);
-    }
-    100% {
-      outline-color: transparent;
-    }
-  }
-
-  .managed-version-diff-markdown :is(li, td, th):has(> [data-managed-diff-marker='added']),
-  .managed-version-diff-markdown :is(li, td, th):has(> p > [data-managed-diff-marker='added']) {
-    color: var(--diff-added-foreground);
-    font-weight: 500;
-    text-decoration: none;
-  }
-
-  .managed-version-diff-markdown :is(li, td, th):has(> [data-managed-diff-marker='removed']),
-  .managed-version-diff-markdown :is(li, td, th):has(> p > [data-managed-diff-marker='removed']) {
-    color: var(--diff-removed-foreground);
-    text-decoration: line-through;
-  }
-
-  @keyframes composer-specialist-color-in {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
-  }
-
-  /* Match the composer edge to the selected Specialist avatar with one quiet color fade. */
-  .composer-specialist-color-in {
-    position: absolute;
-    z-index: 2;
-    inset: 0;
-    border-width: 2px;
-    border-style: solid;
-    border-radius: inherit;
-    pointer-events: none;
-    animation: composer-specialist-color-in 480ms ease-out both;
-  }
-
-  /* Theme-independent edge treatment for compact horizontal navigation and chip rails. */
-  .scroll-fade-x {
-    -webkit-mask-image: var(--scroll-fade-x-mask, none);
-    mask-image: var(--scroll-fade-x-mask, none);
-    mask-repeat: no-repeat;
-    mask-size: 100% 100%;
-  }
-
-  .scroll-fade-x[data-scroll-fade='left'] {
-    --scroll-fade-x-mask: linear-gradient(to right, transparent, hsl(var(--always-black)) 2.5rem);
-  }
-
-  .scroll-fade-x[data-scroll-fade='right'] {
-    --scroll-fade-x-mask: linear-gradient(
-      to right,
-      hsl(var(--always-black)) calc(100% - 2.5rem),
-      transparent
-    );
-  }
-
-  .scroll-fade-x[data-scroll-fade='both'] {
-    --scroll-fade-x-mask: linear-gradient(
-      to right,
-      transparent,
-      hsl(var(--always-black)) 2.5rem,
-      hsl(var(--always-black)) calc(100% - 2.5rem),
-      transparent
-    );
-  }
-
-  /* Edge fades must not erase a keyboard-focused chip or its outline. */
-  .scroll-fade-x:has(:focus-visible) {
-    -webkit-mask-image: none;
-    mask-image: none;
-  }
-
-  /* Keep scrollbars available without letting idle tracks compete with the content. */
-  .scrollbar-auto-hide {
-    scrollbar-color: transparent transparent;
+  .scroll-quiet {
     scrollbar-width: thin;
+    scrollbar-color: var(--hairline-strong) transparent;
   }
-
-  .scrollbar-auto-hide:hover,
-  .scrollbar-auto-hide:focus-within {
-    scrollbar-color: color-mix(in srgb, var(--border) 72%, transparent) transparent;
-  }
-
-  .scrollbar-auto-hide::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  .scrollbar-auto-hide::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .scrollbar-auto-hide::-webkit-scrollbar-thumb {
-    border: 1px solid transparent;
-    border-radius: 9999px;
-    background: transparent;
-    background-clip: padding-box;
-  }
-
-  .scrollbar-auto-hide:hover::-webkit-scrollbar-thumb,
-  .scrollbar-auto-hide:focus-within::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--border) 72%, transparent);
-  }
-
-  /* The transcript already has explicit scroll-to-end affordances; keep its native bar out of view. */
-  .scrollbar-message,
-  .scrollbar-message:hover,
-  .scrollbar-message:focus-within {
-    scrollbar-color: transparent transparent;
-  }
-
-  .scrollbar-message::-webkit-scrollbar-thumb,
-  .scrollbar-message:hover::-webkit-scrollbar-thumb,
-  .scrollbar-message:focus-within::-webkit-scrollbar-thumb {
-    background: transparent;
-  }
-
-  .scrollbar-auto-hide > [data-slot='scroll-area-scrollbar'] {
-    transition: opacity 160ms ease;
-  }
-
-  .scrollbar-auto-hide > [data-slot='scroll-area-scrollbar'][data-state='hidden'] {
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .scrollbar-auto-hide:focus-within > [data-slot='scroll-area-scrollbar'][data-state='hidden'] {
-    opacity: 1;
-    pointer-events: auto;
-  }
-
-  /* Include hybrid devices: a mouse can be primary while a touchscreen is also available. */
-  @media (hover: none), (any-pointer: coarse) {
-    .scrollbar-auto-hide:not(.scrollbar-message) {
-      scrollbar-color: color-mix(in srgb, var(--border) 60%, transparent) transparent;
-    }
-
-    .scrollbar-auto-hide:not(.scrollbar-message)::-webkit-scrollbar-thumb {
-      background: color-mix(in srgb, var(--border) 60%, transparent);
-    }
-
-    /* ScrollBar's forceMount does not force its Thumb: Radix's separate Thumb Presence
-       still requires hasThumb, so a mounted thumb remains an overflow signal. */
-    .scrollbar-auto-hide:not(.scrollbar-message)
-      > [data-slot='scroll-area-scrollbar'][data-state='hidden']:has(
-        [data-slot='scroll-area-thumb']
-      ) {
-      opacity: 0.65;
-      pointer-events: auto;
-    }
-  }
-
-  /*
-   * Radix ScrollArea wraps content in display:table / min-width:100%, which lets
-   * long unbroken strings expand past the resizable panel. Force a normal block.
-   */
-  [data-slot='scroll-area-viewport'] {
-    @apply min-w-0!;
-
-    & > div {
-      @apply block! w-full min-w-0 max-w-full!;
-    }
-  }
-
-  /* Running title sweep and completed-card dismiss affordance. */
-  @keyframes home-session-running-shimmer {
-    0%,
-    62%,
-    100% {
-      opacity: 0;
-      transform: translateX(-180%) skewX(-18deg);
-    }
-    70% {
-      opacity: 1;
-    }
-    86% {
-      opacity: 0;
-      transform: translateX(430%) skewX(-18deg);
-    }
-  }
-
-  .home-session-title-running {
-    position: relative;
-    isolation: isolate;
-  }
-
-  .home-session-title-running::after {
-    position: absolute;
-    inset-block: -0.15rem;
-    inset-inline-start: 0;
-    width: 28%;
-    background: linear-gradient(90deg, transparent, var(--session-running-shimmer), transparent);
-    content: '';
-    pointer-events: none;
-    animation: home-session-running-shimmer 7.2s cubic-bezier(0.65, 0, 0.35, 1) infinite;
-  }
-
-  @keyframes update-reminder-orbit-run {
-    0% {
-      opacity: 0;
-      transform: rotate(-80deg);
-    }
-    10%,
-    86% {
-      opacity: 1;
-    }
-    100% {
-      opacity: 0;
-      transform: rotate(640deg);
-    }
-  }
-
-  /* Radix owns positioning and presence; animate only the anchored content. Popovers opt in. */
-  .hover-bubble {
-    transform-origin: var(--radix-popover-content-transform-origin);
-  }
-
-  .hover-bubble:is([data-state='open'], [data-state='delayed-open']):where(
-      :not([data-skip-entry-animation='true'])
-    ) {
-    animation: hover-bubble-enter 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-
-  /* Close immediately: outgoing previews must not overlap the next card or retain a Radix layer. */
-  .hover-bubble[data-state='closed'] {
-    pointer-events: none;
-  }
-
-  @keyframes hover-bubble-enter {
-    from {
-      opacity: 0;
-      transform: scale(0.9);
-    }
-    to {
-      opacity: 1;
-      transform: scale(1);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .hover-bubble:is([data-state]) {
-      animation: none;
-    }
-  }
-
-  /* Key only the content to its owner's phase: focus and the button hit target survive swaps. */
-  .button-feedback {
-    display: inline-flex;
-    min-width: 0;
-    max-width: 100%;
-    align-items: center;
-    justify-content: inherit;
-    gap: inherit;
-    animation: button-feedback-enter 180ms ease-out;
-  }
-
-  @keyframes button-feedback-enter {
-    from {
-      opacity: 0;
-      transform: translateY(3px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  .message-bell-ring {
-    transform-origin: 50% 15%;
-    animation: message-bell-ring 620ms ease-out;
-  }
-
-  @keyframes message-bell-ring {
-    0%,
-    100% {
-      transform: rotate(0);
-    }
-    18% {
-      transform: rotate(-16deg);
-    }
-    38% {
-      transform: rotate(12deg);
-    }
-    58% {
-      transform: rotate(-7deg);
-    }
-    76% {
-      transform: rotate(3deg);
-    }
-  }
-
-  .message-bell-dot-pop {
-    animation: message-bell-dot-pop 300ms ease-out;
-  }
-
-  @keyframes message-bell-dot-pop {
-    0% {
-      opacity: 0.5;
-      transform: scale(0.4);
-    }
-    60% {
-      opacity: 1;
-      transform: scale(1.25);
-    }
-    100% {
-      transform: scale(1);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .message-bell-ring,
-    .message-bell-dot-pop {
-      animation: none;
-    }
-  }
-
-  /* A label reveal is presentation, not a second activation or a disclosure. */
-  .update-action-label {
-    display: grid;
-    grid-template-columns: 0fr;
-    opacity: 0;
-    transition:
-      grid-template-columns 200ms ease-out,
-      opacity 150ms ease-out;
-  }
-
-  .update-action-label > span {
-    min-width: 0;
-    overflow: hidden;
-  }
-
-  .update-reminder:is(:hover, :focus-visible, [data-state='downloading'], [data-state='error'])
-    .update-action-label {
-    grid-template-columns: 1fr;
-    opacity: 1;
-  }
-
-  @media (hover: none), (pointer: coarse) {
-    .update-action-label {
-      grid-template-columns: 1fr;
-      opacity: 1;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .button-feedback {
-      animation: none;
-    }
-    .button-feedback .animate-spin {
-      /* Older controls lack motion-reduce utilities; override the higher utilities layer. */
-      animation: none !important;
-    }
-    .update-action-label {
-      transition: none;
-    }
-  }
-
-  @keyframes update-reminder-sheen-pass {
-    0%,
-    8% {
-      opacity: 0;
-      transform: translateX(-135%) skewX(-18deg);
-    }
-    18%,
-    68% {
-      opacity: 0.88;
-    }
-    88%,
-    100% {
-      opacity: 0;
-      transform: translateX(245%) skewX(-18deg);
-    }
-  }
-
-  @keyframes update-reminder-mark-wiggle {
-    0%,
-    12%,
-    72%,
-    100% {
-      transform: rotate(0) scale(1);
-    }
-    20%,
-    40%,
-    60% {
-      transform: rotate(-11deg) scale(1.06);
-    }
-    30%,
-    50%,
-    68% {
-      transform: rotate(11deg) scale(1.06);
-    }
-    82% {
-      transform: rotate(0) scale(1.1);
-    }
-  }
-
-  /* One finite attention cue: surface light → exterior orbit → icon wiggle. */
-  .update-reminder {
-    --update-reminder-gradient-start: color-mix(
-      in srgb,
-      var(--color-session-running) 15%,
-      transparent
-    );
-    --update-reminder-gradient-end: color-mix(in srgb, var(--color-accent) 18%, transparent);
-    --update-reminder-sheen-soft: color-mix(
-      in srgb,
-      var(--color-primary-foreground) 12%,
-      transparent
-    );
-    --update-reminder-sheen-warm: color-mix(in srgb, var(--color-accent) 58%, transparent);
-    --update-reminder-sheen-cool: color-mix(in srgb, var(--color-session-running) 34%, transparent);
-    --update-reminder-inner-edge: color-mix(
-      in srgb,
-      var(--color-primary-foreground) 16%,
-      transparent
-    );
-    --update-reminder-orbit-edge: color-mix(in srgb, var(--color-session-running) 20%, transparent);
-    --update-reminder-orbit-tail: color-mix(in srgb, var(--color-session-running) 42%, transparent);
-    --update-reminder-orbit-head: color-mix(
-      in srgb,
-      var(--color-session-running) 90%,
-      var(--color-primary-foreground)
-    );
-    overflow: visible;
-  }
-
-  .update-reminder:is([data-state='available'], [data-state='ready']) {
-    background-image: linear-gradient(
-      110deg,
-      var(--update-reminder-gradient-start),
-      transparent 44%,
-      var(--update-reminder-gradient-end)
-    );
-    box-shadow: inset 0 0.0625rem 0 var(--update-reminder-inner-edge);
-  }
-
-  .update-reminder-attention {
-    position: absolute;
-    z-index: 5;
-    inset: -0.125rem;
-    border-radius: 0.5rem;
-    pointer-events: none;
-  }
-
-  .update-reminder-sheen {
-    position: absolute;
-    inset: 0.25rem;
-    overflow: hidden;
-    border-radius: 0.25rem;
-  }
-
-  .update-reminder-sheen::after {
-    position: absolute;
-    inset-block: 0;
-    left: 0;
-    width: 48%;
-    border-radius: inherit;
-    background: linear-gradient(
-      105deg,
-      transparent,
-      var(--update-reminder-sheen-soft) 28%,
-      var(--update-reminder-sheen-warm) 48%,
-      var(--update-reminder-sheen-cool) 66%,
-      transparent
-    );
-    content: '';
-    opacity: 0;
-    transform: translateX(-135%) skewX(-18deg);
-    animation: update-reminder-sheen-pass 1.4s cubic-bezier(0.4, 0, 0.2, 1) both;
-  }
-
-  .update-reminder-orbit {
-    position: absolute;
-    z-index: 6;
-    inset: 0;
-    overflow: hidden;
-    padding: 0.0625rem;
-    border-radius: inherit;
-    background: var(--update-reminder-orbit-edge);
-    -webkit-mask:
-      linear-gradient(#000 0 0) content-box,
-      linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
-  }
-
-  .update-reminder-orbit::before {
-    position: absolute;
-    inset: -100%;
-    background: conic-gradient(
-      from 0deg,
-      transparent 0deg 276deg,
-      var(--update-reminder-orbit-tail) 308deg,
-      var(--update-reminder-orbit-head) 328deg,
-      transparent 344deg 360deg
-    );
-    content: '';
-    opacity: 0;
-    transform: rotate(-80deg);
-    animation: update-reminder-orbit-run 1.8s cubic-bezier(0.65, 0, 0.35, 1) both;
-  }
-
-  .update-reminder-mark {
-    position: relative;
-    z-index: 10;
-    display: inline-grid;
-    width: 1.125rem;
-    height: 1.125rem;
-    flex: 0 0 1.125rem;
-    place-items: center;
-  }
-
-  .update-reminder-attention ~ .update-reminder-mark > svg {
-    transform-origin: center;
-    animation: update-reminder-mark-wiggle 1.4s cubic-bezier(0.4, 0, 0.2, 1) both;
-  }
-
-  .update-reminder-status-dot {
-    position: absolute;
-    z-index: 30;
-    top: -0.125rem;
-    right: -0.125rem;
-    width: 0.375rem;
-    height: 0.375rem;
-    border: 0.0625rem solid var(--color-primary-foreground);
-    border-radius: 999px;
-    background: var(--color-accent);
-    box-shadow: 0 0 0 0.0625rem var(--color-primary);
-    pointer-events: none;
-  }
-
-  .update-reminder:disabled .update-reminder-orbit::before,
-  .update-reminder:disabled .update-reminder-sheen::after,
-  .update-reminder:disabled .update-reminder-mark > svg {
-    animation: none;
-  }
-
-  .update-reminder:disabled .update-reminder-attention {
-    display: none;
-  }
-
-  .home-session-dismiss {
-    opacity: 1;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .home-session-dismiss {
-      opacity: 0;
-    }
-
-    .home-session-card:hover .home-session-dismiss,
-    .home-session-card:focus-within .home-session-dismiss {
-      opacity: 1;
-    }
-  }
-
-  /* Indeterminate install progress bar: a short segment sweeping left→right while a shelled
-   * installer (npm/official) streams output with no byte total to report. */
-  @keyframes install-progress-indeterminate {
-    0% {
-      transform: translateX(-100%);
-    }
-    100% {
-      transform: translateX(400%);
-    }
-  }
-
-  .install-progress-indeterminate {
-    animation: install-progress-indeterminate 1.2s ease-in-out infinite;
-  }
-
-  @keyframes pdf-scan-sweep {
-    0%,
-    100% {
-      transform: translateY(-16px);
-    }
-    50% {
-      transform: translateY(24px);
-    }
-  }
-
-  @keyframes pdf-scan-text-reveal {
-    0%,
-    100% {
-      opacity: 0.2;
-    }
-    35%,
-    65% {
-      opacity: 0.65;
-    }
-  }
-
-  .pdf-scan-beam {
-    animation: pdf-scan-sweep 2.8s ease-in-out infinite;
-  }
-
-  .pdf-scan-text > path {
-    opacity: 0.45;
-    animation: pdf-scan-text-reveal 2.8s ease-in-out infinite;
-  }
-
-  .pdf-scan-text > path:nth-child(2) {
-    animation-delay: 0.2s;
-  }
-
-  .pdf-scan-text > path:nth-child(3) {
-    animation-delay: 0.4s;
-  }
-
-  .pdf-scan-text > path:nth-child(4) {
-    animation-delay: 0.6s;
-  }
-
-  @keyframes open-science-thinking-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @keyframes open-science-thinking-breathe {
-    0%,
-    100% {
-      opacity: 0.55;
-      transform: scale(0.82);
-    }
-    45% {
-      opacity: 0.95;
-      transform: scale(1.08);
-    }
-  }
-
-  @keyframes open-science-thinking-orbit {
-    0%,
-    100% {
-      opacity: calc(var(--os-dot-alpha) * 0.48);
-      transform: rotate(var(--os-dot-angle)) translateX(calc(18px * var(--os-dot-distance) * 0.72))
-        scale(0.72);
-    }
-    44% {
-      opacity: var(--os-dot-alpha);
-      transform: rotate(var(--os-dot-angle)) translateX(calc(18px * var(--os-dot-distance)))
-        scale(1);
-    }
-  }
-
-  @keyframes scroll-indicator-wave {
-    0%,
-    60%,
-    100% {
-      transform: translateY(0);
-    }
-
-    30% {
-      transform: translateY(-3px);
-    }
-  }
-
-  .open-science-thinking-indicator {
-    position: relative;
-    width: 18px;
-    height: 18px;
-    flex: 0 0 18px;
-    color: currentColor;
-    animation: open-science-thinking-spin 3.8s linear infinite;
-  }
-
-  .open-science-thinking-indicator::before {
-    position: absolute;
-    inset: 28%;
-    border-radius: 999px;
-    background: currentColor;
-    content: '';
-    transform-origin: center;
-    animation: open-science-thinking-breathe 1.8s ease-in-out infinite;
-  }
-
-  .open-science-thinking-indicator__dot {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: calc(18px * var(--os-dot-radius));
-    height: calc(18px * var(--os-dot-radius));
-    margin-top: calc(18px * var(--os-dot-radius) / -2);
-    margin-left: calc(18px * var(--os-dot-radius) / -2);
-    border-radius: 999px;
-    background: currentColor;
-    opacity: var(--os-dot-alpha);
-    transform: rotate(var(--os-dot-angle)) translateX(calc(18px * var(--os-dot-distance)));
-    animation: open-science-thinking-orbit 1.8s ease-in-out infinite;
-    animation-delay: var(--os-dot-delay);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .pdf-scan-beam,
-    .pdf-scan-text > path {
-      animation: none;
-    }
-
-    .literature-review-cta[data-attention='true'] .literature-review-cta__mark {
-      animation: none;
-    }
-
-    .composer-specialist-color-in {
-      animation: none;
-      opacity: 1;
-    }
-
-    .home-session-title-running::after {
-      animation: none;
-      display: none;
-    }
-
-    .update-reminder-attention {
-      display: none;
-    }
-
-    .update-reminder:is([data-state='available'], [data-state='ready'])
-      .update-reminder-mark
-      > svg {
-      animation: none;
-      opacity: 1;
-      transform: none;
-    }
-
-    .open-science-thinking-indicator,
-    .open-science-thinking-indicator::before,
-    .open-science-thinking-indicator__dot {
-      animation: none;
-    }
-  }
-}
-
-/* Installed resources share a responsive grid and a stable management footer. */
-@layer components {
-  .resource-installed-grid {
-    @apply grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-3;
-  }
-
-  .resource-installed-card {
-    @apply relative flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-4 text-card-foreground transition-colors hover:border-foreground/20 focus-within:border-foreground/20 motion-reduce:transition-none;
-  }
-
-  /* Give the detail target the card's padding while keeping nested actions independent. */
-  .resource-installed-card > [data-slot='resource-row-content'] {
-    @apply -m-4 p-4;
-  }
-
-  .resource-installed-card[data-selecting='true']
-    [data-slot='resource-row-content']
-    > :first-child {
-    @apply pr-6;
-  }
-
-  .resource-card-selection {
-    @apply absolute inset-0 z-10 cursor-pointer rounded-[inherit] focus-within:ring-2 focus-within:ring-ring has-[:disabled]:cursor-default;
-  }
-
-  .resource-installed-actions {
-    @apply mt-auto flex min-h-11 flex-wrap items-center gap-2 border-t border-border pt-3;
-  }
-}
-
-/* Card identities use the catalog size without changing avatars in other surfaces. */
-@layer utilities {
-  .resource-installed-card[data-selected='true'],
-  .resource-marketplace-card[data-selected='true'] {
-    @apply border-primary bg-primary/5 ring-1 ring-primary/20;
-  }
-
-  .resource-installed-card [data-appearance-state],
-  .resource-installed-card [data-avatar-size='md'] {
-    @apply size-10;
-  }
-
-  .resource-installed-card [data-avatar-size='md'] [data-specialist-icon] {
-    @apply size-5;
-  }
-}
-
-/* Image editing keeps its tools and prompt as floating surfaces within one canvas. */
-.image-edit-studio {
-  container-type: inline-size;
-  background-image: radial-gradient(
-    color-mix(in srgb, var(--color-border-300) 38%, transparent) 0.65px,
-    transparent 0.65px
-  );
-  background-size: 18px 18px;
-}
-
-.image-edit-dock[data-collapsed='true'] {
-  width: fit-content;
-  max-width: calc(100% - 1.5rem);
-}
-
-/* Tools belong to the image, not the pane header. Labels remain available as tooltips. */
-.image-edit-studio .image-edit-tool-label {
-  display: none;
-}
-.image-edit-studio .image-edit-tool {
-  width: 2rem;
-  padding-inline: 0;
-}
-.image-edit-selection {
-  outline: 1px solid transparent;
-  outline-offset: -1px;
-  transition: outline-color 120ms ease;
-}
-.image-edit-selection[data-hovered='true'] {
-  outline-color: color-mix(in srgb, var(--color-primary) 35%, transparent);
-}
-.image-edit-selection[data-selected='true'] {
-  outline-color: color-mix(in srgb, var(--color-primary) 80%, transparent);
-}
-@media (prefers-reduced-motion: reduce) {
-  .image-edit-selection {
-    transition: none;
-  }
-}
-
-.image-edit-entry-outline {
-  outline: 1px solid transparent;
-  outline-offset: -1px;
-}
-.image-edit-entry-outline[data-hovered='true'] {
-  outline: 2px solid color-mix(in srgb, var(--color-primary) 80%, transparent);
-}
-.image-edit-entry:focus-visible > .image-edit-entry-outline {
-  outline: 2px solid var(--color-primary);
-}
-
-.image-edit-entry-action {
-  visibility: hidden;
-}
-.image-edit-entry[data-hovered='true'] > .image-edit-entry-action,
-.image-edit-entry:focus-within > .image-edit-entry-action {
-  visibility: visible;
-}
-.image-edit-entry:focus-within > .image-edit-entry-outline {
-  outline: 2px solid var(--color-primary);
-}
-@media (hover: none) {
-  .image-edit-entry-action {
-    visibility: visible;
-  }
-}
-
-/* Keep a long line at its target width while the panel reveals it. In the
-   variables view only the primary column's share of the width change applies.
-   Round both widths alike so a flex subpixel cannot trigger a second text layout. */
-.notebook-large-text-output {
-  width: var(
-    --notebook-output-drag-width,
-    round(
-      nearest,
-      100% + var(--notebook-opening-extra-width, 0px) * var(--notebook-output-pane-share, 1),
-      1px
-    )
-  );
 }

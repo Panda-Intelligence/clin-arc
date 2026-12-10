@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/utils'
+import { controlClass } from '@/components/ui/field'
 import { StudyReferenceLink } from './StudyReferenceLink'
 import { Button } from '@/components/ui/button'
 import { ErrorNotice } from '@/components/error-notice'
@@ -105,7 +107,7 @@ export function EcoaCatalogPicker({ entries, onEntriesChange, onAdd }: Props): R
         <label>
           {t('Reported permission')}
           <select
-            className="block rounded border p-2"
+            className={cn(controlClass, 'mt-1 block h-8 w-auto cursor-pointer pr-7')}
             value={filters.permission}
             onChange={(e) =>
               setFilters({ ...filters, permission: e.target.value as EcoaFilter['permission'] })
@@ -125,7 +127,7 @@ export function EcoaCatalogPicker({ entries, onEntriesChange, onAdd }: Props): R
       {results.map((item) => {
         const key = JSON.stringify([item.id, item.version])
         return (
-          <article key={key} className="grid gap-2 rounded-md border border-border p-3">
+          <article key={key} className="grid gap-2 rounded-lg bg-paper-subtle p-4">
             <div>
               <strong>{item.name}</strong> · {item.concept} ·{' '}
               {permissionOptions[item.reportedPermission]}
