@@ -313,19 +313,29 @@ def is_allowed_hardware_line(ln: str) -> bool:
     return False
 
 
-def session_exists() -> bool:
+def probe_session_state() -> str:
+    """
+    Queries Colab server for SESSION_NAME and distinguishes:
+      - "ALIVE": session exists on server with allowed hardware
+      - "GONE": server explicitly responded (rc==0) without this session (or undersized hardware stopped)
+      - "UNKNOWN": transient network/proxy/CLI failure (rc!=0); do NOT declare preempted
+    """
     rc, out = colab_cmd(["sessions"], timeout=45)
     if rc != 0:
-        return False
+        return "UNKNOWN"
     for ln in out.splitlines():
         if f"[{SESSION_NAME}]" in ln:
             if is_allowed_hardware_line(ln):
-                return True
+                return "ALIVE"
             allowed_desc = " / ".join(" ".join(s) for s in ALLOWED_SPECS)
             log(f"Rejecting undersized `{SESSION_NAME}` hardware ({ln.strip()}); stopping immediately to enforce {allowed_desc} only!")
             colab_cmd(["stop", "-s", SESSION_NAME], timeout=90)
-            return False
-    return False
+            return "GONE"
+    return "GONE"
+
+
+def session_exists() -> bool:
+    return probe_session_state() == "ALIVE"
 
 
 def stop_session_safe() -> None:
@@ -519,6 +529,7 @@ def stream_persistent_keepalive(stop_on_done: bool = True) -> tuple[str, float]:
         )
         final_payload = None
         watchdog_tripped = False
+        saw_not_found = False
         assert proc.stdout is not None
         line_q: queue.Queue[str | None] = queue.Queue()
 
@@ -567,7 +578,10 @@ def stream_persistent_keepalive(stop_on_done: bool = True) -> tuple[str, float]:
                 except Exception:
                     pass
                 continue
-            consecutive_ws_drops = 0
+            if f"Session '{SESSION_NAME}' not found" in ln:
+                saw_not_found = True
+            if ln.startswith("[HB_35B]"):
+                consecutive_ws_drops = 0
             log(ln)
 
         rc = proc.wait()
@@ -592,17 +606,28 @@ def stream_persistent_keepalive(stop_on_done: bool = True) -> tuple[str, float]:
             )
             return "CRASHED", elapsed_min
 
-        restore_session_if_pruned()
         if watchdog_tripped:
+            restore_session_if_pruned()
             restart_remote_kernel_safe("silence watchdog cleared wedged keepalive cell")
+        elif not saw_not_found:
+            restore_session_if_pruned()
+
         consecutive_ws_drops += 1
-        log(f"Keepalive stream disconnected (rc={rc}, drop={consecutive_ws_drops}/5); verifying session & re-attaching in 4s...")
-        if consecutive_ws_drops >= 5:
-            if not session_exists():
+        log(f"Keepalive stream disconnected (rc={rc}, drop={consecutive_ws_drops}/5, not_found={saw_not_found}); verifying session...")
+        if saw_not_found or consecutive_ws_drops >= 5:
+            state = probe_session_state()
+            if state == "GONE":
                 SESS_BACKUP.unlink(missing_ok=True)
-                log("Session confirmed preempted/gone on Colab.")
+                log("Session confirmed preempted/gone on Colab; returning to GPU provisioning loop to auto-resume from HF.")
                 return "PREEMPTED", elapsed_min
-            consecutive_ws_drops = 0
+            if state == "ALIVE":
+                restore_session_if_pruned()
+                consecutive_ws_drops = 0
+                log("Session confirmed ALIVE on Colab server; re-attaching keepalive in 4s...")
+            else:
+                log("Colab session probe inconclusive (transient network/proxy error); preserving backup and retrying in 12s...")
+                time.sleep(12)
+                continue
         time.sleep(4)
 
 

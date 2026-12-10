@@ -203,6 +203,33 @@ class TestOrchestratorNextGenControls(unittest.TestCase):
         self.assertEqual(args.mode, "v1")
         self.assertEqual(args.silence_timeout, 90.0)
 
+    def test_keepalive_detects_preempted_session_even_when_cli_prints_not_found(self) -> None:
+        from unittest import mock
+
+        class FakeProc:
+            pid = 99999
+            def __init__(self, lines, rc=1):
+                self.stdout = iter(lines)
+                self._rc = rc
+            def wait(self, timeout=None):
+                return self._rc
+
+        with mock.patch.object(orch.subprocess, "Popen", return_value=FakeProc(["[colab] Session 'clinarc-35b' not found.\n"], rc=1)), \
+             mock.patch.object(orch, "probe_session_state", return_value="GONE"), \
+             mock.patch.object(orch.time, "sleep", return_value=None):
+            outcome, _ = orch.stream_persistent_keepalive(stop_on_done=False)
+            self.assertEqual(outcome, "PREEMPTED")
+
+    def test_probe_session_state_distinguishes_unknown_network_error_from_gone(self) -> None:
+        from unittest import mock
+
+        with mock.patch.object(orch, "colab_cmd", return_value=(1, "ProxyError: 503 Service Unavailable")):
+            self.assertEqual(orch.probe_session_state(), "UNKNOWN")
+        with mock.patch.object(orch, "colab_cmd", return_value=(0, "[colab] No active sessions found on server.")):
+            self.assertEqual(orch.probe_session_state(), "GONE")
+        with mock.patch.object(orch, "colab_cmd", return_value=(0, "[clinarc-35b] Hardware: G4 | Shape: Standard")):
+            self.assertEqual(orch.probe_session_state(), "ALIVE")
+
 
 if __name__ == "__main__":
     unittest.main()
