@@ -379,6 +379,26 @@ export function evaluateConsistencyBundle(
         }
         const bloodDisclosed =
           bloodBased && icf.facts.some((f) => BLOOD_DRAW_DISCLOSURE.test(f.evidence.verbatimQuote))
+        // A SoA label that is not a known concept ("PBMC / Skin biopsy (optional)") cannot be
+        // matched by key; if the ICF names the same invasive procedure, a reader decides.
+        const term = invasiveTermOf(`${sf.key} ${sf.evidence.verbatimQuote.split('@')[0]}`)
+        const termDisclosed =
+          term !== undefined && icf.facts.some((f) => term.test(f.evidence.verbatimQuote))
+        if (termDisclosed && !bloodBased) {
+          findings.push(
+            buildFinding(
+              nextId(),
+              rule,
+              packInfo.sha256,
+              'NEEDS_HUMAN_VERIFICATION',
+              'PARSED_CLEAN',
+              `Check that the ICF explains "${sf.key}": the ICF mentions this kind of procedure, but not under a recognised name.`,
+              'The ICF names the procedure type; whether it covers this scheduled procedure needs a reader.',
+              [sf.evidence]
+            )
+          )
+          continue
+        }
         findings.push(
           buildFinding(
             nextId(),
@@ -911,6 +931,24 @@ const LAY_PK_DISCLOSURE =
 /** "Visit 3 (Day 15 ± 3 days)" and "Visit 3" name the same visit; the window is compared separately. */
 function visitIdentity(label: string | undefined): string {
   return (label ?? '').toLowerCase().split(/[(:±]/)[0].replace(/\s+/g, ' ').trim()
+}
+
+const INVASIVE_TERMS: ReadonlyArray<[RegExp, RegExp]> = [
+  [/bone[\s_]*marrow/i, /\bbone\s+marrow\b/i],
+  [
+    /lumbar[\s_]*puncture|spinal[\s_]*tap|\bcsf\b/i,
+    /\blumbar\s+puncture|spinal\s+tap|cerebrospinal\s+fluid/i
+  ],
+  [/biops/i, /\bbiops(?:y|ies)\b/i],
+  [/bronchoscop/i, /\bbronchoscop/i],
+  [/endoscop|colonoscop|gastroscop/i, /\b(?:endoscop|colonoscop|gastroscop)/i],
+  [/aspirat/i, /\baspirat/i],
+  [/catheter/i, /\bcatheter/i]
+]
+
+/** The ICF wording to look for when a scheduled invasive procedure is not a known concept. */
+function invasiveTermOf(label: string): RegExp | undefined {
+  return INVASIVE_TERMS.find(([inLabel]) => inLabel.test(label))?.[1]
 }
 
 const BLOOD_BASED_PROCEDURE_KEYS = new Set([

@@ -84,6 +84,8 @@ jobs:
         run: node node_modules/electron/install.js
       - name: Compile the dedicated ClinArc application
         run: ./node_modules/.bin/electron-vite build
+      - name: Build the offline OCR runtime
+        run: node scripts/build-ocr-runtime.mjs
       - name: Package internal installers without signing secrets
         if: inputs.mode != 'signed'
         run: ./node_modules/.bin/electron-builder --config out/clinarc-release/config.json --${{ matrix.target }} --${{ matrix.arch }} --publish never

@@ -79,7 +79,7 @@ test('registerClinArcIpcHandlers supports native file dialogs, anchor previews, 
   assert.equal(pickedDir.directoryPath, outDir)
 
   // 2. Run pre-check and verify structured documentPreviews + cellRef anchors
-  const snap = registered.get(CLINARC_IPC_CHANNELS.runPreCheck)!(null, {
+  const snap = (await registered.get(CLINARC_IPC_CHANNELS.runPreCheck)!(null, {
     sessionId: 'sess-durable-01',
     outputDir: outDir,
     actorAlias: 'reviewer.1',
@@ -88,7 +88,7 @@ test('registerClinArcIpcHandlers supports native file dialogs, anchor previews, 
       { documentId: 'S1', role: 'SOA', filePath: soaPath },
       { documentId: 'I1', role: 'ICF', filePath: icfPath }
     ]
-  } as never) as ClinArcPreCheckSnapshot
+  } as never)) as ClinArcPreCheckSnapshot
 
   assert.ok(snap.findings.length >= 2)
   assert.equal(snap.documentPreviews?.length, 3)

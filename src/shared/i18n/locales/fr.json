@@ -231,6 +231,7 @@
     "Rules updated to v{{version}}.": "Règles mises à jour en v{{version}}.",
     "Run pre-check": "Lancer le pré-contrôle",
     "Running pre-check…": "Pré-contrôle en cours…",
+    "Scanned pages are read on this computer. This can take a minute or two.": "Les pages numérisées sont lues sur cet ordinateur. Cela peut prendre une à deux minutes.",
     "Save": "Enregistrer",
     "Save revision": "Enregistrer la version",
     "Saved revisions": "Versions enregistrées",

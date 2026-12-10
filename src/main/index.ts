@@ -9,6 +9,8 @@ import { SettingsStore } from './settings-store.ts'
 import { UsageCounterSender } from './usage-counters.ts'
 import { ClinArcMainCoordinator, registerClinArcIpcHandlers } from './clinarc/ipc-handlers.ts'
 import { registerSponsorDesign } from './clinarc/sponsor/design-ipc.ts'
+import { TesseractOcrEngine } from './clinarc/ocr/tesseract-engine.ts'
+import { builtOcrRuntimePaths } from './clinarc/ocr/runtime-paths.ts'
 import {
   CLINARC_PRODUCT_PROFILE,
   resolveClinArcBundledRulePackPath,
@@ -140,6 +142,12 @@ function createCoordinator(
           if (settings.get().shareUsageCounters) counters.enqueue(event)
         }
       : undefined,
+    // Offline OCR for scanned PDF pages, from files shipped with the app (scripts/build-ocr-runtime.mjs).
+    ocrEngine: new TesseractOcrEngine(
+      builtOcrRuntimePaths(
+        app.isPackaged ? join(process.resourcesPath, 'ocr') : join(app.getAppPath(), 'out/ocr')
+      )
+    ),
     sessionIndexDir: join(userDataPath, 'clinarc-sessions'),
     licenseStorageDir: join(userDataPath, 'clinarc-license'),
     rulePackPath: resolveClinArcBundledRulePackPath({

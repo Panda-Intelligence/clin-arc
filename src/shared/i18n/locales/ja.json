@@ -227,6 +227,7 @@
     "Rules updated to v{{version}}.": "ルールを v{{version}} に更新しました。",
     "Run pre-check": "事前チェックを実行",
     "Running pre-check…": "事前チェックを実行中…",
+    "Scanned pages are read on this computer. This can take a minute or two.": "スキャンされたページはこのコンピューター上で読み取られます。1～2 分かかることがあります。",
     "Save": "保存",
     "Save revision": "版を保存",
     "Saved revisions": "保存済みの版",

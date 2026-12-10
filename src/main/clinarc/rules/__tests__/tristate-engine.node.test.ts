@@ -314,3 +314,40 @@ test('Undisclosed blood-based procedures need review when the ICF describes bloo
   assert.equal(noBlood.get('pk'), 'CONFLICT')
   assert.equal(noBlood.get('lp'), 'CONFLICT')
 })
+
+test('An unrecognised invasive SoA row whose procedure type the ICF names needs review, not a conflict', () => {
+  const packInfo = loadVersionedRulePack(
+    join(process.cwd(), 'resources/clinarc-rules/core-consistency-v1.json')
+  )
+  const soa = {
+    documentId: 'SOA-1',
+    role: 'SOA' as const,
+    parseStatus: 'PARSED_CLEAN' as const,
+    facts: [
+      {
+        key: 'pbmc_skin_biopsy_optional',
+        isInvasive: true,
+        visitLabel: 'Week 0',
+        parseStatus: 'PARSED_CLEAN' as const,
+        evidence: anchor('SOA', 'PBMC Skin biopsy (optional) @ Week 0: X')
+      }
+    ]
+  }
+  const run = (quote: string): string | undefined =>
+    evaluateConsistencyBundle(packInfo, [
+      soa,
+      {
+        documentId: 'ICF-1',
+        role: 'ICF',
+        parseStatus: 'PARSED_CLEAN',
+        facts: [
+          { key: 'study_procedures', parseStatus: 'PARSED_CLEAN', evidence: anchor('ICF', quote) }
+        ]
+      }
+    ]).find((f) => f.ruleId === 'CA-ICF-INVASIVE-004')?.state
+  assert.equal(
+    run('This study includes an optional skin biopsy sub-study.'),
+    'NEEDS_HUMAN_VERIFICATION'
+  )
+  assert.equal(run('You will complete questionnaires at each visit.'), 'CONFLICT')
+})

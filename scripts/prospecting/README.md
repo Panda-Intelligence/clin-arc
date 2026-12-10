@@ -38,7 +38,7 @@ Small sponsors decide quickly and rarely have document QC tooling.
 node scripts/prospecting/sample-report.mjs NCT03033511 --out ../clinarc-samples
 ```
 
-This downloads the trial's public Protocol and ICF from ClinicalTrials.gov, runs ClinArc locally, and writes the QA report under `../clinarc-samples/<NCT>/report/`. Process locally only and do not redistribute the PDFs.
+This downloads the trial's public Protocol and ICF from ClinicalTrials.gov, runs ClinArc locally (including offline OCR of scanned pages; `--no-ocr` skips it), and writes the QA report under `../clinarc-samples/<NCT>/report/`. Process locally only and do not redistribute the PDFs.
 
 The JSON printed on the console lists every `CONFLICT` and `NEEDS_HUMAN_VERIFICATION` finding with its location under `toCheck`. Check each one in the source PDF before using a report in outreach.
 
@@ -46,8 +46,9 @@ The JSON printed on the console lists every `CONFLICT` and `NEEDS_HUMAN_VERIFICA
 
 The run covered 20 industry Phase 2–3 trials with a public Protocol and ICF. The list is in the real-document quality PR.
 
-- **Schedules:** all 8 rules ran on 15 of the 20. The other 5 have a schedule of activities that is a scanned image (4) or text drawn with a font that has no character mapping (1); ClinArc reports these pages as needing OCR rather than as clean.
-- **Findings:** 0 `CONFLICT` and 32 `NEEDS_HUMAN_VERIFICATION`. Each one checked in the source PDF so far was explained by a part, cohort, population or period the rule could not see, and none has been confirmed as a real inconsistency.
+- **Schedules:** with offline OCR (2026-12-10), all 8 rules run on 18 of the 20; before OCR, 15. OCR made two scanned SoAs readable (Janssen, NeoImmuneTech), along with a scanned ICF (AbbVie NCT03033511) and an ICF drawn as vector outlines (Moderna NCT04649151). The remaining 2: an SoA that marks scheduled visits by shading cells with no X glyph (AbbVie NCT03675308), and a protocol whose text uses Type3 glyph fonts (Spruce NCT05370521). Both are reported as unreadable, not as clean.
+- **Findings:** 0 `CONFLICT` and 42 `NEEDS_HUMAN_VERIFICATION` (more pages are readable now). Each one checked in the source PDF so far was explained by a part, cohort, population or period the rule could not see, and none has been confirmed as a real inconsistency.
+- **Document choice:** when a trial posts a consent addendum next to the main ICF, the script uses the main ICF.
 - **What this means for outreach:** published protocols are final documents, so they rarely contain the cross-document errors ClinArc looks for. A sample report from a public trial shows what ClinArc reads (the reconstructed schedule, bound footnotes, the checks it ran) but will usually not show a real error. Do not present its leads as errors. Draft documents are where errors live, so ask prospects for a draft (under NDA) or a redacted past amendment.
 
 ## Demo report on a fictional study

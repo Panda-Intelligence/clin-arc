@@ -29,6 +29,8 @@ export interface PositionedTextSpan {
   readonly fontSize: number
   /** Baseline direction in degrees, rounded to a quarter turn (0 = left to right). */
   readonly angle?: 0 | 90 | 180 | 270
+  /** Recognised by OCR from a scanned page; its font size is an estimate from the line height. */
+  readonly fromOcr?: true
 }
 
 interface PdfObjectEntry {
@@ -50,6 +52,7 @@ interface FontToUnicodeCMap {
 
 interface FormXObjectEntry {
   readonly matrix: Matrix2D
+  readonly dictText: string
   readonly contentLatin: string
   readonly fonts: ReadonlyMap<string, FontToUnicodeCMap>
 }
@@ -487,6 +490,7 @@ function resolveFormXObjectsFromScope(
     }
     forms.set(name, {
       matrix,
+      dictText: obj.dictText,
       contentLatin: obj.decodedStream.toString('latin1'),
       fonts: resolveFontsFromScope(`${scopeText}\n${obj.dictText}`, objects)
     })
@@ -496,6 +500,13 @@ function resolveFormXObjectsFromScope(
 
 interface ResolvedPdfPage {
   readonly pageNumber: number
+  /** [x0, y0, x1, y1] in PDF user space; inherited from the page tree. */
+  readonly mediaBox: PdfBoundingBox
+  /** Clockwise display rotation (/Rotate), normalised to 0, 90, 180 or 270. */
+  readonly rotate: 0 | 90 | 180 | 270
+  readonly resourceScope: string
+  /** The content stream embeds images itself (BI … ID … EI). */
+  readonly hasInlineImages: boolean
   readonly objNum: number
   readonly dictText: string
   readonly inheritedResources: string
@@ -521,10 +532,23 @@ function resolvePdfPagesInOrder(objects: Map<number, PdfObjectEntry>): ResolvedP
     }
   }
 
-  const orderedPageEntries: Array<{ objNum: number; dictText: string; resources: string }> = []
+  const orderedPageEntries: Array<{
+    objNum: number
+    dictText: string
+    resources: string
+    mediaBox?: string
+    rotate?: string
+  }> = []
+  const boxOf = (dict: string): string | undefined => dict.match(/\/MediaBox\s*\[([^\]]*)\]/)?.[1]
+  const rotateOf = (dict: string): string | undefined => dict.match(/\/Rotate\s+(-?\d+)/)?.[1]
   const visited = new Set<number>()
 
-  const walkPagesNode = (objNum: number, inheritedResources: string): void => {
+  const walkPagesNode = (
+    objNum: number,
+    inheritedResources: string,
+    inheritedBox?: string,
+    inheritedRotate?: string
+  ): void => {
     if (visited.has(objNum)) return
     visited.add(objNum)
     const node = objects.get(objNum)
@@ -551,7 +575,12 @@ function resolvePdfPagesInOrder(objects: Map<number, PdfObjectEntry>): ResolvedP
         }
       }
       for (const childId of extractIndirectRefs(kidsText)) {
-        walkPagesNode(childId, effectiveResources)
+        walkPagesNode(
+          childId,
+          effectiveResources,
+          boxOf(node.dictText) ?? inheritedBox,
+          rotateOf(node.dictText) ?? inheritedRotate
+        )
       }
       return
     }
@@ -560,7 +589,9 @@ function resolvePdfPagesInOrder(objects: Map<number, PdfObjectEntry>): ResolvedP
       orderedPageEntries.push({
         objNum,
         dictText: node.dictText,
-        resources: effectiveResources
+        resources: effectiveResources,
+        mediaBox: boxOf(node.dictText) ?? inheritedBox,
+        rotate: rotateOf(node.dictText) ?? inheritedRotate
       })
     }
   }
@@ -628,8 +659,24 @@ function resolvePdfPagesInOrder(objects: Map<number, PdfObjectEntry>): ResolvedP
       imageStreams.push(Buffer.alloc(0))
     }
 
+    const boxNumbers = numbersIn(pe.mediaBox ?? '')
+    const mediaBox: PdfBoundingBox =
+      boxNumbers.length === 4
+        ? [
+            Math.min(boxNumbers[0], boxNumbers[2]),
+            Math.min(boxNumbers[1], boxNumbers[3]),
+            Math.max(boxNumbers[0], boxNumbers[2]),
+            Math.max(boxNumbers[1], boxNumbers[3])
+          ]
+        : [0, 0, 612, 792]
+    const rotateDeg = ((((Number.parseInt(pe.rotate ?? '0', 10) || 0) % 360) + 360) % 360) as number
     return {
       pageNumber: idx + 1,
+      mediaBox,
+      rotate: (rotateDeg === 90 || rotateDeg === 180 || rotateDeg === 270 ? rotateDeg : 0) as
+        0 | 90 | 180 | 270,
+      resourceScope: combinedResourceScope,
+      hasInlineImages: contentBuffers.some((b) => /(?:^|\s)BI\s/.test(b.toString('latin1'))),
       objNum: pe.objNum,
       dictText: pe.dictText,
       inheritedResources: pe.resources,
@@ -1358,11 +1405,11 @@ function pageSpansOf(page: ResolvedPdfPage): PositionedTextSpan[] {
     const spans: PositionedTextSpan[] = []
     for (const streamBuf of page.contentStreamBuffers) {
       spans.push(
-        ...extractPositionedSpansFromStream(page.pageNumber, streamBuf.toString('latin1'), {
-          fonts: page.fonts,
-          formXObjects: page.formXObjects,
-          initialCtm
-        })
+        ...extractPositionedSpansFromStream(
+          page.pageNumber,
+          extractInlineImages(streamBuf.toString('latin1')).content,
+          { fonts: page.fonts, formXObjects: page.formXObjects, initialCtm }
+        )
       )
     }
     return spans
@@ -1392,6 +1439,389 @@ export function hasUnreadableText(spans: readonly PositionedTextSpan[]): boolean
   return control / visible.length > 0.3 || readable / visible.length < 0.5
 }
 
+/** Word spans recognised on one scanned page, in the page's display coordinates. */
+export interface OcrPageText {
+  readonly spans: readonly PositionedTextSpan[]
+  /** Mean word confidence, 0–1. */
+  readonly confidence: number
+}
+
+/** One image drawn on a page: the image dictionary, its decoded stream and where it is drawn. */
+export interface PdfPlacedImage {
+  readonly dictText: string
+  /** Stream after Flate/ASCIIHex decoding; still JPEG/JPX/CCITT data when those filters apply. */
+  readonly data: Buffer
+  /** Maps the image unit square to PDF user space. */
+  readonly ctm: readonly [number, number, number, number, number, number]
+  /** Resolves an indirect object's dictionary or stream (colour spaces, palettes). */
+  readonly resolve: (objNum: number) => { dictText: string; data?: Buffer } | undefined
+}
+
+/** A filled vector path (e.g. text converted to outlines), flattened to polygons in user space. */
+export interface PdfFilledPath {
+  readonly polygons: ReadonlyArray<ReadonlyArray<readonly [number, number]>>
+  readonly evenOdd: boolean
+  /** Fill colour as gray, 0 (black) to 255 (white). */
+  readonly gray: number
+}
+
+export interface PdfPageImages {
+  readonly pageNumber: number
+  readonly mediaBox: PdfBoundingBox
+  readonly rotate: 0 | 90 | 180 | 270
+  readonly images: readonly PdfPlacedImage[]
+  readonly fills: readonly PdfFilledPath[]
+  /** Paint order: `image` / `fill` and the index into the matching array. */
+  readonly order: ReadonlyArray<{ readonly kind: 'image' | 'fill'; readonly index: number }>
+}
+
+/** Pages without a text layer with at least this many filled paths are read as outlined text. */
+const OUTLINED_TEXT_MIN_FILLS = 150
+
+/**
+ * Pages that have no text layer but draw images (scans), with each image's placement. These are
+ * the pages offline OCR has to read.
+ */
+export function readScannedPdfPages(buf: Buffer): PdfPageImages[] {
+  const objects = parsePdfObjects(buf)
+  const resolve = (objNum: number): { dictText: string; data?: Buffer } | undefined => {
+    const o = objects.get(objNum)
+    return o ? { dictText: o.dictText, data: o.decodedStream ?? o.rawStream } : undefined
+  }
+  const out: PdfPageImages[] = []
+  for (const page of resolvePdfPagesInOrder(objects)) {
+    if (pageSpansOf(page).length > 0) continue
+    const images: PdfPlacedImage[] = []
+    const fills: PdfFilledPath[] = []
+    const order: Array<{ kind: 'image' | 'fill'; index: number }> = []
+    for (const streamBuf of page.contentStreamBuffers) {
+      collectPageDrawing(
+        streamBuf.toString('latin1'),
+        imageXObjectsInScope(page.resourceScope, objects),
+        page.formXObjects,
+        objects,
+        [1, 0, 0, 1, 0, 0],
+        0,
+        {
+          onImage: (entry, ctm) => {
+            order.push({ kind: 'image', index: images.length })
+            images.push({
+              dictText: entry.dictText,
+              data: entry.decodedStream ?? entry.rawStream ?? Buffer.alloc(0),
+              ctm,
+              resolve
+            })
+          },
+          onFill: (fill) => {
+            order.push({ kind: 'fill', index: fills.length })
+            fills.push(fill)
+          }
+        }
+      )
+    }
+    if (images.length > 0 || fills.length >= OUTLINED_TEXT_MIN_FILLS) {
+      out.push({
+        pageNumber: page.pageNumber,
+        mediaBox: page.mediaBox,
+        rotate: page.rotate,
+        images,
+        fills: images.length > 0 || fills.length >= OUTLINED_TEXT_MIN_FILLS ? fills : [],
+        order
+      })
+    }
+  }
+  return out
+}
+
+const INLINE_KEYS: Record<string, string> = {
+  W: 'Width',
+  H: 'Height',
+  BPC: 'BitsPerComponent',
+  CS: 'ColorSpace',
+  F: 'Filter',
+  IM: 'ImageMask',
+  D: 'Decode',
+  DP: 'DecodeParms',
+  L: 'Length'
+}
+const INLINE_VALUES: Record<string, string> = {
+  G: 'DeviceGray',
+  RGB: 'DeviceRGB',
+  CMYK: 'DeviceCMYK',
+  I: 'Indexed',
+  Fl: 'FlateDecode',
+  DCT: 'DCTDecode',
+  AHx: 'ASCIIHexDecode',
+  CCF: 'CCITTFaxDecode',
+  LZW: 'LZWDecode',
+  RL: 'RunLengthDecode'
+}
+
+/**
+ * Inline images (`BI <dict> ID <data> EI`) are scans embedded in the content stream itself. Each
+ * one is replaced by `/__inlineN Do` and returned as an image entry, so the stream tokenises
+ * cleanly and the image is placed like an XObject.
+ */
+export function extractInlineImages(contentLatin: string): {
+  content: string
+  images: Map<string, PdfObjectEntry>
+} {
+  const images = new Map<string, PdfObjectEntry>()
+  if (!/(?:^|\s)BI\s/.test(contentLatin)) return { content: contentLatin, images }
+  let out = ''
+  let pos = 0
+  const biRe = /(?:^|\s)BI\s/g
+  let m: RegExpExecArray | null
+  while ((m = biRe.exec(contentLatin))) {
+    const dictStart = m.index + m[0].length
+    const idMatch = /\sID(?:\r\n|\s)/.exec(contentLatin.slice(dictStart))
+    if (!idMatch) break
+    const dictRaw = contentLatin.slice(dictStart, dictStart + idMatch.index)
+    const dataStart = dictStart + idMatch.index + idMatch[0].length
+    const dict = dictRaw
+      .replace(/\/([A-Za-z]+)/g, (_, k: string) => `/${INLINE_KEYS[k] ?? INLINE_VALUES[k] ?? k}`)
+      .trim()
+    const length = Number.parseInt(dict.match(/\/Length\s+(\d+)/)?.[1] ?? '', 10)
+    let dataEnd: number
+    if (Number.isFinite(length) && length > 0) {
+      dataEnd = dataStart + length
+    } else {
+      // Without /L the data ends at the first "EI" that stands alone as an operator.
+      const eiRe = /\sEI(?=\s|$)/g
+      eiRe.lastIndex = dataStart
+      const ei = eiRe.exec(contentLatin)
+      if (!ei) break
+      dataEnd = ei.index
+    }
+    const raw = Buffer.from(contentLatin.slice(dataStart, dataEnd), 'latin1')
+    const endEi = /EI(?=\s|$)/.exec(contentLatin.slice(dataEnd))
+    const after = dataEnd + (endEi ? endEi.index + 2 : 0)
+    const name = `__inline${images.size}`
+    const dictText = `<< /Subtype /Image ${dict} >>`
+    images.set(name, {
+      objNum: -1 - images.size,
+      dictText,
+      decodedStream: decodePdfStream(dictText, raw)
+    })
+    out += `${contentLatin.slice(pos, m.index)} /${name} Do `
+    pos = after
+    biRe.lastIndex = after
+  }
+  return { content: out + contentLatin.slice(pos), images }
+}
+
+function imageXObjectsInScope(
+  scopeText: string,
+  objects: Map<number, PdfObjectEntry>
+): Map<string, PdfObjectEntry> {
+  const images = new Map<string, PdfObjectEntry>()
+  let expanded = scopeText
+  for (const xRef of scopeText.matchAll(/\/XObject\s+(\d+)\s+\d+\s+R\b/g)) {
+    const xObj = objects.get(Number.parseInt(xRef[1], 10))
+    if (xObj) expanded += `\n${xObj.dictText}`
+  }
+  for (const m of expanded.matchAll(/\/([A-Za-z0-9_.+-]+)\s+(\d+)\s+\d+\s+R\b/g)) {
+    const obj = objects.get(Number.parseInt(m[2], 10))
+    if (obj && /\/Subtype\s*\/Image\b/.test(obj.dictText)) images.set(m[1], obj)
+  }
+  return images
+}
+
+interface DrawingSink {
+  readonly onImage: (entry: PdfObjectEntry, ctm: Matrix2D) => void
+  readonly onFill: (fill: PdfFilledPath) => void
+}
+
+const BEZIER_STEPS = 8
+
+/** Walks a content stream for what it paints: images (XObject and inline) and filled paths. */
+function collectPageDrawing(
+  contentLatin: string,
+  images: ReadonlyMap<string, PdfObjectEntry>,
+  forms: ReadonlyMap<string, FormXObjectEntry>,
+  objects: Map<number, PdfObjectEntry>,
+  initialCtm: Matrix2D,
+  depth: number,
+  sink: DrawingSink
+): void {
+  let ctm: Matrix2D = [...initialCtm]
+  let fillGray = 0
+  const stack: Array<{ ctm: Matrix2D; fillGray: number }> = []
+  const operands: PdfContentToken[] = []
+  const inline = extractInlineImages(contentLatin)
+  const named = inline.images.size > 0 ? new Map([...images, ...inline.images]) : images
+  let polygons: Array<Array<[number, number]>> = []
+  let current: Array<[number, number]> | null = null
+  let cx = 0
+  let cy = 0
+  const nums = (n: number): number[] =>
+    operands.slice(-n).map((o) => (o.kind === 'num' ? o.val : 0))
+  const toUser = (x: number, y: number): [number, number] => [
+    ctm[0] * x + ctm[2] * y + ctm[4],
+    ctm[1] * x + ctm[3] * y + ctm[5]
+  ]
+  const lineTo = (x: number, y: number): void => {
+    if (!current) {
+      current = [toUser(cx, cy)]
+      polygons.push(current)
+    }
+    current.push(toUser(x, y))
+    cx = x
+    cy = y
+  }
+  const curveTo = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    x3: number,
+    y3: number
+  ): void => {
+    const x0 = cx
+    const y0 = cy
+    for (let i = 1; i <= BEZIER_STEPS; i += 1) {
+      const t = i / BEZIER_STEPS
+      const u = 1 - t
+      lineTo(
+        u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
+        u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3
+      )
+    }
+  }
+  const endPath = (fill: boolean, evenOdd: boolean): void => {
+    if (fill) {
+      const closed = polygons.filter((p) => p.length >= 3)
+      if (closed.length > 0) sink.onFill({ polygons: closed, evenOdd, gray: fillGray })
+    }
+    polygons = []
+    current = null
+  }
+  for (const tok of tokenizeContentStream(inline.content)) {
+    if (tok.kind !== 'op') {
+      operands.push(tok)
+      continue
+    }
+    switch (tok.val) {
+      case 'q':
+        stack.push({ ctm: [...ctm], fillGray })
+        break
+      case 'Q': {
+        const saved = stack.pop()
+        if (saved) {
+          ctm = saved.ctm
+          fillGray = saved.fillGray
+        }
+        break
+      }
+      case 'cm':
+        if (operands.length >= 6) {
+          const n = nums(6)
+          ctm = multiplyMatrix([n[0], n[1], n[2], n[3], n[4], n[5]], ctm)
+        }
+        break
+      case 'g':
+        fillGray = Math.round(nums(1)[0] * 255)
+        break
+      case 'rg': {
+        const [r, g, b] = nums(3)
+        fillGray = Math.round(Math.min(r, g, b) * 255)
+        break
+      }
+      case 'k': {
+        const [c, m, y, k] = nums(4)
+        fillGray = Math.round(255 * (1 - Math.min(1, Math.max(c, m, y) + k)))
+        break
+      }
+      case 'sc':
+      case 'scn': {
+        const n = operands
+          .filter((o) => o.kind === 'num')
+          .map((o) => (o.kind === 'num' ? o.val : 0))
+        if (n.length === 1) fillGray = Math.round(n[0] * 255)
+        else if (n.length === 3) fillGray = Math.round(Math.min(...n) * 255)
+        else if (n.length === 4)
+          fillGray = Math.round(255 * (1 - Math.min(1, Math.max(n[0], n[1], n[2]) + n[3])))
+        break
+      }
+      case 'm': {
+        const [x, y] = nums(2)
+        cx = x
+        cy = y
+        current = null
+        break
+      }
+      case 'l': {
+        const [x, y] = nums(2)
+        lineTo(x, y)
+        break
+      }
+      case 'c': {
+        const n = nums(6)
+        curveTo(n[0], n[1], n[2], n[3], n[4], n[5])
+        break
+      }
+      case 'v': {
+        const n = nums(4)
+        curveTo(cx, cy, n[0], n[1], n[2], n[3])
+        break
+      }
+      case 'y': {
+        const n = nums(4)
+        curveTo(n[0], n[1], n[2], n[3], n[2], n[3])
+        break
+      }
+      case 'h':
+        current = null
+        break
+      case 're': {
+        const [x, y, w, h] = nums(4)
+        polygons.push([toUser(x, y), toUser(x + w, y), toUser(x + w, y + h), toUser(x, y + h)])
+        current = null
+        break
+      }
+      case 'f':
+      case 'F':
+      case 'B':
+      case 'b':
+        endPath(true, false)
+        break
+      case 'f*':
+      case 'B*':
+      case 'b*':
+        endPath(true, true)
+        break
+      case 'S':
+      case 's':
+      case 'n':
+        endPath(false, false)
+        break
+      case 'Do': {
+        const name = operands[operands.length - 1]
+        if (name?.kind === 'name') {
+          const image = named.get(name.val)
+          const form = forms.get(name.val)
+          if (image) sink.onImage(image, ctm)
+          else if (form && depth < 4) {
+            collectPageDrawing(
+              form.contentLatin,
+              new Map([...named, ...imageXObjectsInScope(form.dictText, objects)]),
+              forms,
+              objects,
+              multiplyMatrix(form.matrix, ctm),
+              depth + 1,
+              sink
+            )
+          }
+        }
+        break
+      }
+      default:
+        break
+    }
+    operands.length = 0
+  }
+}
+
 export interface PdfLayoutParseResult {
   readonly sections: RawSectionInput[]
   readonly tables: RawTablePageSlice[]
@@ -1399,7 +1829,11 @@ export interface PdfLayoutParseResult {
 
 export function parsePdfBufferWithLayout(
   buf: Buffer,
-  options?: { readonly ocrProvider?: OfflineOcrPageProvider }
+  options?: {
+    readonly ocrProvider?: OfflineOcrPageProvider
+    /** Word spans recognised by offline OCR for pages that have no text layer, by page number. */
+    readonly ocrPages?: ReadonlyMap<number, OcrPageText>
+  }
 ): PdfLayoutParseResult {
   const objects = parsePdfObjects(buf)
   const resolvedPages = resolvePdfPagesInOrder(objects)
@@ -1464,8 +1898,15 @@ export function parsePdfBufferWithLayout(
     return { sections, tables }
   }
 
+  const ocrUsedPages = new Map<number, number>()
   for (const page of resolvedPages) {
     let pageSpans = pageSpansOf(page)
+    const ocrPage = options?.ocrPages?.get(page.pageNumber)
+    if (pageSpans.length === 0 && ocrPage && ocrPage.spans.length > 0) {
+      // A scanned page: its OCR words run through the same table and prose reading as text.
+      pageSpans = [...ocrPage.spans]
+      ocrUsedPages.set(page.pageNumber, ocrPage.confidence)
+    }
     const continuesRun = soaRun !== null && soaRun.lastPage === page.pageNumber - 1
     const grid =
       pageSpans.length > 0
@@ -1514,7 +1955,7 @@ export function parsePdfBufferWithLayout(
       }
     }
 
-    if (!grid && pageSpans.length === 0 && page.imageStreams.length > 0) {
+    if (!grid && pageSpans.length === 0 && (page.imageStreams.length > 0 || page.hasInlineImages)) {
       if (options?.ocrProvider) {
         const ocr = options.ocrProvider.recognizePage({
           pageNumber: page.pageNumber,
@@ -1740,6 +2181,16 @@ export function parsePdfBufferWithLayout(
 
   for (const run of soaRuns) {
     for (const i of run.sliceIndexes) tables[i] = { ...tables[i], footnoteLines: run.footnotes }
+  }
+  if (ocrUsedPages.size > 0) {
+    // Everything read from a scanned page carries the OCR confidence, so low-confidence pages
+    // are reported as degraded rather than read as clean text.
+    const withConfidence = <T extends { pageNumber: number; ocrConfidence?: number }>(x: T): T => {
+      const confidence = ocrUsedPages.get(x.pageNumber)
+      return confidence === undefined ? x : { ...x, ocrConfidence: confidence }
+    }
+    sections.splice(0, sections.length, ...sections.map(withConfidence))
+    tables.splice(0, tables.length, ...tables.map(withConfidence))
   }
 
   return { sections, tables }

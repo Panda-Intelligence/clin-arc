@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import {
@@ -45,6 +45,11 @@ import {
 import { computeRuleCoverage } from './rules/rule-coverage.ts'
 import type { MinimalCloudEventPayload } from '../../shared/clinarc/contracts.ts'
 import type { OfflineOcrPageProvider } from './parser/pdf-flate-layout-parser.ts'
+import {
+  recognizeScannedPdf,
+  type OfflineOcrEngine,
+  type ScannedPdfOcrResult
+} from './ocr/scanned-pdf-ocr.ts'
 import {
   evaluateConsistencyBundle,
   loadVersionedRulePack,
@@ -131,6 +136,9 @@ export class ClinArcMainCoordinator {
   readonly #sessionIndexDir: string
   readonly #store: ClinArcSessionStore<PersistedCoordinatorSessionFile>
   readonly #ocrProvider?: OfflineOcrPageProvider
+  readonly #ocrEngine?: OfflineOcrEngine
+  /** OCR text of scanned PDF pages, by the SHA-256 of the file's bytes. */
+  readonly #ocrResults = new Map<string, ScannedPdfOcrResult>()
   readonly #licenseManager: DesktopLicenseAndRuleUpdater
   readonly #slmFetchFn?: typeof fetch
   readonly #slmLifecycle: LlamaServerLifecycleOwner
@@ -148,6 +156,8 @@ export class ClinArcMainCoordinator {
           sessionIndexDir?: string
           licenseStorageDir?: string
           ocrProvider?: OfflineOcrPageProvider
+          /** Offline OCR for scanned PDF pages; run by prepareOcr() before runPreCheck(). */
+          ocrEngine?: OfflineOcrEngine
           licenseManager?: DesktopLicenseAndRuleUpdater
           fetchFn?: typeof fetch
           slmFetchFn?: typeof fetch
@@ -178,6 +188,7 @@ export class ClinArcMainCoordinator {
         join(process.cwd(), 'resources/clinarc-rules/core-consistency-v1.json')
       this.#sessionIndexDir = options?.sessionIndexDir ?? join(tmpdir(), 'clinarc-session-registry')
       this.#ocrProvider = options?.ocrProvider
+      this.#ocrEngine = options?.ocrEngine
       this.#licenseManager =
         options?.licenseManager ??
         new DesktopLicenseAndRuleUpdater({
@@ -344,6 +355,7 @@ export class ClinArcMainCoordinator {
   }
 
   async dispose(): Promise<void> {
+    await this.#ocrEngine?.dispose()
     await this.#slmLifecycle.dispose()
   }
 
@@ -375,6 +387,35 @@ export class ClinArcMainCoordinator {
     targetVersion?: string
   }): Promise<ClinArcRulePackSyncOutcome> {
     return this.#licenseManager.syncSignedRulePack(req)
+  }
+
+  /**
+   * Reads the scanned pages of the request's PDF sources with offline OCR, so runPreCheck() can
+   * use their text. Runs on this computer only; results are kept in memory by file digest.
+   * Unreadable or unsupported files are left to runPreCheck(), which reports them.
+   */
+  async prepareOcr(req: Pick<ClinArcRunPreCheckRequest, 'sources'>): Promise<void> {
+    if (!this.#ocrEngine || this.#licenseManager.getStatus().readOnlyDegraded) return
+    for (const src of req.sources) {
+      if (extname(src.filePath).toLowerCase() !== '.pdf') continue
+      let buf: Buffer
+      try {
+        buf = readFileSync(src.filePath)
+      } catch {
+        continue
+      }
+      const sha256 = createHash('sha256').update(buf).digest('hex')
+      if (this.#ocrResults.has(sha256)) continue
+      try {
+        this.#ocrResults.set(sha256, await recognizeScannedPdf(buf, this.#ocrEngine))
+      } catch {
+        // OCR is best effort: without it the scanned pages are reported as unreadable.
+        continue
+      }
+      while (this.#ocrResults.size > 12) {
+        this.#ocrResults.delete(this.#ocrResults.keys().next().value!)
+      }
+    }
   }
 
   runPreCheck(req: ClinArcRunPreCheckRequest): ClinArcPreCheckSnapshot {
@@ -430,6 +471,7 @@ export class ClinArcMainCoordinator {
         versionId: `sha256:${lease.sha256}`,
         filePath: lease.realPath,
         ocrProvider: this.#ocrProvider,
+        ocrPages: this.#ocrResults.get(lease.sha256)?.pages,
         extraSynonyms: packInfo.pack.synonyms
       })
       irBundles.push(ir)
@@ -1127,9 +1169,10 @@ export function registerClinArcIpcHandlers(
       filePath: res.filePaths[0] ?? null
     }
   })
-  handle(CLINARC_IPC_CHANNELS.runPreCheck, (_ev, req: ClinArcRunPreCheckRequest) =>
-    coordinator.runPreCheck(req)
-  )
+  handle(CLINARC_IPC_CHANNELS.runPreCheck, async (_ev, req: ClinArcRunPreCheckRequest) => {
+    await coordinator.prepareOcr(req)
+    return coordinator.runPreCheck(req)
+  })
   handle(CLINARC_IPC_CHANNELS.recordDisposition, (_ev, req: ClinArcRecordDispositionRequest) =>
     coordinator.recordDisposition(req)
   )
