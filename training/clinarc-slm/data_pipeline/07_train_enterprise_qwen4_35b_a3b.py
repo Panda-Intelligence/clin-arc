@@ -897,11 +897,12 @@ def load_qwen4_lora_model(
                 _emb._apply = lambda fn, recurse=True, _e=_emb: _e  # type: ignore[method-assign]
 
     torch.cuda.empty_cache()
+    _patch_model_device_property(model)
     meta_params = [n for n, p in model.named_parameters() if p.device.type == "meta"]
     vram_used_gib = torch.cuda.memory_allocated(0) / (1024**3)
     log(
         f"Post-dispatch verification: cuda:0 allocated={vram_used_gib:.2f} GiB | "
-        f"lm_head_device={model.lm_head.weight.device} | meta_params={len(meta_params)}"
+        f"model_device={model.device} | lm_head_device={model.lm_head.weight.device} | meta_params={len(meta_params)}"
     )
     if meta_params:
         raise RuntimeError(f"Unexpected meta tensors remained after Qwen4 dispatch: {meta_params[:5]}")
@@ -1258,6 +1259,94 @@ def enterprise_reward(completions, source_text, mode, expected_status, is_degrad
     return rewards
 
 
+def _resolve_input_device(model: Any) -> Any:
+    """
+    Returns the device where `input_ids` must live for `model.generate()`.
+    Safe when leading non-text submodules (`model.visual`) or `ngram_embedding` are offloaded to CPU
+    while `embed_tokens` lives on `cuda:0`.
+    """
+    try:
+        emb = model.get_input_embeddings()
+        if emb is not None and hasattr(emb, "weight") and emb.weight.device.type != "meta":
+            return emb.weight.device
+    except Exception:
+        pass
+    cuda_dev = next((p.device for p in model.parameters() if p.device.type == "cuda"), None)
+    if cuda_dev is not None:
+        return cuda_dev
+    return next(model.parameters()).device
+
+
+def _patch_model_device_property(model: Any) -> Any:
+    """
+    Ensures `model.device` returns the active CUDA input-embedding device even when leading
+    non-text submodules (`model.visual`) live on CPU. Prevents Transformers v5
+    `GenerationMixin.prepare_inputs_for_generation` from moving `input_ids` back to CPU before
+    `embed_tokens(input_ids)` runs on `cuda:0`.
+    """
+    target_dev = _resolve_input_device(model)
+    if target_dev.type != "cuda":
+        return target_dev
+    candidates = [model]
+    base_inner = getattr(getattr(model, "base_model", None), "model", None)
+    if base_inner is not None:
+        candidates.append(base_inner)
+    for mod in list(candidates):
+        inner = getattr(mod, "model", None)
+        if inner is not None and inner not in candidates:
+            candidates.append(inner)
+    for mod in candidates:
+        try:
+            cur_dev = getattr(mod, "device", None)
+        except Exception:
+            cur_dev = None
+        if cur_dev == target_dev:
+            continue
+        mod_cls = type(mod)
+        if getattr(mod_cls, "_clinarc_device_patched", False):
+            continue
+        setattr(mod_cls, "device", property(_resolve_input_device))
+        setattr(mod_cls, "_clinarc_device_patched", True)
+    return target_dev
+
+
+def _find_completed_checkpoint(ckpt_root: pathlib.Path, target_steps: int) -> tuple[pathlib.Path, int] | None:
+    """Returns `(ckpt_dir, global_step)` if a completed adapter checkpoint (>= target_steps) exists locally."""
+    if not ckpt_root.exists():
+        return None
+    ckpts = sorted(
+        (d for d in ckpt_root.glob("checkpoint-*") if d.is_dir() and d.name.split("-")[-1].isdigit()),
+        key=lambda d: int(d.name.split("-")[-1]),
+        reverse=True,
+    )
+    for d in ckpts:
+        has_adapter = (d / "adapter_model.safetensors").exists() or (d / "adapter_model.bin").exists()
+        if not has_adapter:
+            continue
+        step = int(d.name.split("-")[-1])
+        ts_path = d / "trainer_state.json"
+        if ts_path.exists():
+            try:
+                step = max(step, int(json.loads(ts_path.read_text(encoding="utf-8")).get("global_step", 0)))
+            except Exception:
+                pass
+        if step >= target_steps:
+            return d, step
+    return None
+
+
+def _load_completed_peft_adapter(model: Any, ckpt_dir: pathlib.Path) -> int:
+    """Loads saved PEFT LoRA adapter weights from `ckpt_dir` directly into `model` (no optimizer state needed)."""
+    from peft import load_peft_weights, set_peft_model_state_dict
+
+    weights = load_peft_weights(str(ckpt_dir))
+    res = set_peft_model_state_dict(model, weights)
+    unexpected = list(getattr(res, "unexpected_keys", []) or [])
+    if unexpected:
+        log(f"[Resume] Warning: unexpected adapter keys when loading {ckpt_dir}: {unexpected[:5]}")
+    return len(weights)
+
+
 def run_blind_eval(
     model: Any,
     tok: Any,
@@ -1271,7 +1360,7 @@ def run_blind_eval(
 
     model.eval()
     sample = blind_rows[:max_eval_rows]
-    device = next(p.device for p in model.parameters() if p.device.type == "cuda")
+    device = _resolve_input_device(model)
 
     schema_ok = 0
     grounded_ok = 0
@@ -1375,7 +1464,7 @@ def run_enterprise_5pillar_eval(model: Any, tok: Any) -> dict[str, Any]:
     from collections import Counter
 
     model.eval()
-    device = next(p.device for p in model.parameters() if p.device.type == "cuda")
+    device = _resolve_input_device(model)
     val_rows = synthesize_enterprise_35b_v9_examples(seed=20269999, count_per_pillar=12)
     tot = Counter()
     ok = Counter()
@@ -1777,30 +1866,47 @@ def prefilter_hard_grpo_with_sft_model(
     scan_rows = grpo_candidates[:max_scan]
     pass_rates: list[float] = []
     model.eval()
-    device = next(model.parameters()).device
-    for row in scan_rows:
-        inputs = tok(row["prompt"], return_tensors="pt", truncation=True, max_length=4096).to(device)
-        with torch.no_grad():
-            out = model.generate(
-                **inputs,
-                max_new_tokens=256,
-                do_sample=False,
-                pad_token_id=tok.eos_token_id,
+    device = _resolve_input_device(model)
+    prev_use_cache = getattr(getattr(model, "config", None), "use_cache", None)
+    if prev_use_cache is not None:
+        model.config.use_cache = True
+    pad_id = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
+    log(f"[NextGen v2] Starting GRPO hard-example pre-filter ({len(scan_rows)} candidates, device={device}, use_cache=True)...")
+    try:
+        for idx, row in enumerate(scan_rows, start=1):
+            if _EMERGENCY_SHUTDOWN_SIGNAL is not None:
+                break
+            inputs = tok(row["prompt"], return_tensors="pt", truncation=True, max_length=4096).to(device)
+            with torch.no_grad():
+                out = model.generate(
+                    **inputs,
+                    max_new_tokens=256,
+                    do_sample=False,
+                    pad_token_id=pad_id,
+                )
+            gen = tok.decode(out[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True).strip()
+            if "</think>" in gen:
+                gen = gen.split("</think>", 1)[-1].strip()
+            sc = score_nextgen_enterprise_completion(
+                completion=gen,
+                source_text=row["source_text"],
+                mode=row.get("mode", "TRISTATE"),
+                expected_status=row.get("expected_status", "CLEAN"),
+                is_degraded=bool(row.get("is_degraded", False)),
+                expected_rule_id=row.get("expected_rule_id") or None,
+                expected_json=_parse_expected_json_arg(row.get("expected_json")),
+                commonsense_sensitive=bool(row.get("commonsense_sensitive", False)),
             )
-        gen = tok.decode(out[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True)
-        sc = score_nextgen_enterprise_completion(
-            completion=gen,
-            source_text=row["source_text"],
-            mode=row.get("mode", "TRISTATE"),
-            expected_status=row.get("expected_status", "CLEAN"),
-            is_degraded=bool(row.get("is_degraded", False)),
-            expected_rule_id=row.get("expected_rule_id") or None,
-            expected_json=_parse_expected_json_arg(row.get("expected_json")),
-            commonsense_sensitive=bool(row.get("commonsense_sensitive", False)),
-        )
-        # Convert reward score into a [0, 1] pass-rate estimate (trivial high-pass >= 0.95)
-        pass_rates.append(1.0 if sc >= 4.8 else (0.5 if sc >= 1.5 else 0.0))
-    model.train()
+            # Convert reward score into a [0, 1] pass-rate estimate (trivial high-pass >= 0.95)
+            pass_rates.append(1.0 if sc >= 4.8 else (0.5 if sc >= 1.5 else 0.0))
+            if idx % 40 == 0 or idx == len(scan_rows):
+                trivial_so_far = sum(1 for pr in pass_rates if pr >= 0.95)
+                log(f"[NextGen v2] GRPO pre-filter progress: {idx}/{len(scan_rows)} (trivial_so_far={trivial_so_far})")
+    finally:
+        if prev_use_cache is not None:
+            model.config.use_cache = prev_use_cache
+        model.train()
+    scan_rows = scan_rows[: len(pass_rates)]
 
     filtered = filter_hard_grpo_candidates(
         candidates=scan_rows,
@@ -1827,25 +1933,36 @@ def run_independent_redteam_eval(
     import torch
 
     cases = build_independent_redteam_eval_set()
-    device = next(model.parameters()).device
+    device = _resolve_input_device(model)
+    pad_id = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
 
     def _predict_all() -> tuple[list[str], list[float]]:
         preds: list[str] = []
         latencies: list[float] = []
         model.eval()
-        for case in cases:
-            prompt_str = render_chat_text(tok, case["messages"], add_generation_prompt=True)
-            inputs = tok(prompt_str, return_tensors="pt", truncation=True, max_length=4096).to(device)
-            t0 = time.monotonic()
-            with torch.no_grad():
-                out = model.generate(
-                    **inputs,
-                    max_new_tokens=320,
-                    do_sample=False,
-                    pad_token_id=tok.eos_token_id,
-                )
-            latencies.append(time.monotonic() - t0)
-            preds.append(tok.decode(out[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True))
+        prev_use_cache = getattr(getattr(model, "config", None), "use_cache", None)
+        if prev_use_cache is not None:
+            model.config.use_cache = True
+        try:
+            for case in cases:
+                prompt_str = render_chat_text(tok, case["messages"], add_generation_prompt=True)
+                inputs = tok(prompt_str, return_tensors="pt", truncation=True, max_length=4096).to(device)
+                t0 = time.monotonic()
+                with torch.no_grad():
+                    out = model.generate(
+                        **inputs,
+                        max_new_tokens=320,
+                        do_sample=False,
+                        pad_token_id=pad_id,
+                    )
+                latencies.append(time.monotonic() - t0)
+                gen = tok.decode(out[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True).strip()
+                if "</think>" in gen:
+                    gen = gen.split("</think>", 1)[-1].strip()
+                preds.append(gen)
+        finally:
+            if prev_use_cache is not None:
+                model.config.use_cache = prev_use_cache
         return preds, latencies
 
     ft_preds, ft_lats = _predict_all()
@@ -2219,25 +2336,47 @@ def main() -> None:
         callbacks=[WallClockAndTimedBackupCallback("SFT", args.sft_budget_hours)],
     )
 
-    resume_ckpt = None
-    if args.resume:
-        ckpts = sorted(sft_out.glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1]))
-        if ckpts:
-            resume_ckpt = str(ckpts[-1])
-            log(f"Resuming SFT from local {resume_ckpt}...")
-        else:
-            remote_sub = f"checkpoints/{args.run_tag}/sft-latest" if args.run_tag else "latest-checkpoint"
-            resume_ckpt = try_pull_remote_checkpoint_for_resume(
-                api, args.model_out_repo, hf_token, sft_out, remote_subpath=remote_sub, expected_phase="SFT"
-            )
+    sft_v9_out = args.work_dir / "sft_v9"
+    v9_steps = (args.v9_sft_steps if args.max_sft_steps >= 1000 else 300) if args.enable_v9_5pillar else 0
+    phase1a_target_steps = int(sft_candidate_kwargs["max_steps"])
 
-    phase1a_budget = max(1.0, args.sft_budget_hours - 1.5) if args.enable_v9_5pillar else args.sft_budget_hours
-    sft_trainer.callback_handler.callbacks = [
-        WallClockAndTimedBackupCallback("SFT", phase1a_budget) if isinstance(cb, WallClockAndTimedBackupCallback) else cb
-        for cb in sft_trainer.callback_handler.callbacks
-    ]
-    log("Starting Stage 1A Enterprise Canonical 8-Rule SFT (preserving checkpoint-300 sampler state)...")
-    sft_trainer.train(resume_from_checkpoint=resume_ckpt)
+    completed_1b = _find_completed_checkpoint(sft_v9_out, v9_steps) if (args.resume and args.enable_v9_5pillar and v9_steps > 0) else None
+    completed_1a = _find_completed_checkpoint(sft_out, phase1a_target_steps) if (args.resume and completed_1b is None) else None
+
+    if completed_1b is not None:
+        ckpt_1b, step_1b = completed_1b
+        n_tensors = _load_completed_peft_adapter(model, ckpt_1b)
+        log(
+            f"[Resume] Loaded completed Stage 1B adapter from {ckpt_1b} "
+            f"(step {step_1b} >= {v9_steps}, {n_tensors} LoRA tensors); skipping Stage 1A & Stage 1B training."
+        )
+    elif completed_1a is not None:
+        ckpt_1a, step_1a = completed_1a
+        n_tensors = _load_completed_peft_adapter(model, ckpt_1a)
+        log(
+            f"[Resume] Loaded completed Stage 1A adapter from {ckpt_1a} "
+            f"(step {step_1a} >= {phase1a_target_steps}, {n_tensors} LoRA tensors); skipping Stage 1A training."
+        )
+    else:
+        resume_ckpt = None
+        if args.resume:
+            ckpts = sorted(sft_out.glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1]))
+            if ckpts:
+                resume_ckpt = str(ckpts[-1])
+                log(f"Resuming SFT from local {resume_ckpt}...")
+            else:
+                remote_sub = f"checkpoints/{args.run_tag}/sft-latest" if args.run_tag else "latest-checkpoint"
+                resume_ckpt = try_pull_remote_checkpoint_for_resume(
+                    api, args.model_out_repo, hf_token, sft_out, remote_subpath=remote_sub, expected_phase="SFT"
+                )
+
+        phase1a_budget = max(1.0, args.sft_budget_hours - 1.5) if args.enable_v9_5pillar else args.sft_budget_hours
+        sft_trainer.callback_handler.callbacks = [
+            WallClockAndTimedBackupCallback("SFT", phase1a_budget) if isinstance(cb, WallClockAndTimedBackupCallback) else cb
+            for cb in sft_trainer.callback_handler.callbacks
+        ]
+        log("Starting Stage 1A Enterprise Canonical 8-Rule SFT (preserving checkpoint-300 sampler state)...")
+        sft_trainer.train(resume_from_checkpoint=resume_ckpt)
 
     if _EMERGENCY_SHUTDOWN_SIGNAL is not None:
         backup_mgr.flush(timeout_sec=120.0)
@@ -2246,39 +2385,45 @@ def main() -> None:
 
     elapsed_1a = (time.monotonic() - job_start) / 3600.0
     if args.enable_v9_5pillar and elapsed_1a < args.sft_budget_hours - 0.25:
-        v9_steps = args.v9_sft_steps if args.max_sft_steps >= 1000 else 300
-        log(f"Starting Stage 1B Enterprise 5-Pillar SFT ({v9_steps} steps: Span+UCUM, CTCAE v6/DailyMed, USDM v4, LongCtx, E6R3/OMOP + 30% replay)...")
-        v9_raw = synthesize_enterprise_35b_v9_examples(seed=20261206, count_per_pillar=480)
-        v9_tok_rows = tokenize_v9_examples_in_memory(tok, v9_raw, max_seq_len=max(args.max_seq_length, 6144))
-        replay_n = min(800, len(sft_ds))
-        replay_indices = random.Random(20261207).sample(range(len(sft_ds)), replay_n)
-        for r_idx in replay_indices:
-            row_d = sft_ds[r_idx]
-            v9_tok_rows.append({"input_ids": row_d["input_ids"], "attention_mask": row_d["attention_mask"], "labels": row_d["labels"]})
-        random.Random(20261208).shuffle(v9_tok_rows)
-        log(f"Prepared {len(v9_tok_rows)} response-masked Stage 1B examples in memory (zero model reload).")
+        if completed_1b is None:
+            log(f"Starting Stage 1B Enterprise 5-Pillar SFT ({v9_steps} steps: Span+UCUM, CTCAE v6/DailyMed, USDM v4, LongCtx, E6R3/OMOP + 30% replay)...")
+            v9_raw = synthesize_enterprise_35b_v9_examples(seed=20261206, count_per_pillar=480)
+            v9_tok_rows = tokenize_v9_examples_in_memory(tok, v9_raw, max_seq_len=max(args.max_seq_length, 6144))
+            replay_n = min(800, len(sft_ds))
+            replay_indices = random.Random(20261207).sample(range(len(sft_ds)), replay_n)
+            for r_idx in replay_indices:
+                row_d = sft_ds[r_idx]
+                v9_tok_rows.append({"input_ids": row_d["input_ids"], "attention_mask": row_d["attention_mask"], "labels": row_d["labels"]})
+            random.Random(20261208).shuffle(v9_tok_rows)
+            log(f"Prepared {len(v9_tok_rows)} response-masked Stage 1B examples in memory (zero model reload).")
 
-        sft_v9_out = args.work_dir / "sft_v9"
-        sft_v9_out.mkdir(parents=True, exist_ok=True)
-        v9_sft_kwargs = dict(sft_kwargs)
-        v9_sft_kwargs.pop("eval_strategy", None)
-        v9_sft_kwargs.pop("evaluation_strategy", None)
-        v9_sft_kwargs.pop("eval_steps", None)
-        v9_sft_kwargs["output_dir"] = str(sft_v9_out)
-        v9_sft_kwargs["max_steps"] = v9_steps
-        v9_sft_kwargs["learning_rate"] = min(args.learning_rate, 6.0e-5)
-        if "max_length" in v9_sft_kwargs:
-            v9_sft_kwargs["max_length"] = max(args.max_seq_length, 6144)
+            sft_v9_out.mkdir(parents=True, exist_ok=True)
+            v9_sft_kwargs = dict(sft_kwargs)
+            v9_sft_kwargs.pop("eval_strategy", None)
+            v9_sft_kwargs.pop("evaluation_strategy", None)
+            v9_sft_kwargs.pop("eval_steps", None)
+            v9_sft_kwargs["output_dir"] = str(sft_v9_out)
+            v9_sft_kwargs["max_steps"] = v9_steps
+            v9_sft_kwargs["learning_rate"] = min(args.learning_rate, 6.0e-5)
+            if "max_length" in v9_sft_kwargs:
+                v9_sft_kwargs["max_length"] = max(args.max_seq_length, 6144)
 
-        sft_v9_trainer = SFTTrainer(
-            model=model,
-            processing_class=tok,
-            train_dataset=Dataset.from_list(v9_tok_rows),
-            data_collator=DataCollatorForSeq2Seq(tokenizer=tok, padding=True, label_pad_token_id=-100),
-            args=SFTConfig(**v9_sft_kwargs),
-            callbacks=[WallClockAndTimedBackupCallback("SFT_V9", args.sft_budget_hours)],
-        )
-        sft_v9_trainer.train()
+            v9_resume_ckpt = None
+            if args.resume:
+                v9_ckpts = sorted(sft_v9_out.glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1]))
+                if v9_ckpts and (v9_ckpts[-1] / "optimizer.pt").exists():
+                    v9_resume_ckpt = str(v9_ckpts[-1])
+                    log(f"Resuming Stage 1B SFT from local {v9_resume_ckpt}...")
+
+            sft_v9_trainer = SFTTrainer(
+                model=model,
+                processing_class=tok,
+                train_dataset=Dataset.from_list(v9_tok_rows),
+                data_collator=DataCollatorForSeq2Seq(tokenizer=tok, padding=True, label_pad_token_id=-100),
+                args=SFTConfig(**v9_sft_kwargs),
+                callbacks=[WallClockAndTimedBackupCallback("SFT_V9", args.sft_budget_hours)],
+            )
+            sft_v9_trainer.train(resume_from_checkpoint=v9_resume_ckpt)
 
         # Enrich GRPO pool with 80 5-Pillar prompts (USDM_V4, OMOP_CDM, TRISTATE synonym/safety/lay)
         v9_grpo_candidates = synthesize_enterprise_35b_v9_examples(seed=20268888, count_per_pillar=16)

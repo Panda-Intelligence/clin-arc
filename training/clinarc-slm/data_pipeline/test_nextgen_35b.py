@@ -231,5 +231,105 @@ class TestOrchestratorNextGenControls(unittest.TestCase):
             self.assertEqual(orch.probe_session_state(), "ALIVE")
 
 
+    def test_resolve_input_device_prefers_input_embeddings_under_cpu_offload(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "trainer_07_mod",
+            pathlib.Path(__file__).resolve().parent / "07_train_enterprise_qwen4_35b_a3b.py",
+        )
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        class FakeDev:
+            def __init__(self, kind: str) -> None:
+                self.type = kind
+                self.name = f"{kind}:0" if kind == "cuda" else kind
+            def __repr__(self) -> str:
+                return self.name
+
+        class FakeParam:
+            def __init__(self, dev: FakeDev) -> None:
+                self.device = dev
+
+        class FakeEmb:
+            def __init__(self, dev: FakeDev) -> None:
+                self.weight = FakeParam(dev)
+
+        cpu_dev = FakeDev("cpu")
+        cuda_dev = FakeDev("cuda")
+
+        class OffloadedModel:
+            def get_input_embeddings(self):
+                return FakeEmb(cuda_dev)
+            def parameters(self):
+                # First parameter is CPU-offloaded ngram embedding; later params are CUDA.
+                return iter([FakeParam(cpu_dev), FakeParam(cuda_dev)])
+
+        self.assertIs(mod._resolve_input_device(OffloadedModel()), cuda_dev)
+
+        class FallbackModel:
+            def get_input_embeddings(self):
+                raise RuntimeError("no emb")
+            def parameters(self):
+                return iter([FakeParam(cpu_dev), FakeParam(cuda_dev)])
+
+        self.assertIs(mod._resolve_input_device(FallbackModel()), cuda_dev)
+
+        class PatchedVisualOffloadModel:
+            @property
+            def device(self):
+                return next(p.device for p in self.parameters())
+            def get_input_embeddings(self):
+                return FakeEmb(cuda_dev)
+            def parameters(self):
+                return iter([FakeParam(cpu_dev), FakeParam(cuda_dev)])
+
+        pm = PatchedVisualOffloadModel()
+        self.assertIs(pm.device, cpu_dev)
+        mod._patch_model_device_property(pm)
+        self.assertIs(pm.device, cuda_dev)
+
+    def test_find_completed_checkpoint_detects_stage1b_completion(self) -> None:
+        import importlib.util
+        import json
+        import tempfile
+
+        spec = importlib.util.spec_from_file_location(
+            "trainer_07_mod2",
+            pathlib.Path(__file__).resolve().parent / "07_train_enterprise_qwen4_35b_a3b.py",
+        )
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            # Partial checkpoint (< 450) should not count as completed
+            c300 = root / "checkpoint-300"
+            c300.mkdir()
+            (c300 / "adapter_model.safetensors").write_bytes(b"ok")
+            (c300 / "trainer_state.json").write_text(json.dumps({"global_step": 300}), encoding="utf-8")
+            self.assertIsNone(mod._find_completed_checkpoint(root, 450))
+
+            # Completed checkpoint without adapter file should be skipped
+            c500_empty = root / "checkpoint-500"
+            c500_empty.mkdir()
+            (c500_empty / "trainer_state.json").write_text(json.dumps({"global_step": 500}), encoding="utf-8")
+            self.assertIsNone(mod._find_completed_checkpoint(root, 450))
+
+            # Completed checkpoint with adapter weights should be returned
+            c450 = root / "checkpoint-450"
+            c450.mkdir()
+            (c450 / "adapter_model.safetensors").write_bytes(b"ok")
+            (c450 / "trainer_state.json").write_text(json.dumps({"global_step": 450}), encoding="utf-8")
+            found = mod._find_completed_checkpoint(root, 450)
+            self.assertIsNotNone(found)
+            assert found is not None
+            self.assertEqual(found[0], c450)
+            self.assertEqual(found[1], 450)
+
+
 if __name__ == "__main__":
     unittest.main()
