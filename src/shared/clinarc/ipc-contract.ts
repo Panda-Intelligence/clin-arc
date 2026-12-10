@@ -39,6 +39,22 @@ export const CLINARC_IPC_CHANNELS = {
   takeActivationCode: 'clinarc:take-activation-code'
 } as const
 
+/** Main → renderer event reporting how far a running pre-check has got. */
+export const CLINARC_RUN_PROGRESS_EVENT = 'clinarc:run-progress'
+
+/**
+ * Progress of a running pre-check. Carries the document role and page counts only: never file
+ * names, paths or document text.
+ */
+export type ClinArcRunProgress =
+  | {
+      readonly stage: 'OCR'
+      readonly role: 'PROTOCOL' | 'SOA' | 'ICF'
+      readonly page: number
+      readonly pages: number
+    }
+  | { readonly stage: 'CHECK' }
+
 /** Main → renderer event carrying an activation code from a clinarc://activate link. */
 export const CLINARC_ACTIVATION_LINK_EVENT = 'clinarc:activation-link'
 
@@ -353,6 +369,8 @@ export interface ClinArcBridgeApi {
   openBillingPortal: () => Promise<void>
   /** Subscribes to activation codes from clinarc://activate links; returns an unsubscribe. */
   onActivationLink: (listener: (activationCode: string) => void) => () => void
+  /** Subscribes to progress of the running pre-check; returns an unsubscribe. */
+  onRunProgress: (listener: (progress: ClinArcRunProgress) => void) => () => void
   pickClinicalFile: (req: {
     role: 'PROTOCOL' | 'SOA' | 'ICF'
   }) => Promise<{ readonly canceled: boolean; readonly filePath: string | null }>

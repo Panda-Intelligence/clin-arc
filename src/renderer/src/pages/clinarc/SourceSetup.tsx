@@ -2,8 +2,9 @@ import { useId, useState, type DragEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, FileText, FolderOpen, Play, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { roleLabel, type DocRole } from '@/lib/labels'
+import { roleLabel, roleShortLabel, type DocRole } from '@/lib/labels'
 import { cn } from '@/lib/utils'
+import type { ClinArcRunProgress } from '../../../../shared/clinarc/ipc-contract'
 
 export type SourcePaths = Record<DocRole, string>
 
@@ -15,6 +16,7 @@ export function SourceSetup({
   paths,
   outputDir,
   running,
+  progress = null,
   disabledReason,
   onPathChange,
   onBrowse,
@@ -24,6 +26,8 @@ export function SourceSetup({
   paths: SourcePaths
   outputDir: string
   running: boolean
+  /** Progress of the running pre-check, once the main process has reported any. */
+  progress?: ClinArcRunProgress | null
   /** Translated reason the run button is unavailable that the user can act on, if any. */
   disabledReason?: string
   onPathChange: (role: DocRole, path: string) => void
@@ -136,9 +140,7 @@ export function SourceSetup({
 
       <div className="flex items-center justify-end gap-4 pt-2">
         {running ? (
-          <p className="text-sm text-ink-muted" role="status">
-            {t('Scanned pages are read on this computer. This can take a minute or two.')}
-          </p>
+          <RunProgress progress={progress} />
         ) : disabledReason ? (
           <p className="text-sm text-ink-muted">{disabledReason}</p>
         ) : null}
@@ -148,5 +150,43 @@ export function SourceSetup({
         </Button>
       </div>
     </section>
+  )
+}
+
+function RunProgress({ progress }: { progress: ClinArcRunProgress | null }): React.JSX.Element {
+  const { t } = useTranslation()
+  const label =
+    progress?.stage === 'OCR'
+      ? t('Reading scanned pages: {{document}}', { document: roleShortLabel(t, progress.role) })
+      : progress?.stage === 'CHECK'
+        ? t('Checking documents…')
+        : ''
+  return (
+    <div className="min-w-0 flex-1 space-y-1.5">
+      <p role="status" className="truncate text-sm text-ink-muted">
+        {label}
+      </p>
+      {progress?.stage === 'OCR' ? (
+        <div className="flex items-center gap-3">
+          <div
+            role="progressbar"
+            aria-label={label}
+            aria-valuemin={0}
+            aria-valuemax={progress.pages}
+            aria-valuenow={progress.page}
+            aria-valuetext={`${progress.page} / ${progress.pages}`}
+            className="h-1 flex-1 overflow-hidden rounded-full bg-hairline"
+          >
+            <div
+              className="h-full rounded-full bg-ink transition-[width] duration-300 motion-reduce:transition-none"
+              style={{ width: `${(progress.page / progress.pages) * 100}%` }}
+            />
+          </div>
+          <span className="shrink-0 font-mono text-[11px] text-ink-muted tabular-nums">
+            {progress.page} / {progress.pages}
+          </span>
+        </div>
+      ) : null}
+    </div>
   )
 }

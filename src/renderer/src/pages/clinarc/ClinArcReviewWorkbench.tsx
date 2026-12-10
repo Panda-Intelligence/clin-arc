@@ -12,6 +12,7 @@ import type {
   ClinArcFindingAnchor,
   ClinArcLicenseAndRuleStatus,
   ClinArcPreCheckSnapshot,
+  ClinArcRunProgress,
   ClinArcSavedSessionSummary,
   ClinArcSettings,
   ClinArcWorkbenchFinding
@@ -47,6 +48,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
   const [error, setError] = useState<UserFacingError | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
+  const [runProgress, setRunProgress] = useState<ClinArcRunProgress | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [licenseOpen, setLicenseOpen] = useState(false)
@@ -99,6 +101,11 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
       }),
     []
   )
+
+  useEffect(() => {
+    if (!running) return
+    return window.clinarc.onRunProgress(setRunProgress)
+  }, [running])
 
   const selected: ClinArcWorkbenchFinding | null =
     snapshot?.findings.find((f) => f.findingId === selectedId) ?? null
@@ -153,6 +160,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
   const runPreCheck = async (): Promise<void> => {
     if (!settings) return
     const generation = beginTransition()
+    setRunProgress(null)
     setRunning(true)
     try {
       const sources = (['PROTOCOL', 'SOA', 'ICF'] as const)
@@ -379,6 +387,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
                 paths={paths}
                 outputDir={outputDir}
                 running={running}
+                progress={runProgress}
                 disabledReason={
                   readOnly
                     ? t('New pre-checks need an active license.')

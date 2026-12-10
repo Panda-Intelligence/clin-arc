@@ -110,13 +110,19 @@ export function ocrWordsToSpans(
 export async function recognizeScannedPdf(
   buf: Buffer,
   engine: OfflineOcrEngine,
-  options?: { readonly maxPages?: number; readonly signal?: AbortSignal }
+  options?: {
+    readonly maxPages?: number
+    readonly signal?: AbortSignal
+    /** Called before each scanned page is read, with its 1-based position among them. */
+    readonly onPage?: (position: number, total: number) => void
+  }
 ): Promise<ScannedPdfOcrResult> {
   const pages = new Map<number, OcrPageText>()
   const unreadable = new Map<number, string>()
   const scanned = readScannedPdfPages(buf).slice(0, options?.maxPages ?? 400)
-  for (const page of scanned) {
+  for (const [index, page] of scanned.entries()) {
     if (options?.signal?.aborted) break
+    options?.onPage?.(index + 1, scanned.length)
     const { raster: rendered, unsupported } = rasterizeScannedPage(page)
     if (!rendered) {
       unreadable.set(
