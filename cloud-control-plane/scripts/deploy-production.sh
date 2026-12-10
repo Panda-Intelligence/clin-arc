@@ -1,46 +1,49 @@
 #!/bin/sh
-# Deploys the ClinArc control plane to production (Worker clinarc-control-plane, D1
-# clinarc-production, R2 clinarc-signed-rules, all EU). Run from cloud-control-plane/:
+# Deploys the ClinArc control plane to production: Worker clinarc-control-plane on
+# app.clinarc.io, D1 clinarc-control-uk, R2 clinarc-signed-rule-packs (EU). Run from
+# cloud-control-plane/ on an up-to-date clinarc/main:
 #
-#   CLINARC_PRODUCTION_D1_ID=<uuid> sh scripts/deploy-production.sh            # workers.dev only
-#   CLINARC_PRODUCTION_D1_ID=<uuid> sh scripts/deploy-production.sh --bind-domain
+#   sh scripts/deploy-production.sh
 #
-# The signing and seal keys are generated once into $CLINARC_SECRETS_DIR (default
-# ~/.clinarc-secrets, outside the repository) and are never printed. Move them to a password
-# manager afterwards: losing the signing key means re-issuing every desktop build.
+# Existing Worker secrets are never replaced. In particular ED25519_PRIVATE_KEY_PEM must stay
+# the key whose public half is pinned in shipped desktop builds; the script refuses to run
+# without it. CHECKOUT_CODE_SEAL_KEY is generated once if missing.
 set -eu
-: "${CLINARC_PRODUCTION_D1_ID:?Set CLINARC_PRODUCTION_D1_ID}"
-SECRETS="${CLINARC_SECRETS_DIR:-$HOME/.clinarc-secrets}"
 WRANGLER="npx --yes wrangler@4"
 CONFIG=.wrangler/clinarc-production.json
 
+branch=$(git rev-parse --abbrev-ref HEAD)
+if [ "$branch" != "clinarc/main" ] && [ "${CLINARC_ALLOW_BRANCH_DEPLOY:-0}" != "1" ]; then
+  echo "Deploy from clinarc/main (current: $branch), or set CLINARC_ALLOW_BRANCH_DEPLOY=1." >&2
+  exit 1
+fi
+
 npm ci --silent
 npm run build
-node scripts/prepare-staging-config.mts --production "$@"
+node scripts/prepare-staging-config.mts --production
 
-$WRANGLER d1 migrations apply clinarc-production --remote --config "$CONFIG"
+secrets=$($WRANGLER secret list --config "$CONFIG" 2>/dev/null || echo '[]')
+has_secret() { printf '%s' "$secrets" | grep -q "\"$1\""; }
 
-umask 077
-mkdir -p "$SECRETS"
-if [ ! -f "$SECRETS/ed25519-private.pem" ]; then
-  openssl genpkey -algorithm ed25519 -out "$SECRETS/ed25519-private.pem"
-  openssl pkey -in "$SECRETS/ed25519-private.pem" -pubout -out "$SECRETS/ed25519-public.pem"
-fi
-if [ ! -f "$SECRETS/checkout-code-seal.key" ]; then
-  openssl rand -base64 32 > "$SECRETS/checkout-code-seal.key"
+if ! has_secret ED25519_PRIVATE_KEY_PEM; then
+  echo "The Worker has no ED25519_PRIVATE_KEY_PEM. Set the key whose public half the desktop" >&2
+  echo "build pins (npx wrangler secret put ED25519_PRIVATE_KEY_PEM --config $CONFIG), then rerun." >&2
+  exit 1
 fi
 
-# Deploy first so the Worker exists, then attach secrets (each creates a new version).
+$WRANGLER d1 migrations apply clinarc-control-uk --remote --config "$CONFIG"
 $WRANGLER deploy --config "$CONFIG"
-$WRANGLER secret put ED25519_PRIVATE_KEY_PEM --config "$CONFIG" < "$SECRETS/ed25519-private.pem"
-tr -d '\n' < "$SECRETS/checkout-code-seal.key" | $WRANGLER secret put CHECKOUT_CODE_SEAL_KEY --config "$CONFIG"
 
-echo
-echo "Secrets still to set yourself (each prompts for the value):"
+if ! has_secret CHECKOUT_CODE_SEAL_KEY; then
+  openssl rand -base64 32 | tr -d '\n' | $WRANGLER secret put CHECKOUT_CODE_SEAL_KEY --config "$CONFIG"
+fi
+
+missing=""
 for name in RESEND_API_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET; do
-  if ! $WRANGLER secret list --config "$CONFIG" 2>/dev/null | grep -q "\"$name\""; then
-    echo "  npx wrangler secret put $name --config $CONFIG"
-  fi
+  has_secret "$name" || missing="$missing $name"
 done
-echo
-echo "Desktop build public key (MAIN_VITE_CLINARC_PUBLIC_KEY_PEM): $SECRETS/ed25519-public.pem"
+if [ -n "$missing" ]; then
+  echo
+  echo "Still to set (each prompts for the value):"
+  for name in $missing; do echo "  npx wrangler secret put $name --config $CONFIG"; done
+fi

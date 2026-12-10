@@ -2,50 +2,38 @@
 
 | Resource | Name                                                          | Jurisdiction |
 | -------- | ------------------------------------------------------------- | ------------ |
-| Worker   | `clinarc-control-plane`                                       | —            |
-| D1       | `clinarc-production` (`66bb634e-9bc5-4b4b-9a22-208a854bf3a2`) | EU           |
-| R2       | `clinarc-signed-rules`                                        | EU           |
+| Worker   | `clinarc-control-plane`, custom domain `app.clinarc.io`       | —            |
+| D1       | `clinarc-control-uk` (`76743f3e-b00c-4ab4-998d-4b0851635a85`) | EU           |
+| R2       | `clinarc-signed-rule-packs`                                   | EU           |
 
-Staging (`clinarc-control-plane-staging`, `clinarc-staging`) is separate and unchanged.
+These are the names in `wrangler.toml` and in the DPA and privacy-notice drafts. Staging (`clinarc-control-plane-staging`, `clinarc-staging`) is separate. The `clinarc.io` zone is active in this Cloudflare account; the website records still point at Hostinger.
 
-## 1. Deploy on workers.dev
+## Deploy
 
-From `cloud-control-plane/`:
+From `cloud-control-plane/` on an up-to-date `clinarc/main`:
 
 ```bash
-CLINARC_PRODUCTION_D1_ID=66bb634e-9bc5-4b4b-9a22-208a854bf3a2 sh scripts/deploy-production.sh
+sh scripts/deploy-production.sh
 ```
 
-The script builds the dashboard, applies the D1 migrations, generates the Ed25519 signing key and the checkout seal key into `~/.clinarc-secrets` (once, never printed), deploys, and sets those two secrets. It then lists the secrets you still need to set yourself:
+The script builds the dashboard, generates `.wrangler/clinarc-production.json`, applies D1 migrations, deploys, and then lists the secrets that are still missing.
 
-- `RESEND_API_KEY`
-- `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (test mode first)
+**Secrets are never overwritten.**
 
-Until the Stripe secrets are set, `/pricing` shows the plans with "write to support@clinarc.io" instead of purchase buttons.
+- The script stops if the Worker has no `ED25519_PRIVATE_KEY_PEM`. That key's public half is pinned in desktop builds (`MAIN_VITE_CLINARC_PUBLIC_KEY_PEM`). Replacing it breaks every installed licensed build, so rotate it only together with a new desktop release.
+- `CHECKOUT_CODE_SEAL_KEY` is generated once if it is missing.
+- You set `RESEND_API_KEY`, `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` yourself (Stripe test mode first). `ADMIN_PUBLIC_ORIGIN` is a secret in production, not a variable.
+
+Until both Stripe secrets are set, `/pricing` shows the plans with "write to support@clinarc.io" instead of purchase buttons.
 
 Production sets `REQUIRE_PINNED_ED25519=1`, so lease and activation endpoints return `SIGNING_KEY_NOT_CONFIGURED` rather than signing with a temporary key.
 
-Copy `~/.clinarc-secrets` into a password manager. The public key `ed25519-public.pem` becomes `MAIN_VITE_CLINARC_PUBLIC_KEY_PEM` in the licensed desktop build. Losing the private key means shipping a new desktop build to every customer.
+## After deploying
 
-Smoke test: `https://clinarc-control-plane.<account subdomain>.workers.dev/healthz` and `/pricing`.
-
-## 2. Point app.clinarc.io at the Worker
-
-A Worker custom domain needs the `clinarc.io` zone to be active in this Cloudflare account. Moving it means changing the nameservers at Hostinger, so the whole domain's DNS moves to Cloudflare:
-
-1. In Cloudflare, add the site `clinarc.io` (Free plan). Cloudflare scans the existing records.
-2. **Before switching nameservers, compare the imported records with Hostinger's DNS zone.** In particular, the website records for `clinarc.io` / `www`, the MX records, and the Resend SPF, DKIM (`resend._domainkey`) and DMARC TXT records. A missing record takes the website or email down.
-3. At Hostinger, replace the nameservers with the two Cloudflare gives you. Wait until the zone shows **Active**.
-4. Bind the domain:
-
-   ```bash
-   CLINARC_PRODUCTION_D1_ID=66bb634e-9bc5-4b4b-9a22-208a854bf3a2 sh scripts/deploy-production.sh --bind-domain
-   ```
-
-   This also turns the workers.dev URL off.
-
-5. Check `https://app.clinarc.io/healthz` and `/pricing`, then register the Stripe webhook at `https://app.clinarc.io/v1/webhooks/stripe` and set `STRIPE_WEBHOOK_SECRET`.
+1. Check `https://app.clinarc.io/healthz` (`pinnedSigningKey: true`) and `/pricing`.
+2. Register the Stripe webhook at `https://app.clinarc.io/v1/webhooks/stripe` and set `STRIPE_WEBHOOK_SECRET`.
+3. Email DNS for Resend. The zone must hold Resend's DKIM (`resend._domainkey`), the `send` subdomain MX and SPF TXT records that Resend shows for the domain, and a DMARC record. Check the domain's status in the Resend dashboard after any DNS change.
 
 ## Rollback
 
-`npx wrangler rollback --config .wrangler/clinarc-production.json` restores the previous Worker version. Take a D1 time-travel bookmark (`npx wrangler d1 time-travel info clinarc-production`) before applying a new migration.
+`npx wrangler rollback --config .wrangler/clinarc-production.json` restores the previous Worker version. Before applying a new migration, record a D1 time-travel bookmark with `npx wrangler d1 time-travel info clinarc-control-uk --config .wrangler/clinarc-production.json`.
