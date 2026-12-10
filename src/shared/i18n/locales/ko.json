@@ -24,7 +24,6 @@
     "Allowed codes": "허용 코드",
     "Any": "전체",
     "Approve revision": "개정본 승인",
-    "Back to review": "검토로 돌아가기",
     "Bundle could not be verified. The passphrase is wrong or the file was changed.": "번들을 검증할 수 없습니다. 암호 문구가 틀렸거나 파일이 변경되었습니다.",
     "Bundle passphrase": "번들 암호 문구",
     "Bundle verified: the review record is intact.": "번들 검증 완료: 검토 기록이 온전합니다.",

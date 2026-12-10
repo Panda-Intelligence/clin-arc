@@ -24,7 +24,6 @@
     "Allowed codes": "許容コード",
     "Any": "指定なし",
     "Approve revision": "版を承認",
-    "Back to review": "確認に戻る",
     "Bundle could not be verified. The passphrase is wrong or the file was changed.": "バンドルを検証できませんでした。パスフレーズが違うか、ファイルが変更されています。",
     "Bundle passphrase": "バンドルのパスフレーズ",
     "Bundle verified: the review record is intact.": "バンドルを検証しました：レビュー記録は改ざんされていません。",

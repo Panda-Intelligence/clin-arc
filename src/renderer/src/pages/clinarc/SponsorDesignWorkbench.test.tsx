@@ -48,7 +48,7 @@ describe('Sponsor design revisions', () => {
     document.body.appendChild(container)
     const root = createRoot(container)
     try {
-      await act(async () => root.render(<SponsorDesignWorkbench readOnly onBack={() => {}} />))
+      await act(async () => root.render(<SponsorDesignWorkbench readOnly />))
       const select = container.querySelector('select')!
       await act(async () => {
         select.value = sample.id + '/3'
@@ -128,9 +128,7 @@ describe('Sponsor design revisions', () => {
     const button = (name: string): HTMLButtonElement =>
       Array.from(node.querySelectorAll('button')).find((b) => b.textContent === name)!
     try {
-      await act(async () =>
-        root.render(<SponsorDesignWorkbench readOnly={false} onBack={() => {}} />)
-      )
+      await act(async () => root.render(<SponsorDesignWorkbench readOnly={false} />))
       const select = node.querySelector('select')!
       await act(async () => {
         select.value = sample.id + '/4'

@@ -24,7 +24,6 @@
     "Allowed codes": "允许的代码",
     "Any": "不限",
     "Approve revision": "批准版本",
-    "Back to review": "返回核对",
     "Bundle could not be verified. The passphrase is wrong or the file was changed.": "无法验证证据包。口令错误，或文件已被修改。",
     "Bundle passphrase": "证据包口令",
     "Bundle verified: the review record is intact.": "证据包已验证：审阅记录完整。",
