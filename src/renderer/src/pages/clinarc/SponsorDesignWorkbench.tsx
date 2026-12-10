@@ -39,7 +39,7 @@ function Control({ label, children }: { label: string; children: ReactNode }): R
 
 const selectStyle = cn(controlClass, 'h-8 cursor-pointer pr-7')
 const gridStyle = 'grid gap-3 sm:grid-cols-2'
-const cardStyle = 'grid gap-3 rounded-xl border border-hairline bg-card p-5'
+const cardStyle = 'grid gap-3 rounded-xl bg-paper-subtle p-5'
 
 export function SponsorDesignWorkbench({
   onBack,
@@ -246,7 +246,7 @@ export function SponsorDesignWorkbench({
   ] as const
   return (
     <main className="flex h-svh flex-col bg-paper text-foreground">
-      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-hairline px-5">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-4 px-5">
         <div className="flex min-w-0 items-center gap-3">
           <img src={clinArcMark} alt="" className="size-6 shrink-0" />
           <span className="text-sm font-semibold tracking-tight">ClinArc</span>
@@ -362,10 +362,7 @@ export function SponsorDesignWorkbench({
                 dirty={dirty}
               />
             )}
-            <nav
-              className="flex flex-wrap gap-5 border-b border-hairline"
-              aria-label={t('Study design workspace')}
-            >
+            <nav className="flex flex-wrap gap-1" aria-label={t('Study design workspace')}>
               {(
                 [
                   ['protocol', t('Protocol synopsis')],
@@ -741,7 +738,7 @@ export function SponsorDesignWorkbench({
                 </>
               )}
             </fieldset>
-            <div className="flex flex-wrap items-end gap-3 border-t border-border pt-4">
+            <div className="flex flex-wrap items-end gap-3 pt-4">
               {locked ? (
                 <>
                   <span>

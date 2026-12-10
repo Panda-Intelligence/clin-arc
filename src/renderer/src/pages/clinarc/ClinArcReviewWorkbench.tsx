@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ClipboardList, Download, KeyRound, Plus, Settings } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ErrorNotice } from '@/components/error-notice'
 import { describeError, type UserFacingError } from '@/lib/errors'
+import { cn } from '@/lib/utils'
 import { entitlementLabel, stateLabel, type DocRole } from '@/lib/labels'
 import { useReviewTimer } from '@/lib/review-timer'
 import type {
@@ -98,10 +99,6 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
     []
   )
 
-  const visibleFindings = useMemo(
-    () => (snapshot ? filterFindings(snapshot.findings, filters) : []),
-    [snapshot, filters]
-  )
   const selected: ClinArcWorkbenchFinding | null =
     snapshot?.findings.find((f) => f.findingId === selectedId) ?? null
   const timer = useReviewTimer(
@@ -240,189 +237,189 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
     )
   }
 
+  const navItem =
+    'h-8 w-full justify-start gap-2.5 px-2 font-normal text-ink-muted hover:bg-hairline/60 hover:text-foreground'
+
   return (
-    <main className="flex h-svh flex-col overflow-hidden bg-paper text-foreground">
-      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-hairline bg-paper px-5">
-        <div className="flex min-w-0 items-center gap-3">
+    <div className="flex h-svh overflow-hidden bg-paper text-foreground">
+      <aside className="flex w-56 shrink-0 flex-col bg-paper-subtle">
+        <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
           <img src={clinArcMark} alt="" className="size-6 shrink-0" />
           <span className="text-sm font-semibold tracking-tight">ClinArc</span>
-          <span className="hidden text-sm text-ink-muted sm:inline">
-            {t('Local consistency pre-check')}
-          </span>
-          {snapshot ? (
-            <>
-              <span aria-hidden="true" className="hidden h-4 w-px bg-hairline-strong md:block" />
-              <span
-                className="hidden min-w-0 truncate font-mono text-xs text-ink-muted md:inline"
-                title={snapshot.outputDir}
-              >
-                {snapshot.outputDir}
-              </span>
-            </>
-          ) : null}
         </div>
-        <nav aria-label={t('Main')} className="flex shrink-0 items-center gap-1">
-          {snapshot ? (
-            <>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  beginTransition()
-                  setSnapshot(null)
-                  setSelectedId(null)
-                }}
-              >
-                <Plus aria-hidden="true" />
-                {t('New pre-check')}
-              </Button>
-              <Button type="button" className="mx-1" onClick={() => setExportOpen(true)}>
-                <Download aria-hidden="true" />
-                {t('Export…')}
-              </Button>
-            </>
-          ) : null}
-          <Button type="button" variant="ghost" onClick={() => setShowStudyDesign(true)}>
-            <ClipboardList aria-hidden="true" />
-            {t('Study design workspace')}
-          </Button>
-          {license ? (
-            <Button type="button" variant="ghost" onClick={() => setLicenseOpen(true)}>
-              <KeyRound aria-hidden="true" />
-              {entitlementLabel(t, license)}
-            </Button>
-          ) : null}
+        <nav aria-label={t('Main')} className="flex min-h-0 flex-1 flex-col gap-5 px-2 pb-2">
           <Button
             type="button"
             variant="ghost"
-            size="icon"
-            aria-label={t('Settings')}
-            title={t('Settings')}
-            onClick={() => setSettingsOpen(true)}
+            aria-current={snapshot ? undefined : 'page'}
+            className={cn(navItem, !snapshot && 'bg-card font-medium text-foreground')}
+            onClick={() => {
+              beginTransition()
+              setSnapshot(null)
+              setSelectedId(null)
+            }}
           >
-            <Settings aria-hidden="true" />
+            <Plus aria-hidden="true" />
+            {t('New pre-check')}
           </Button>
-        </nav>
-      </header>
-
-      <div className="space-y-2 px-5 pt-4 empty:hidden">
-        {readOnly ? (
-          <ErrorNotice
-            tone="warning"
-            title={t(
-              'Your license has expired. Saved sessions stay readable; refresh or activate your seat to run new pre-checks.'
-            )}
-            action={
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setLicenseOpen(true)}
-              >
-                {t('Open license')}
-              </Button>
-            }
-          />
-        ) : null}
-        {error ? (
-          <ErrorNotice
-            title={error.title}
-            description={error.detail}
-            onDismiss={() => setError(null)}
-            dismissLabel={t('Dismiss')}
-          />
-        ) : null}
-        {notice ? (
-          <ErrorNotice
-            tone="success"
-            title={notice}
-            onDismiss={() => setNotice(null)}
-            dismissLabel={t('Dismiss')}
-          />
-        ) : null}
-        {blockers.length > 0 ? (
-          <ErrorNotice
-            tone="warning"
-            title={t(
-              'Some documents were not fully parsed. Their content cannot count as checked.'
-            )}
-            description={blockers.map((b) => `${b.documentId} (${b.parseStatus})`).join(', ')}
-          />
-        ) : null}
-      </div>
-
-      {!snapshot ? (
-        <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto grid w-full max-w-6xl items-start gap-x-12 gap-y-10 px-6 py-10 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:px-10 lg:py-14">
-            <SourceSetup
-              paths={paths}
-              outputDir={outputDir}
-              running={running}
-              disabledReason={
-                readOnly
-                  ? t('New pre-checks need an active license.')
-                  : firstRun
-                    ? t('Set your reviewer name in Settings first.')
-                    : undefined
-              }
-              onPathChange={(role, path) => setPaths((prev) => ({ ...prev, [role]: path }))}
-              onBrowse={(role) => void pickFile(role)}
-              onOutputDirChange={setOutputDir}
-              onBrowseOutput={() => void pickOutput()}
-              onRun={() => void runPreCheck()}
-            />
+          <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
             <SessionList
               sessions={sessions}
+              activeSessionId={snapshot?.sessionId}
               onResume={(s) => void resumeSession(s)}
               onDelete={(s) => void deleteSession(s)}
             />
           </div>
+          <div className="space-y-px">
+            <Button
+              type="button"
+              variant="ghost"
+              className={navItem}
+              onClick={() => setShowStudyDesign(true)}
+            >
+              <ClipboardList aria-hidden="true" />
+              {t('Study design workspace')}
+            </Button>
+            {license ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className={navItem}
+                onClick={() => setLicenseOpen(true)}
+              >
+                <KeyRound aria-hidden="true" />
+                {entitlementLabel(t, license)}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              className={navItem}
+              onClick={() => setSettingsOpen(true)}
+            >
+              <Settings aria-hidden="true" />
+              {t('Settings')}
+            </Button>
+          </div>
+        </nav>
+      </aside>
+
+      <main className="flex min-w-0 flex-1 flex-col">
+        <div className="space-y-2 px-6 pt-4 empty:hidden">
+          {readOnly ? (
+            <ErrorNotice
+              tone="warning"
+              title={t(
+                'Your license has expired. Saved sessions stay readable; refresh or activate your seat to run new pre-checks.'
+              )}
+              action={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setLicenseOpen(true)}
+                >
+                  {t('Open license')}
+                </Button>
+              }
+            />
+          ) : null}
+          {error ? (
+            <ErrorNotice
+              title={error.title}
+              description={error.detail}
+              onDismiss={() => setError(null)}
+              dismissLabel={t('Dismiss')}
+            />
+          ) : null}
+          {notice ? (
+            <ErrorNotice
+              tone="success"
+              title={notice}
+              onDismiss={() => setNotice(null)}
+              dismissLabel={t('Dismiss')}
+            />
+          ) : null}
+          {blockers.length > 0 ? (
+            <ErrorNotice
+              tone="warning"
+              title={t(
+                'Some documents were not fully parsed. Their content cannot count as checked.'
+              )}
+              description={blockers.map((b) => `${b.documentId} (${b.parseStatus})`).join(', ')}
+            />
+          ) : null}
         </div>
-      ) : (
-        <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,7fr)_minmax(380px,5fr)]">
-          <section aria-label={t('Source documents')} className="flex min-h-0 flex-col bg-paper">
-            <SourcePane
-              previews={snapshot.documentPreviews ?? []}
-              activeRole={activeRole}
-              anchor={anchor}
-              diagnostics={snapshot.parseDiagnostics ?? []}
-              onSelectRole={setActiveRole}
-            />
-          </section>
-          <section
-            aria-label={t('Findings')}
-            className="flex min-h-0 flex-col border-t border-hairline bg-card lg:border-t-0 lg:border-l"
-          >
-            <FindingsPanel
-              findings={snapshot.findings}
-              coverage={snapshot.ruleCoverage ?? []}
-              selectedId={selectedId}
-              filters={filters}
-              onFiltersChange={setFilters}
-              onSelect={(f) => selectFinding(f)}
-              onJumpToAnchor={(f, a) => selectFinding(f, a)}
-            />
-            {selected ? (
-              <FindingDecision
-                key={`${snapshot.sessionId}:${selected.findingId}`}
-                finding={selected}
-                readOnly={readOnly}
-                submitting={submitting}
-                onSubmit={(d) => void recordDecision(d)}
+
+        {!snapshot ? (
+          <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
+            <div className="mx-auto w-full max-w-xl px-8 pt-[12vh] pb-16">
+              <SourceSetup
+                paths={paths}
+                outputDir={outputDir}
+                running={running}
+                disabledReason={
+                  readOnly
+                    ? t('New pre-checks need an active license.')
+                    : firstRun
+                      ? t('Set your reviewer name in Settings first.')
+                      : undefined
+                }
+                onPathChange={(role, path) => setPaths((prev) => ({ ...prev, [role]: path }))}
+                onBrowse={(role) => void pickFile(role)}
+                onBrowseOutput={() => void pickOutput()}
+                onRun={() => void runPreCheck()}
               />
-            ) : visibleFindings.length > 0 ? (
-              <p className="border-t border-hairline bg-paper-subtle px-5 py-4 text-sm text-muted-foreground">
-                {t('Select a finding to review it.')}
-              </p>
-            ) : null}
-            {selected ? (
-              <span className="sr-only" aria-live="polite">
-                {stateLabel(t, selected.state)}: {selected.summary}
-              </span>
-            ) : null}
-          </section>
-        </div>
-      )}
+            </div>
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1">
+            <section aria-label={t('Source documents')} className="flex min-w-0 flex-1 flex-col">
+              <SourcePane
+                previews={snapshot.documentPreviews ?? []}
+                activeRole={activeRole}
+                anchor={anchor}
+                diagnostics={snapshot.parseDiagnostics ?? []}
+                onSelectRole={setActiveRole}
+                actions={
+                  <Button type="button" size="sm" onClick={() => setExportOpen(true)}>
+                    <Download aria-hidden="true" />
+                    {t('Export…')}
+                  </Button>
+                }
+              />
+            </section>
+            <section
+              aria-label={t('Findings')}
+              className="flex w-[380px] shrink-0 flex-col bg-paper-subtle xl:w-[440px]"
+            >
+              <FindingsPanel
+                findings={snapshot.findings}
+                coverage={snapshot.ruleCoverage ?? []}
+                selectedId={selectedId}
+                filters={filters}
+                onFiltersChange={setFilters}
+                onSelect={(f) => selectFinding(f)}
+                onJumpToAnchor={(f, a) => selectFinding(f, a)}
+              />
+              {selected ? (
+                <FindingDecision
+                  key={`${snapshot.sessionId}:${selected.findingId}`}
+                  finding={selected}
+                  readOnly={readOnly}
+                  submitting={submitting}
+                  onSubmit={(d) => void recordDecision(d)}
+                />
+              ) : null}
+              {selected ? (
+                <span className="sr-only" aria-live="polite">
+                  {stateLabel(t, selected.state)}: {selected.summary}
+                </span>
+              ) : null}
+            </section>
+          </div>
+        )}
+      </main>
 
       {settings ? (
         <SettingsDialog
@@ -456,6 +453,6 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
           onExported={() => void refreshSessions()}
         />
       ) : null}
-    </main>
+    </div>
   )
 }

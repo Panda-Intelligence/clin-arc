@@ -98,7 +98,7 @@ export function LicenseDialog({
         ) : (
           <div className="space-y-3">
             {status.entitlementMode === 'UNACTIVATED' && !prefillCode ? (
-              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3 text-sm">
+              <div className="flex flex-wrap items-center gap-2 rounded-lg bg-paper-subtle p-3 text-sm">
                 <span className="flex-1">
                   {t('No activation code yet? Individual plans start with a 14-day free trial.')}
                 </span>

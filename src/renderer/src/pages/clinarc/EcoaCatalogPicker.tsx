@@ -127,7 +127,7 @@ export function EcoaCatalogPicker({ entries, onEntriesChange, onAdd }: Props): R
       {results.map((item) => {
         const key = JSON.stringify([item.id, item.version])
         return (
-          <article key={key} className="grid gap-2 rounded-lg border border-hairline bg-card p-4">
+          <article key={key} className="grid gap-2 rounded-lg bg-paper-subtle p-4">
             <div>
               <strong>{item.name}</strong> · {item.concept} ·{' '}
               {permissionOptions[item.reportedPermission]}

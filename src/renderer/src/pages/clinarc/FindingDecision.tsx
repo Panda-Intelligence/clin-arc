@@ -56,16 +56,13 @@ export function FindingDecision({
   return (
     <section
       aria-labelledby={`${idBase}-title`}
-      className="shrink-0 space-y-3.5 border-t border-hairline bg-paper-subtle px-5 py-4"
+      className="m-2 mt-0 shrink-0 space-y-3 rounded-xl bg-card p-3 shadow-[0_1px_2px_rgb(23_23_21/0.05)]"
     >
-      <div className="space-y-1">
-        <h3 id={`${idBase}-title`} className="mono-label">
-          {t('Your decision')}
-        </h3>
-        {finding.remediationGuidance ? (
-          <p className="text-sm leading-relaxed text-foreground">{finding.remediationGuidance}</p>
-        ) : null}
-        {finding.disposition ? (
+      <h3 id={`${idBase}-title`} className="sr-only">
+        {t('Your decision')}
+      </h3>
+      {finding.disposition ? (
+        <div>
           <p className="text-xs leading-relaxed text-ink-muted">
             {t('Current: {{decision}} by {{reviewer}}', {
               decision: decisionLabel(t, finding.disposition),
@@ -79,8 +76,8 @@ export function FindingDecision({
               : ''}
             {finding.reviewerRationale ? ` · “${finding.reviewerRationale}”` : ''}
           </p>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
       <div role="radiogroup" aria-label={t('Decision')} className="grid grid-cols-2 gap-1.5">
         {ACTIONS.map((a) => (
@@ -90,7 +87,7 @@ export function FindingDecision({
             size="sm"
             role="radio"
             aria-checked={action === a}
-            variant={action === a ? 'default' : 'outline'}
+            variant={action === a ? 'default' : 'secondary'}
             className="justify-start"
             disabled={readOnly}
             onClick={() => {
@@ -106,7 +103,6 @@ export function FindingDecision({
       {action ? (
         <div className="grid gap-2">
           <NativeSelect
-            className="bg-card"
             aria-label={reasonRequired ? t('Reason (required)') : t('Reason (optional)')}
             value={reasonCode}
             disabled={readOnly}
@@ -129,7 +125,7 @@ export function FindingDecision({
             value={note}
             disabled={readOnly}
             onChange={(e) => setNote(e.target.value)}
-            className="min-h-16 bg-card"
+            className="min-h-16"
           />
           <div className="flex items-center gap-3">
             <Button

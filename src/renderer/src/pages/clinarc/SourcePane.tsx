@@ -17,13 +17,16 @@ export function SourcePane({
   activeRole,
   anchor,
   diagnostics,
-  onSelectRole
+  onSelectRole,
+  actions
 }: {
   previews: readonly ClinArcDocumentPreviewModel[]
   activeRole: DocRole
   anchor: ClinArcFindingAnchor | null
   diagnostics: readonly ClinArcParseDiagnostic[]
   onSelectRole: (role: DocRole) => void
+  /** Session-level actions shown at the end of the document toolbar. */
+  actions?: React.ReactNode
 }): React.JSX.Element {
   const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -49,14 +52,15 @@ export function SourcePane({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 border-b border-hairline px-5">
-        <div role="tablist" aria-label={t('Source documents')} className="flex gap-5">
+      <div className="flex h-14 shrink-0 items-center justify-between gap-3 px-5">
+        <div role="tablist" aria-label={t('Source documents')} className="flex min-w-0 gap-1">
           {previews.map((p) => (
             <button
               key={p.documentId}
               role="tab"
               type="button"
               aria-selected={p.documentId === doc.documentId}
+              title={`${p.fileName}\nSHA-256 ${p.sha256}`}
               onClick={() => onSelectRole(p.role)}
               className={tabClass(p.documentId === doc.documentId)}
             >
@@ -70,26 +74,22 @@ export function SourcePane({
             </button>
           ))}
         </div>
-        <div className="flex min-w-0 items-center gap-3 py-2 text-xs text-ink-muted">
-          <span className="truncate font-medium text-foreground" title={doc.filePath}>
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            className="hidden max-w-64 min-w-0 truncate text-xs text-ink-muted xl:inline"
+            title={`${doc.filePath}\nSHA-256 ${doc.sha256}`}
+          >
             {doc.fileName}
           </span>
-          <span
-            className={cn(
-              'tag',
-              doc.parseStatus === 'PARSED_CLEAN' ? 'tone-neutral' : 'tone-amber'
-            )}
-          >
-            {parseStatusLabel(t, doc.parseStatus)}
-          </span>
-          <span className="hidden font-mono xl:inline" title={doc.sha256}>
-            SHA-256 {doc.sha256.slice(0, 12)}…
-          </span>
+          {doc.parseStatus !== 'PARSED_CLEAN' ? (
+            <span className="tag tone-amber">{parseStatusLabel(t, doc.parseStatus)}</span>
+          ) : null}
+          {actions}
         </div>
       </div>
 
       {docDiagnostics.length > 0 ? (
-        <div className="px-5 pt-4">
+        <div className="px-5 pb-2">
           <ErrorNotice
             tone="warning"
             title={t('Parts of this document could not be read reliably. Check them by hand.')}
@@ -112,17 +112,17 @@ export function SourcePane({
         role="tabpanel"
         tabIndex={0}
         aria-label={doc.fileName}
-        className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-5 py-6 focus-visible:-outline-offset-2"
+        className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-10 focus-visible:-outline-offset-2"
       >
-        <article className="mx-auto max-w-3xl divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-card text-[15px]">
+        <article className="mx-auto max-w-3xl space-y-1 rounded-xl bg-card py-4 text-[15px] shadow-[0_1px_2px_rgb(23_23_21/0.04),0_4px_16px_rgb(23_23_21/0.04)] dark:shadow-none">
           {doc.sections.length === 0 && doc.tables.length === 0 ? (
-            <p className="px-8 py-10 text-sm text-ink-muted">
+            <p className="px-10 py-6 text-sm text-ink-muted">
               {t('No text could be extracted from this document.')}
             </p>
           ) : null}
 
           {doc.sections.map((sec, sIdx) => (
-            <section key={`s-${sIdx}`} className="space-y-2 px-8 py-6">
+            <section key={`s-${sIdx}`} className="space-y-2 px-10 py-4">
               <h3 className="flex items-baseline justify-between gap-4">
                 <span className="text-sm font-semibold tracking-tight">{sec.heading}</span>
                 <span className="shrink-0 font-mono text-[11px] text-ink-muted">
@@ -152,17 +152,17 @@ export function SourcePane({
           ))}
 
           {doc.tables.map((tbl) => (
-            <section key={tbl.tableId} className="space-y-3 px-8 py-6">
+            <section key={tbl.tableId} className="space-y-3 px-10 py-4">
               <h3 className="flex items-baseline justify-between gap-4">
                 <span className="text-sm font-semibold tracking-tight">{tbl.tableId}</span>
                 <span className="shrink-0 font-mono text-[11px] text-ink-muted">
                   {t('p. {{page}}', { page: tbl.pageNumber })}
                 </span>
               </h3>
-              <div className="scroll-quiet overflow-x-auto rounded-lg border border-hairline">
+              <div className="scroll-quiet overflow-x-auto">
                 <table className="w-full border-collapse text-left text-[13px]">
                   <thead>
-                    <tr className="border-b border-hairline bg-paper-subtle">
+                    <tr className="bg-paper-subtle">
                       {tbl.headers.map((h, hIdx) => (
                         <th
                           key={hIdx}
@@ -174,7 +174,7 @@ export function SourcePane({
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-hairline">
+                  <tbody className="[&>tr:nth-child(even)]:bg-paper-subtle/50">
                     {tbl.rows.map((row) => (
                       <tr key={row.rowIndex}>
                         {row.cells.map((cell) => {

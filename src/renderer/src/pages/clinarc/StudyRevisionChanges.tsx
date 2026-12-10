@@ -71,7 +71,7 @@ export function StudyRevisionChanges({
       </div>
       {error && <ErrorNotice title={t('Could not open the local study archive.')} />}
       {diff && base && (
-        <div className="grid gap-2 rounded-md border border-border p-3">
+        <div className="grid gap-2 rounded-lg bg-paper-subtle p-3">
           {diff.changes.length === 0 ? (
             <p>{t('No design changes.')}</p>
           ) : (

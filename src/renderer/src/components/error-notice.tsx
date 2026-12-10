@@ -37,7 +37,7 @@ export function ErrorNotice({
     <div
       role={role}
       className={cn(
-        'flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-sm',
+        'flex items-start gap-2.5 rounded-lg px-3.5 py-3 text-sm',
         toneClass,
         className
       )}

@@ -24,7 +24,13 @@
   `border-hairline`, `border-hairline-strong`; tone surfaces via `tone-conflict`, `tone-verify`,
   `tone-insufficient`, `tone-amber`, `tone-success`, `tone-neutral`; badges via `tag`.
 - **Primary action is ink**, never a brand colour. One primary button per view.
-- **Hairlines over nesting**: separate rows with `divide-hairline` inside a single bordered surface;
-  do not put cards inside cards.
+- **Surfaces, not borders**: separate regions with surface tone (`bg-paper` / `bg-paper-subtle` /
+  `bg-card`) and spacing. Keep borders for input fields and badges; do not draw frames, dividers or
+  cards inside cards.
+- **Show it when it is needed**: no standing explanatory copy. Details (rule ID, guidance, source
+  links) appear on the selected item; filters sit behind a toggle; metadata such as file paths,
+  hashes and dates goes in a `title` tooltip; hints appear only when the user can act on them.
+- **Layout**: sidebar (new pre-check, saved sessions, workspace, license, settings) · document ·
+  findings pane, after Claude Science's sidebar / work area / side tab arrangement.
 - **Mono eyebrows** (`mono-label`) are for UI section labels only. Never apply uppercase or other
   text transforms to text that comes from a source document: it must appear exactly as written.

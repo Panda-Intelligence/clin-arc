@@ -1,20 +1,26 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowRight, History, Trash2 } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { roleShortLabel } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import type { ClinArcSavedSessionSummary } from '../../../../shared/clinarc/ipc-contract'
 
+const sessionName = (session: ClinArcSavedSessionSummary): string =>
+  session.outputDir.split(/[\\/]/).filter(Boolean).at(-1) ?? session.sessionId
+
+/** Saved sessions as a sidebar list. Date and documents are shown on hover, not inline. */
 export function SessionList({
   sessions,
+  activeSessionId,
   onResume,
   onDelete
 }: {
   sessions: readonly ClinArcSavedSessionSummary[]
+  activeSessionId?: string
   onResume: (session: ClinArcSavedSessionSummary) => void
   onDelete: (session: ClinArcSavedSessionSummary) => void
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const { t, i18n } = useTranslation()
   const [confirming, setConfirming] = useState<string | null>(null)
   const dateFormat = new Intl.DateTimeFormat(i18n.language, {
@@ -22,55 +28,29 @@ export function SessionList({
     timeStyle: 'short'
   })
 
+  if (sessions.length === 0) return null
+
   return (
-    <section aria-labelledby="saved-sessions-title" className="flex min-h-0 flex-col gap-4 lg:pt-2">
-      <h2
-        id="saved-sessions-title"
-        className="mono-label flex items-center gap-2 border-b border-hairline pb-3"
-      >
-        <History className="size-3.5" aria-hidden="true" />
+    <section aria-labelledby="saved-sessions-title" className="flex min-h-0 flex-col gap-1">
+      <h2 id="saved-sessions-title" className="mono-label px-2 pb-1">
         {t('Saved sessions')}
       </h2>
-      {sessions.length === 0 ? (
-        <p className="text-sm leading-relaxed text-ink-muted">
-          {t('Sessions you run are saved here so you can continue a review later.')}
-        </p>
-      ) : (
-        <ul className="-mx-3 min-h-0 space-y-1">
-          {sessions.map((session) => (
-            <li
-              key={session.stateFilePath}
-              className="group space-y-3 rounded-lg px-3 py-3 text-sm transition-colors hover:bg-paper-subtle"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                  <p className="truncate font-medium" title={session.outputDir}>
-                    {session.outputDir.split(/[\\/]/).filter(Boolean).at(-1) ?? session.sessionId}
-                  </p>
-                  <p className="text-xs text-ink-muted">
-                    {dateFormat.format(new Date(session.updatedAtIso))} ·{' '}
-                    {session.roles.map((role) => roleShortLabel(t, role)).join(', ')}
-                  </p>
-                </div>
-                <span
-                  className={cn(
-                    'tag shrink-0',
-                    session.pendingCount === 0 ? 'tone-success' : 'tone-amber'
-                  )}
-                >
-                  {session.pendingCount === 0
-                    ? t('All decided')
-                    : t('{{count}} pending', { count: session.pendingCount })}
-                </span>
-              </div>
-              {confirming === session.stateFilePath ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs">
-                    {t('Delete this session? Exported reports are kept.')}
-                  </span>
+      <ul className="space-y-px">
+        {sessions.map((session) => {
+          const active = session.sessionId === activeSessionId
+          const meta = `${dateFormat.format(new Date(session.updatedAtIso))} · ${session.roles
+            .map((role) => roleShortLabel(t, role))
+            .join(', ')}`
+          if (confirming === session.stateFilePath) {
+            return (
+              <li key={session.stateFilePath} className="space-y-2 rounded-md bg-card p-2.5">
+                <p className="text-xs leading-relaxed">
+                  {t('Delete this session? Exported reports are kept.')}
+                </p>
+                <div className="flex gap-1">
                   <Button
                     type="button"
-                    size="sm"
+                    size="xs"
                     variant="destructive"
                     onClick={() => {
                       setConfirming(null)
@@ -81,40 +61,62 @@ export function SessionList({
                   </Button>
                   <Button
                     type="button"
-                    size="sm"
+                    size="xs"
                     variant="ghost"
                     onClick={() => setConfirming(null)}
                   >
                     {t('Cancel')}
                   </Button>
                 </div>
-              ) : (
-                <div className="flex items-center gap-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onResume(session)}
-                  >
-                    {t('Continue review')}
-                    <ArrowRight aria-hidden="true" />
-                  </Button>
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={t('Delete session')}
-                    title={t('Delete session')}
-                    onClick={() => setConfirming(session.stateFilePath)}
-                  >
-                    <Trash2 aria-hidden="true" />
-                  </Button>
-                </div>
-              )}
+              </li>
+            )
+          }
+          return (
+            <li key={session.stateFilePath} className="group relative">
+              <button
+                type="button"
+                aria-current={active ? 'true' : undefined}
+                title={`${session.outputDir}\n${meta}`}
+                onClick={() => onResume(session)}
+                className={cn(
+                  'flex h-8 w-full items-center gap-2 rounded-md pr-8 pl-2 text-left text-sm transition-colors focus-visible:keyboard-focus',
+                  active
+                    ? 'bg-card font-medium text-foreground'
+                    : 'text-ink-muted hover:bg-hairline/60 hover:text-foreground'
+                )}
+              >
+                <span className="min-w-0 flex-1 truncate">{sessionName(session)}</span>
+                {session.pendingCount > 0 ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="font-mono text-[11px] text-[var(--amber-fg)] group-hover:invisible group-focus-within:invisible"
+                    >
+                      {session.pendingCount}
+                    </span>
+                    <span className="sr-only">
+                      {t('{{count}} pending', { count: session.pendingCount })}
+                    </span>
+                  </>
+                ) : (
+                  <span className="sr-only">{t('All decided')}</span>
+                )}
+              </button>
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={t('Delete session')}
+                title={t('Delete session')}
+                onClick={() => setConfirming(session.stateFilePath)}
+                className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              >
+                <Trash2 aria-hidden="true" />
+              </Button>
             </li>
-          ))}
-        </ul>
-      )}
+          )
+        })}
+      </ul>
     </section>
   )
 }

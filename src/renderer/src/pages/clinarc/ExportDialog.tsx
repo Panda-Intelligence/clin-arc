@@ -127,7 +127,7 @@ function ExportBody({ snapshot, actorAlias, onExported }: ExportProps): React.JS
         </Button>
       </section>
 
-      <section className="space-y-3 border-t border-border pt-4">
+      <section className="space-y-3 pt-2">
         <h3 className="flex items-center gap-1.5 text-sm font-semibold">
           <FileSpreadsheet className="size-4" aria-hidden="true" />
           {t('EDC draft specification')}
@@ -192,7 +192,7 @@ function ExportBody({ snapshot, actorAlias, onExported }: ExportProps): React.JS
         />
       ) : null}
 
-      <section className="space-y-3 border-t border-border pt-4">
+      <section className="space-y-3 pt-2">
         <h3 className="flex items-center gap-1.5 text-sm font-semibold">
           <ShieldCheck className="size-4" aria-hidden="true" />
           {t('Verify an evidence bundle')}
