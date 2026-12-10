@@ -1,7 +1,23 @@
 import { randomBytes } from 'node:crypto'
-import { adminLeadInbox, publicLeadIntake, purgeExpiredLeads, type LeadIntakeEnv } from './lead-intake.ts'
+import {
+  adminLeadInbox,
+  publicLeadIntake,
+  purgeExpiredLeads,
+  type LeadIntakeEnv
+} from './lead-intake.ts'
 import { sponsorWorkspace } from './sponsor-workspace.ts'
 import { isPilotSubscription, pilotReleaseManifest } from './pilot-accounts.ts'
+import {
+  checkoutConfigured,
+  createBillingPortalSession,
+  createCheckoutSession,
+  fulfilCheckoutSession,
+  parseCheckoutRequest,
+  syncSeatQuantity,
+  type CommerceEnv
+} from './commerce.ts'
+import { PAGE_HEADERS, renderCheckoutReturnPage, renderPricingPage } from './commerce-pages.ts'
+import { stripeSubscriptionQuantity } from './stripe-events.ts'
 import {
   AdminOidcService,
   adminIdentityAuditLabel,
@@ -48,7 +64,7 @@ export interface StaticAssetFetcher {
   fetch(request: Request): Promise<Response>
 }
 
-export interface ControlPlaneEnv extends AdminOidcEnv, LeadIntakeEnv {
+export interface ControlPlaneEnv extends AdminOidcEnv, LeadIntakeEnv, CommerceEnv {
   readonly PILOT_RELEASE_MANIFEST_JSON?: string
   readonly STRIPE_WEBHOOK_SECRET?: string
   readonly CONTROL_PLANE_ADMIN_TOKEN?: string
@@ -205,21 +221,48 @@ export function createControlPlaneWorker(
         }
 
         if (url.pathname === '/v1/leads') {
-          return await publicLeadIntake(request, env, nowSec, readBoundedJson, options.leadVerifyFetch)
+          return await publicLeadIntake(
+            request,
+            env,
+            nowSec,
+            readBoundedJson,
+            options.leadVerifyFetch
+          )
         }
         if (url.pathname === '/v1/admin/leads' || url.pathname === '/v1/admin/leads/status') {
-          return await adminLeadInbox(request, env.CONTROL_PLANE_DB, nowSec, readBoundedJson,
-            adminSession ? adminIdentityAuditLabel(adminSession.identity) : env.CONTROL_PLANE_ADMIN_TOKEN ? 'service:control-plane-admin' : 'service:local-preview')
+          return await adminLeadInbox(
+            request,
+            env.CONTROL_PLANE_DB,
+            nowSec,
+            readBoundedJson,
+            adminSession
+              ? adminIdentityAuditLabel(adminSession.identity)
+              : env.CONTROL_PLANE_ADMIN_TOKEN
+                ? 'service:control-plane-admin'
+                : 'service:local-preview'
+          )
         }
 
-        if (url.pathname.startsWith('/v1/sponsor/') || url.pathname.startsWith('/v1/admin/sponsor/')) {
+        if (
+          url.pathname.startsWith('/v1/sponsor/') ||
+          url.pathname.startsWith('/v1/admin/sponsor/')
+        ) {
           const origin = env.ADMIN_PUBLIC_ORIGIN || (localPreview ? url.origin : undefined)
           if (!origin || !env.CONTROL_PLANE_DB) {
-            return Response.json({ error: 'SPONSOR_WORKSPACE_UNCONFIGURED' }, {status:503,headers:{'cache-control':'no-store'}})
+            return Response.json(
+              { error: 'SPONSOR_WORKSPACE_UNCONFIGURED' },
+              { status: 503, headers: { 'cache-control': 'no-store' } }
+            )
           }
           return await sponsorWorkspace(request, {
-            db: env.CONTROL_PLANE_DB, now:nowSec, origin,
-            auditActor: adminSession ? adminIdentityAuditLabel(adminSession.identity) : env.CONTROL_PLANE_ADMIN_TOKEN ? 'service:control-plane-admin' : 'service:local-preview',
+            db: env.CONTROL_PLANE_DB,
+            now: nowSec,
+            origin,
+            auditActor: adminSession
+              ? adminIdentityAuditLabel(adminSession.identity)
+              : env.CONTROL_PLANE_ADMIN_TOKEN
+                ? 'service:control-plane-admin'
+                : 'service:local-preview',
             readBody: readBoundedJson,
             release: pilotReleaseManifest(env.PILOT_RELEASE_MANIFEST_JSON)
           })
@@ -236,11 +279,116 @@ export function createControlPlaneWorker(
           })
         }
 
+        // Public pricing page with self-serve Stripe Checkout forms.
+        if (request.method === 'GET' && url.pathname === '/pricing') {
+          const notice =
+            url.searchParams.get('checkout') === 'cancelled'
+              ? 'Checkout was cancelled. No charge was made.'
+              : url.searchParams.get('portal') === 'returned'
+                ? 'Your billing changes are saved with Stripe.'
+                : undefined
+          return new Response(renderPricingPage(env, notice), { headers: PAGE_HEADERS })
+        }
+
+        // Creates a Stripe Checkout Session. HTML forms get a 303 redirect; JSON callers get the URL.
+        if (request.method === 'POST' && url.pathname === '/v1/checkout/session') {
+          const isForm = (request.headers.get('content-type') ?? '').includes(
+            'application/x-www-form-urlencoded'
+          )
+          let input: Record<string, unknown>
+          if (isForm) {
+            const text = await request.text()
+            if (text.length > 4096)
+              return Response.json({ error: 'PAYLOAD_TOO_LARGE' }, { status: 413 })
+            input = Object.fromEntries(new URLSearchParams(text))
+          } else {
+            const parsedBody = await readBoundedJson(request, 4096)
+            if (!parsedBody.ok) return parsedBody.response
+            input = parsedBody.body
+          }
+          const checkout = parseCheckoutRequest(input)
+          if (typeof checkout === 'string')
+            return Response.json({ error: checkout }, { status: 400 })
+          try {
+            const checkoutUrl = await createCheckoutSession(env, url.origin, checkout)
+            return isForm
+              ? Response.redirect(checkoutUrl, 303)
+              : Response.json({ url: checkoutUrl }, { headers: { 'cache-control': 'no-store' } })
+          } catch (error) {
+            const message = error instanceof Error ? error.message : 'CHECKOUT_FAILED'
+            const code = message.split(':')[0]
+            const status =
+              code === 'CHECKOUT_NOT_CONFIGURED' || code === 'PLAN_NOT_AVAILABLE' ? 503 : 502
+            return Response.json({ error: code }, { status })
+          }
+        }
+
+        // Customer portal for a desktop that proves an activated seat (same proof as lease refresh).
+        if (request.method === 'POST' && url.pathname === '/v1/billing/portal') {
+          const parsedBody = await readBoundedJson(request, 2048)
+          if (!parsedBody.ok) return parsedBody.response
+          const proof = parsedBody.body
+          if (
+            !hasOnlyKeys(proof, ['subscriptionId', 'seatId', 'deviceFingerprintSha256']) ||
+            typeof proof.subscriptionId !== 'string' ||
+            !SUBSCRIPTION_ID_RE.test(proof.subscriptionId) ||
+            typeof proof.seatId !== 'string' ||
+            proof.seatId.length < 8 ||
+            proof.seatId.length > 128 ||
+            typeof proof.deviceFingerprintSha256 !== 'string' ||
+            !/^[a-f0-9]{64}$/.test(proof.deviceFingerprintSha256)
+          ) {
+            return Response.json({ error: 'INVALID_PORTAL_REQUEST' }, { status: 400 })
+          }
+          if (!env.CONTROL_PLANE_DB)
+            return Response.json({ error: 'CHECKOUT_NOT_CONFIGURED' }, { status: 503 })
+          try {
+            const portalUrl = await createBillingPortalSession(
+              env,
+              env.CONTROL_PLANE_DB,
+              url.origin,
+              {
+                subscriptionId: proof.subscriptionId,
+                seatId: proof.seatId,
+                deviceFingerprintSha256: proof.deviceFingerprintSha256
+              }
+            )
+            return Response.json({ url: portalUrl }, { headers: { 'cache-control': 'no-store' } })
+          } catch (error) {
+            const code = (error instanceof Error ? error.message : 'PORTAL_FAILED').split(':')[0]
+            const status =
+              code === 'SEAT_NOT_FOUND'
+                ? 403
+                : code === 'BILLING_NOT_SELF_SERVE'
+                  ? 409
+                  : code === 'CHECKOUT_NOT_CONFIGURED'
+                    ? 503
+                    : 502
+            return Response.json({ error: code }, { status })
+          }
+        }
+
         // Stripe Checkout completion return page (no payment-card data is persisted)
         if (request.method === 'GET' && url.pathname === '/v1/checkout/return') {
           const sessionId = url.searchParams.get('session_id') ?? ''
           if (!CHECKOUT_SESSION_RE.test(sessionId)) {
             return Response.json({ error: 'INVALID_CHECKOUT_SESSION_ID' }, { status: 400 })
+          }
+          if (checkoutConfigured(env) && env.CONTROL_PLANE_DB) {
+            try {
+              const fulfilment = await fulfilCheckoutSession(
+                env,
+                env.CONTROL_PLANE_DB,
+                sessionId,
+                nowSec
+              )
+              return new Response(renderCheckoutReturnPage(fulfilment), { headers: PAGE_HEADERS })
+            } catch {
+              return new Response(renderCheckoutReturnPage({ status: 'pending' }), {
+                status: 502,
+                headers: PAGE_HEADERS
+              })
+            }
           }
           return Response.json({
             ok: true,
@@ -295,9 +443,39 @@ export function createControlPlaneWorker(
           if (!verifyStripeWebhookSignature(rawBody, sig, secret, nowSec)) {
             return Response.json({ statusHttp: 401 }, { status: 401 })
           }
+          // A completed Checkout Session is fulfilled (subscription + activation code + email).
+          // The event only names the session; its state is re-read from the Stripe API.
+          let envelope: { type?: unknown; data?: { object?: { id?: unknown } } } = {}
+          try {
+            envelope = JSON.parse(rawBody)
+          } catch {
+            return Response.json({ error: 'INVALID_STRIPE_EVENT' }, { status: 400 })
+          }
+          if (
+            (envelope.type === 'checkout.session.completed' ||
+              envelope.type === 'checkout.session.async_payment_succeeded') &&
+            typeof envelope.data?.object?.id === 'string'
+          ) {
+            if (!checkoutConfigured(env) || !env.CONTROL_PLANE_DB) {
+              return Response.json({ statusHttp: 200, ignored: true })
+            }
+            try {
+              const result = await fulfilCheckoutSession(
+                env,
+                env.CONTROL_PLANE_DB,
+                envelope.data.object.id,
+                nowSec
+              )
+              return Response.json({ statusHttp: 200, fulfilment: result.status })
+            } catch {
+              // Non-2xx makes Stripe retry; the return page also fulfils independently.
+              return Response.json({ error: 'FULFILMENT_FAILED' }, { status: 500 })
+            }
+          }
           const parsed = parseStripeSubscriptionEvent(rawBody)
           if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 })
           if ('ignored' in parsed) return Response.json({ statusHttp: 200, ignored: true })
+
           const event = parsed.event
           const recorded = await store.recordStripeWebhookIdempotent({
             stripeEventId: event.id,
@@ -309,6 +487,15 @@ export function createControlPlaneWorker(
             currentPeriodEndSec: event.data.currentPeriodEndSec,
             nowSec
           })
+          if (!recorded.duplicate && env.CONTROL_PLANE_DB) {
+            // Seats bought or removed in the customer portal follow the subscription quantity.
+            const subscriptionObject = (envelope.data as { object?: unknown } | undefined)?.object
+            await syncSeatQuantity(
+              env.CONTROL_PLANE_DB,
+              event.data.subscriptionId,
+              stripeSubscriptionQuantity(subscriptionObject)
+            )
+          }
           return Response.json({ statusHttp: 200, duplicate: recorded.duplicate }, { status: 200 })
         }
 
@@ -540,7 +727,10 @@ export function createControlPlaneWorker(
             typeof body.recordId !== 'string' ||
             !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(body.recordId)
           ) {
-            return Response.json({ error: 'INVALID_PUBLIC_CORPUS_RECORD' }, { status: 400, headers })
+            return Response.json(
+              { error: 'INVALID_PUBLIC_CORPUS_RECORD' },
+              { status: 400, headers }
+            )
           }
           const actor = adminSession
             ? adminIdentityAuditLabel(adminSession.identity)
@@ -639,7 +829,12 @@ export function createControlPlaneWorker(
               ? await store.getSubscription(body.subscriptionId)
               : signer.getSubscription(body.subscriptionId)
             if (!sub) return adminJson({ error: 'SUBSCRIPTION_NOT_FOUND' }, 404)
-            const effectiveGraceHours = (await isPilotSubscription(env.CONTROL_PLANE_DB, sub.subscriptionId)) ? 0 : graceHours
+            const effectiveGraceHours = (await isPilotSubscription(
+              env.CONTROL_PLANE_DB,
+              sub.subscriptionId
+            ))
+              ? 0
+              : graceHours
             const lease = store
               ? signer.signLeasePayload(
                   sub.subscriptionId,
@@ -901,7 +1096,8 @@ export default {
     return workerRuntime.fetch(request, env)
   },
   async scheduled(_event: unknown, env: ControlPlaneEnv): Promise<void> {
-    if (env.CONTROL_PLANE_DB) await purgeExpiredLeads(env.CONTROL_PLANE_DB, Math.floor(Date.now() / 1000))
+    if (env.CONTROL_PLANE_DB)
+      await purgeExpiredLeads(env.CONTROL_PLANE_DB, Math.floor(Date.now() / 1000))
   }
 }
 

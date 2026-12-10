@@ -13,6 +13,7 @@ export type ParseIssueReasonCode =
   | 'DANGLING_FOOTNOTE_MARKER'
   | 'CORRUPTED_PARAGRAPH_STREAM'
   | 'EMPTY_OR_UNREADABLE_DOCUMENT'
+  | 'UNREADABLE_TEXT_ENCODING'
 
 export interface PageRange {
   readonly startPage: number

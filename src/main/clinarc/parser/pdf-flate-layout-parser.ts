@@ -1,5 +1,6 @@
 import { inflateRawSync, inflateSync } from 'node:zlib'
 import type { RawSectionInput, RawTablePageSlice } from './document-parser.ts'
+import { collectFootnoteBlock, detectMarkGridTable } from './soa-mark-grid.ts'
 
 // Real multi-page PDF /FlateDecode + Predictor + /ToUnicode CMap + Form XObject + spatial SoA table parser (MVP-1).
 // Pure TypeScript + Node built-in zlib (zero AGPL / PyMuPDF dependencies).
@@ -26,6 +27,8 @@ export interface PositionedTextSpan {
   readonly text: string
   readonly bbox: PdfBoundingBox
   readonly fontSize: number
+  /** Baseline direction in degrees, rounded to a quarter turn (0 = left to right). */
+  readonly angle?: 0 | 90 | 180 | 270
 }
 
 interface PdfObjectEntry {
@@ -38,6 +41,11 @@ interface PdfObjectEntry {
 interface FontToUnicodeCMap {
   readonly prefersTwoByteCodes: boolean
   readonly map: ReadonlyMap<number, string>
+  /** Glyph advance widths in 1/1000 em by character code, from /Widths or a CIDFont /W array. */
+  readonly widths?: ReadonlyMap<number, number>
+  readonly defaultWidth?: number
+  /** Type0 fonts take two-byte codes even without a ToUnicode map. */
+  readonly twoByteCodes?: boolean
 }
 
 interface FormXObjectEntry {
@@ -325,6 +333,98 @@ function parseToUnicodeCMap(cmapLatin: string): FontToUnicodeCMap {
   }
 }
 
+function resolveRefBody(
+  fragment: string,
+  key: string,
+  objects: Map<number, PdfObjectEntry>
+): string | undefined {
+  const keyAt = fragment.search(new RegExp(`/${key}(?![A-Za-z0-9])`))
+  if (keyAt === -1) return undefined
+  const rest = fragment.slice(keyAt + key.length + 1)
+  const open = rest.match(/^\s*\[/)
+  if (open) {
+    // Arrays nest (a CIDFont /W holds sub-arrays), so match brackets rather than the first "]".
+    let depth = 0
+    for (let i = open[0].length - 1; i < rest.length; i += 1) {
+      if (rest[i] === '[') depth += 1
+      else if (rest[i] === ']') {
+        depth -= 1
+        if (depth === 0) return rest.slice(open[0].length - 1, i + 1)
+      }
+    }
+    return undefined
+  }
+  const ref = rest.match(/^\s*(\d+)\s+\d+\s+R\b/)
+  return ref ? objects.get(Number.parseInt(ref[1], 10))?.dictText : undefined
+}
+
+function numbersIn(text: string): number[] {
+  return [...text.matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number.parseFloat(m[0]))
+}
+
+/** Parses a CIDFont /W array: `c [w1 w2 ...]` and `cFirst cLast w` entries. */
+export function parseCidWidths(wText: string): Map<number, number> {
+  const widths = new Map<number, number>()
+  const tokens = [...wText.matchAll(/\[|\]|-?\d+(?:\.\d+)?/g)].map((m) => m[0])
+  let i = tokens[0] === '[' ? 1 : 0
+  while (i < tokens.length && tokens[i] !== ']') {
+    const first = Number.parseFloat(tokens[i])
+    if (tokens[i + 1] === '[') {
+      let code = first
+      i += 2
+      while (i < tokens.length && tokens[i] !== ']') {
+        widths.set(code, Number.parseFloat(tokens[i]))
+        code += 1
+        i += 1
+      }
+      i += 1
+    } else {
+      const last = Number.parseFloat(tokens[i + 1])
+      const w = Number.parseFloat(tokens[i + 2])
+      if (!Number.isFinite(last) || !Number.isFinite(w) || last - first > 65535) break
+      for (let c = first; c <= last; c += 1) widths.set(c, w)
+      i += 3
+    }
+  }
+  return widths
+}
+
+function readFontMetrics(
+  fontDict: string,
+  objects: Map<number, PdfObjectEntry>
+): { widths: Map<number, number>; defaultWidth?: number; twoByteCodes: boolean } {
+  if (/\/Subtype\s*\/Type0\b/.test(fontDict)) {
+    const descendants = resolveRefBody(fontDict, 'DescendantFonts', objects) ?? ''
+    const cidRef = descendants.match(/(\d+)\s+\d+\s+R\b/)
+    const cidDict = cidRef
+      ? (objects.get(Number.parseInt(cidRef[1], 10))?.dictText ?? '')
+      : descendants
+    const w = resolveRefBody(cidDict, 'W', objects)
+    const dw = cidDict.match(/\/DW\s+(-?\d+(?:\.\d+)?)/)
+    return {
+      widths: w ? parseCidWidths(w) : new Map(),
+      defaultWidth: dw ? Number.parseFloat(dw[1]) : 1000,
+      twoByteCodes: true
+    }
+  }
+  const widths = new Map<number, number>()
+  const firstChar = fontDict.match(/\/FirstChar\s+(\d+)/)
+  const list = resolveRefBody(fontDict, 'Widths', objects)
+  if (firstChar && list) {
+    numbersIn(list).forEach((w, k) => widths.set(Number.parseInt(firstChar[1], 10) + k, w))
+  }
+  const descriptorRef = fontDict.match(/\/FontDescriptor\s+(\d+)\s+\d+\s+R\b/)
+  const descriptor = descriptorRef
+    ? objects.get(Number.parseInt(descriptorRef[1], 10))?.dictText
+    : ''
+  const missing = descriptor?.match(/\/MissingWidth\s+(\d+(?:\.\d+)?)/)
+  return {
+    widths,
+    defaultWidth: missing ? Number.parseFloat(missing[1]) : undefined,
+    twoByteCodes: false
+  }
+}
+
 function resolveFontsFromScope(
   scopeText: string,
   objects: Map<number, PdfObjectEntry>
@@ -341,13 +441,15 @@ function resolveFontsFromScope(
     const fontName = fm[1]
     const fontObj = objects.get(Number.parseInt(fm[2], 10))
     if (!fontObj || !/\/Type\s*\/Font\b|\/ToUnicode\b/.test(fontObj.dictText)) continue
+    let parsedCMap: FontToUnicodeCMap = { prefersTwoByteCodes: false, map: new Map() }
     const toUniMatch = fontObj.dictText.match(/\/ToUnicode\s+(\d+)\s+\d+\s+R\b/)
-    if (!toUniMatch) continue
-    const cmapObj = objects.get(Number.parseInt(toUniMatch[1], 10))
-    if (!cmapObj?.decodedStream) continue
-    const parsedCMap = parseToUnicodeCMap(cmapObj.decodedStream.toString('latin1'))
-    if (parsedCMap.map.size > 0) {
-      fonts.set(fontName, parsedCMap)
+    const cmapObj = toUniMatch ? objects.get(Number.parseInt(toUniMatch[1], 10)) : undefined
+    if (cmapObj?.decodedStream) {
+      parsedCMap = parseToUnicodeCMap(cmapObj.decodedStream.toString('latin1'))
+    }
+    const metrics = readFontMetrics(fontObj.dictText, objects)
+    if (parsedCMap.map.size > 0 || metrics.widths.size > 0) {
+      fonts.set(fontName, { ...parsedCMap, ...metrics })
     }
   }
 
@@ -580,40 +682,44 @@ function decodeFallbackWinAnsiBytes(bytes: Buffer): string {
   return out
 }
 
-function decodeBytesWithFontCMap(
-  rawBytes: Buffer,
-  fallbackText: string,
-  cmap?: FontToUnicodeCMap
-): string {
-  if (!cmap || cmap.map.size === 0) return fallbackText
-  if (cmap.prefersTwoByteCodes && rawBytes.length >= 2 && rawBytes.length % 2 === 0) {
-    let out = ''
-    let matchedAny = false
+interface DecodedGlyph {
+  readonly text: string
+  readonly code: number
+  /** Single-byte code 32, which receives word spacing (Tw). */
+  readonly isWordSpace: boolean
+}
+
+function decodeGlyphs(rawBytes: Buffer, font?: FontToUnicodeCMap): DecodedGlyph[] {
+  const map = font?.map
+  const twoByte =
+    rawBytes.length >= 2 &&
+    rawBytes.length % 2 === 0 &&
+    (font?.twoByteCodes === true ||
+      (font?.prefersTwoByteCodes === true &&
+        Array.from(
+          { length: rawBytes.length / 2 },
+          (_, k) => (rawBytes[2 * k] << 8) | rawBytes[2 * k + 1]
+        ).some((cid) => map?.has(cid))))
+  const glyphs: DecodedGlyph[] = []
+  if (twoByte) {
     for (let i = 0; i + 1 < rawBytes.length; i += 2) {
       const cid = (rawBytes[i] << 8) | rawBytes[i + 1]
-      const hit = cmap.map.get(cid)
-      if (hit !== undefined) {
-        out += hit
-        matchedAny = true
-      } else {
-        out += String.fromCharCode(cid)
-      }
+      glyphs.push({
+        text: map?.get(cid) ?? String.fromCharCode(cid),
+        code: cid,
+        isWordSpace: false
+      })
     }
-    if (matchedAny) return out
+    return glyphs
   }
-
-  let out1 = ''
-  let matched1 = false
-  for (let i = 0; i < rawBytes.length; i += 1) {
-    const hit = cmap.map.get(rawBytes[i])
-    if (hit !== undefined) {
-      out1 += hit
-      matched1 = true
-    } else {
-      out1 += WIN_ANSI_EXTRAS[rawBytes[i]] ?? String.fromCharCode(rawBytes[i])
-    }
+  for (const b of rawBytes) {
+    glyphs.push({
+      text: map?.get(b) ?? WIN_ANSI_EXTRAS[b] ?? String.fromCharCode(b),
+      code: b,
+      isWordSpace: b === 32
+    })
   }
-  return matched1 ? out1 : fallbackText
+  return glyphs
 }
 
 function decodePdfHexToken(hexRaw: string): { val: string; rawBytes: Buffer } {
@@ -808,6 +914,9 @@ function tokenizeContentStream(src: string): PdfContentToken[] {
   return tokens
 }
 
+/** Advance used when a font carries no width table (1/1000 em); matches the old average estimate. */
+const FALLBACK_GLYPH_WIDTH = 520
+
 function extractPositionedSpansFromStream(
   pageNumber: number,
   contentLatin: string,
@@ -834,40 +943,111 @@ function extractPositionedSpansFromStream(
   let wordSpace = 0
   let horizScale = 1
 
-  const decodeStrTok = (tok: Extract<PdfContentToken, { kind: 'str' }>): string =>
-    decodeBytesWithFontCMap(tok.rawBytes, tok.val, options?.fonts?.get(activeFontName))
-
-  const emitSpanAtCurrentTm = (rawText: string): void => {
-    const cleaned = rawText.replace(/[\r\n\t]+/g, ' ')
-    const effective = multiplyMatrix(tm, ctm)
-    const scaleY = Math.hypot(effective[2], effective[3]) || 1
-    const scaleX = Math.hypot(effective[0], effective[1]) || 1
-    const effHeight = Math.max(5, Math.abs(fontSize * scaleY) || scaleY)
-    const glyphAdvUser = ((Math.abs(fontSize) || 1) * 0.52 + charSpace) * horizScale
-    const widthUser = Math.max(
-      (Math.abs(fontSize) || 1) * 0.4,
-      cleaned.length * glyphAdvUser + (cleaned.split(' ').length - 1) * wordSpace * horizScale
-    )
-    const widthPage = widthUser * scaleX
-
-    const x0 = effective[4]
-    const y0 = effective[5]
-
-    if (cleaned.trim().length > 0) {
+  // Text is emitted as one span per word, positioned from the font's glyph widths. Table cells
+  // laid out with spaces, Tw or TJ offsets therefore keep their real x positions.
+  interface WordRun {
+    text: string
+    dirX: number
+    dirY: number
+    endX: number
+    endY: number
+    h: number
+    minX: number
+    minY: number
+    maxX: number
+    maxY: number
+  }
+  let word: WordRun | null = null
+  const flushWord = (): void => {
+    if (word && word.text.trim().length > 0) {
+      const quarter = Math.round(Math.atan2(word.dirY, word.dirX) / (Math.PI / 2))
       spans.push({
         pageNumber,
-        text: cleaned,
-        bbox: [
-          round2(x0),
-          round2(y0 - effHeight * 0.2),
-          round2(x0 + widthPage),
-          round2(y0 + effHeight * 0.85)
-        ],
-        fontSize: round2(effHeight)
+        text: word.text,
+        bbox: [round2(word.minX), round2(word.minY), round2(word.maxX), round2(word.maxY)],
+        fontSize: round2(word.h),
+        angle: ((((quarter % 4) + 4) % 4) * 90) as 0 | 90 | 180 | 270
       })
     }
+    word = null
+  }
 
-    tm = multiplyMatrix([1, 0, 0, 1, widthUser, 0], tm)
+  const showString = (tok: Extract<PdfContentToken, { kind: 'str' }>): void => {
+    const font = options?.fonts?.get(activeFontName)
+    const size = Math.abs(fontSize) || 1
+    for (const glyph of decodeGlyphs(tok.rawBytes, font)) {
+      const widthEm =
+        (font?.widths?.get(glyph.code) ?? font?.defaultWidth ?? FALLBACK_GLYPH_WIDTH) / 1000
+      const advUser =
+        (widthEm * size + charSpace + (glyph.isWordSpace ? wordSpace : 0)) * horizScale
+      const effective = multiplyMatrix(tm, ctm)
+      const scaleX = Math.hypot(effective[0], effective[1]) || 1
+      const scaleY = Math.hypot(effective[2], effective[3]) || 1
+      const h = Math.max(5, Math.abs(fontSize * scaleY) || scaleY)
+      const dirX = effective[0] / scaleX
+      const dirY = effective[1] / scaleX
+      const x = effective[4]
+      const y = effective[5]
+      const advPage = advUser * scaleX
+      const text = glyph.text.replace(/[\r\n\t]+/g, ' ')
+      // Without a width table glyph positions are estimates, so a string is kept as one span (as
+      // before) rather than split into words that could be ordered wrongly.
+      const measured = font?.widths !== undefined && font.widths.size > 1
+      if (text.trim().length === 0 && measured) {
+        flushWord()
+      } else if (text.trim().length === 0 && word === null) {
+        // Leading padding of an unmeasured string: skip.
+      } else {
+        const em = size * scaleX
+        let continues = false
+        if (word !== null && word.dirX * dirX + word.dirY * dirY > 0.99) {
+          const along = (x - word.endX) * dirX + (y - word.endY) * dirY
+          const across = -(x - word.endX) * dirY + (y - word.endY) * dirX
+          // A size change (superscript footnote marker) always starts a new span.
+          continues =
+            along <= em * (measured ? 0.15 : 0.6) &&
+            along >= -em * 0.5 &&
+            Math.abs(across) <= h * 0.3 &&
+            Math.abs(h - word.h) <= word.h * 0.15
+        }
+        if (!continues) {
+          flushWord()
+          word = {
+            text: '',
+            dirX,
+            dirY,
+            endX: x,
+            endY: y,
+            h,
+            minX: Infinity,
+            minY: Infinity,
+            maxX: -Infinity,
+            maxY: -Infinity
+          }
+        }
+        const w = word!
+        w.text += text
+        // Glyph box: along the baseline by its advance, across from 0.2 h below to 0.85 h above.
+        const nX = -dirY
+        const nY = dirX
+        const endX = x + dirX * advPage
+        const endY = y + dirY * advPage
+        for (const [px, py] of [
+          [x - nX * h * 0.2, y - nY * h * 0.2],
+          [x + nX * h * 0.85, y + nY * h * 0.85],
+          [endX - nX * h * 0.2, endY - nY * h * 0.2],
+          [endX + nX * h * 0.85, endY + nY * h * 0.85]
+        ]) {
+          w.minX = Math.min(w.minX, px)
+          w.minY = Math.min(w.minY, py)
+          w.maxX = Math.max(w.maxX, px)
+          w.maxY = Math.max(w.maxY, py)
+        }
+        w.endX = endX
+        w.endY = endY
+      }
+      tm = multiplyMatrix([1, 0, 0, 1, advUser, 0], tm)
+    }
   }
 
   const moveNextLine = (): void => {
@@ -981,17 +1161,13 @@ function extractPositionedSpansFromStream(
         break
       case 'Tj': {
         const arg = operands[operands.length - 1]
-        if (arg?.kind === 'str') {
-          emitSpanAtCurrentTm(decodeStrTok(arg))
-        }
+        if (arg?.kind === 'str') showString(arg)
         break
       }
       case "'": {
         moveNextLine()
         const arg = operands[operands.length - 1]
-        if (arg?.kind === 'str') {
-          emitSpanAtCurrentTm(decodeStrTok(arg))
-        }
+        if (arg?.kind === 'str') showString(arg)
         break
       }
       case '"': {
@@ -1002,49 +1178,21 @@ function extractPositionedSpansFromStream(
           if (awTok.kind === 'num') wordSpace = awTok.val
           if (acTok.kind === 'num') charSpace = acTok.val
           moveNextLine()
-          if (strTok.kind === 'str') emitSpanAtCurrentTm(decodeStrTok(strTok))
+          if (strTok.kind === 'str') showString(strTok)
         }
         break
       }
       case 'TJ': {
         const arrTok = operands[operands.length - 1]
         if (arrTok?.kind === 'arr') {
-          let pendingText = ''
-          let runStartMatrix: Matrix2D | null = null
-
-          const flushPending = (): void => {
-            if (pendingText && runStartMatrix) {
-              const savedTm = tm
-              tm = runStartMatrix
-              emitSpanAtCurrentTm(pendingText)
-              tm = savedTm
-            }
-            pendingText = ''
-            runStartMatrix = null
-          }
-
           for (const item of arrTok.items) {
             if (item.kind === 'str') {
-              if (!runStartMatrix) runStartMatrix = [...tm]
-              const decodedPiece = decodeStrTok(item)
-              pendingText += decodedPiece
-              const adv =
-                decodedPiece.length * ((Math.abs(fontSize) || 1) * 0.52 + charSpace) * horizScale
-              tm = multiplyMatrix([1, 0, 0, 1, adv, 0], tm)
+              showString(item)
             } else if (item.kind === 'num') {
               const shiftUser = (-item.val / 1000) * (Math.abs(fontSize) || 1) * horizScale
-              if (item.val <= -1400) {
-                flushPending()
-                tm = multiplyMatrix([1, 0, 0, 1, shiftUser, 0], tm)
-              } else {
-                if (item.val <= -180 && pendingText && !pendingText.endsWith(' ')) {
-                  pendingText += ' '
-                }
-                tm = multiplyMatrix([1, 0, 0, 1, shiftUser, 0], tm)
-              }
+              tm = multiplyMatrix([1, 0, 0, 1, shiftUser, 0], tm)
             }
           }
-          flushPending()
         }
         break
       }
@@ -1055,6 +1203,7 @@ function extractPositionedSpansFromStream(
     operands.length = 0
   }
 
+  flushWord()
   return spans
 }
 
@@ -1188,6 +1337,61 @@ function headersNormalizedEqual(a: readonly string[], b: readonly string[]): boo
   return true
 }
 
+/** Positioned text spans per page, before line grouping; used by table detection and diagnostics. */
+export function readPdfPageSpans(buf: Buffer): Map<number, PositionedTextSpan[]> {
+  const pages = new Map<number, PositionedTextSpan[]>()
+  for (const page of resolvePdfPagesInOrder(parsePdfObjects(buf))) {
+    pages.set(page.pageNumber, pageSpansOf(page))
+  }
+  return pages
+}
+
+/** Counter-rotations that turn text running at 90 / 180 / 270 degrees into left-to-right text. */
+const UNROTATE: Record<90 | 180 | 270, Matrix2D> = {
+  90: [0, -1, 1, 0, 0, 0],
+  180: [-1, 0, 0, -1, 0, 0],
+  270: [0, 1, -1, 0, 0, 0]
+}
+
+function pageSpansOf(page: ResolvedPdfPage): PositionedTextSpan[] {
+  const extract = (initialCtm?: Matrix2D): PositionedTextSpan[] => {
+    const spans: PositionedTextSpan[] = []
+    for (const streamBuf of page.contentStreamBuffers) {
+      spans.push(
+        ...extractPositionedSpansFromStream(page.pageNumber, streamBuf.toString('latin1'), {
+          fonts: page.fonts,
+          formXObjects: page.formXObjects,
+          initialCtm
+        })
+      )
+    }
+    return spans
+  }
+  const spans = extract()
+  // Landscape pages (often a schedule of activities) are commonly drawn as rotated text on a
+  // portrait page. When most text is rotated, read the page in the text's own frame.
+  const weight = new Map<number, number>()
+  for (const sp of spans)
+    weight.set(sp.angle ?? 0, (weight.get(sp.angle ?? 0) ?? 0) + sp.text.length)
+  let dominant = 0
+  for (const [angle, w] of weight) if (w > (weight.get(dominant) ?? 0)) dominant = angle
+  return dominant === 0 ? spans : extract(UNROTATE[dominant as 90 | 180 | 270])
+}
+
+/**
+ * Text decoded through a font without a usable character map comes out as control characters
+ * and private-use code points. Such a page reads as empty prose, which would look like "no
+ * issues"; it has to be reported as unreadable instead.
+ */
+export function hasUnreadableText(spans: readonly PositionedTextSpan[]): boolean {
+  const text = spans.map((s) => s.text).join('')
+  const visible = text.replace(/\s+/g, '')
+  if (visible.length < 40) return false
+  const readable = visible.match(/[\p{L}\p{N}\p{P}\p{S}]/gu)?.length ?? 0
+  const control = visible.match(/[\p{Cc}\p{Co}\ufffd]/gu)?.length ?? 0
+  return control / visible.length > 0.3 || readable / visible.length < 0.5
+}
+
 export interface PdfLayoutParseResult {
   readonly sections: RawSectionInput[]
   readonly tables: RawTablePageSlice[]
@@ -1204,6 +1408,17 @@ export function parsePdfBufferWithLayout(
   const tables: RawTablePageSlice[] = []
   let tableCounter = 0
   let prevPageTable: PreviousPageTableContext | null = null
+  let soaRunCounter = 0
+  interface SoaRun {
+    id: number
+    lastPage: number
+    sliceIndexes: number[]
+    footnotes: string[]
+    footnotesOpen: boolean
+    columns: { columnCenters: number[]; headers: string[] } | undefined
+  }
+  let soaRun: SoaRun | null = null
+  const soaRuns: SoaRun[] = []
 
   if (resolvedPages.length === 0) {
     const latin = buf.toString('latin1')
@@ -1250,17 +1465,56 @@ export function parsePdfBufferWithLayout(
   }
 
   for (const page of resolvedPages) {
-    const pageSpans: PositionedTextSpan[] = []
-    for (const streamBuf of page.contentStreamBuffers) {
-      pageSpans.push(
-        ...extractPositionedSpansFromStream(page.pageNumber, streamBuf.toString('latin1'), {
-          fonts: page.fonts,
-          formXObjects: page.formXObjects
-        })
-      )
+    let pageSpans = pageSpansOf(page)
+    const continuesRun = soaRun !== null && soaRun.lastPage === page.pageNumber - 1
+    const grid =
+      pageSpans.length > 0
+        ? detectMarkGridTable(pageSpans, continuesRun ? soaRun!.columns : undefined)
+        : undefined
+    if (grid) {
+      // Consecutive pages of one schedule share a run, so footnotes on its last page bind to all.
+      if (!continuesRun) {
+        soaRunCounter += 1
+        soaRun = {
+          id: soaRunCounter,
+          lastPage: page.pageNumber,
+          sliceIndexes: [],
+          footnotes: [],
+          footnotesOpen: false,
+          columns: undefined
+        }
+        soaRuns.push(soaRun)
+      }
+      const run = soaRun!
+      run.lastPage = page.pageNumber
+      run.sliceIndexes.push(tables.length)
+      run.footnotes.push(...grid.footnoteLines)
+      run.footnotesOpen = grid.footnoteLines.length === 0 || grid.footnotesReachPageEnd
+      run.columns = { columnCenters: grid.columnCenters, headers: grid.headers }
+      tables.push({
+        tableId: `PDF-SOA-${run.id}-P${page.pageNumber}`,
+        pageNumber: page.pageNumber,
+        headers: grid.headers,
+        rows: grid.rows,
+        cellBboxes: grid.cellBboxes,
+        footnoteLines: []
+      })
+      pageSpans = pageSpans.filter((sp) => !grid.consumed.has(sp))
+      prevPageTable = null
+    } else if (continuesRun && soaRun!.footnotesOpen && pageSpans.length > 0) {
+      // Schedule footnotes often continue at the top of the following page.
+      const tableFont = Math.min(...pageSpans.map((sp) => sp.fontSize))
+      const block = collectFootnoteBlock(pageSpans, Math.max(tableFont, 6), true)
+      if (block.lines.length > 0) {
+        soaRun!.footnotes.push(...block.lines)
+        pageSpans = pageSpans.filter((sp) => !block.consumed.has(sp))
+        soaRun!.lastPage = page.pageNumber
+        soaRun!.footnotesOpen = block.reachesPageEnd
+        soaRun!.columns = undefined
+      }
     }
 
-    if (pageSpans.length === 0 && page.imageStreams.length > 0) {
+    if (!grid && pageSpans.length === 0 && page.imageStreams.length > 0) {
       if (options?.ocrProvider) {
         const ocr = options.ocrProvider.recognizePage({
           pageNumber: page.pageNumber,
@@ -1281,6 +1535,17 @@ export function parsePdfBufferWithLayout(
           isScannedWithoutText: true
         })
       }
+      prevPageTable = null
+      continue
+    }
+
+    if (!grid && hasUnreadableText(pageSpans)) {
+      sections.push({
+        pageNumber: page.pageNumber,
+        heading: `Unreadable text page ${page.pageNumber}`,
+        paragraphs: [],
+        hasUnreadableTextEncoding: true
+      })
       prevPageTable = null
       continue
     }
@@ -1471,6 +1736,10 @@ export function parsePdfBufferWithLayout(
     if (!sawTableAtPageBottom) {
       prevPageTable = null
     }
+  }
+
+  for (const run of soaRuns) {
+    for (const i of run.sliceIndexes) tables[i] = { ...tables[i], footnoteLines: run.footnotes }
   }
 
   return { sections, tables }

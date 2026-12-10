@@ -98,13 +98,49 @@ The preview accepts the same HTTPS origin with or without its root trailing slas
 
 ## Stripe behavior
 
-Subscribe the webhook endpoint to `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused` and `customer.subscription.resumed`. The adapter consumes Stripe's standard `data.object` envelope, validates its subscription/customer IDs and periods, and uses the event's `created` timestamp to reject older entitlement updates. Newer API versions with item-level periods use the earliest complete item period. The list must explicitly have `has_more=false`; a truncated or unproven complete list is rejected.
+Subscribe the webhook endpoint to `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused` and `customer.subscription.resumed`. The adapter consumes Stripe's standard `data.object` envelope, validates its subscription/customer IDs and periods, and uses the event's `created` timestamp to reject older entitlement updates. Newer API versions with item-level periods use the earliest complete item period. The list must explicitly have `has_more=false`; a truncated or unproven complete list is rejected. Seat-quantity changes in non-duplicate subscription events update the seat limit of the code issued at checkout.
 
-Checkout and invoice events are explicitly acknowledged as ignored; they do not contain the full authoritative subscription state. A checkout must also deliver its subscription lifecycle event. No active license is invented from a checkout return URL.
+A checkout event only names the session. Fulfilment re-reads the session (with its subscription) from the Stripe API and issues an entitlement only for a `complete` session whose `payment_status` is `paid` or `no_payment_required`. No license is invented from the return URL alone.
 
 The current signed-lease contract has four entitlement states. Stripe `incomplete`, `incomplete_expired`, `unpaid` and `paused` map to its non-entitled `canceled` state; this is a license-state normalization, not a claim that the Stripe subscription itself was deleted. Unknown or incomplete subscription payloads fail closed. Equal-second events conservatively prefer `canceled` over `past_due`, and `past_due` over active/trialing; an equal-rank collision uses the shorter period. A later lifecycle event can restore access.
 
 Event deduplication and subscription mutation commit in one D1 `batch()` transaction. If the subscription write fails, the event marker rolls back, allowing a retry to complete. Duplicate deliveries cannot repeat the update. Webhook body size is bounded to 256 KiB; signature verification accepts any valid `v1` signature during secret rotation and requires a nonempty configured secret.
+
+## Self-serve purchase
+
+`GET /pricing` lists the plans from `src/commerce.ts`, which mirror [the pricing research](../docs/clinarc/pricing-research.md). Plain HTML forms post to `POST /v1/checkout/session`, which redirects to Stripe Checkout. After payment, Stripe returns the customer to `GET /v1/checkout/return?session_id=…`.
+
+Fulfilment is idempotent per Checkout Session and runs from both the webhook and the return page, so a delayed webhook never leaves a customer without a code. It:
+
+1. Creates or keeps the subscription (one-time study passes use a 365-day `pass_…` entitlement).
+2. Issues one seat activation code with the purchased seat count, valid for 90 days.
+3. Emails the code from `support@clinarc.io` via Resend, de-duplicated by an idempotency key.
+4. Shows the code and a `clinarc://activate?code=…` link on the return page for 24 hours.
+
+The Worker stores no customer email, name or address. The code is kept only AES-GCM sealed for the return page.
+
+`POST /v1/billing/portal` opens the Stripe customer portal for a desktop that proves an activated seat (subscription ID, seat ID and device fingerprint, the same proof as lease refresh). Licences billed by invoice are refused with `BILLING_NOT_SELF_SERVE`.
+
+### Setup
+
+1. **Stripe products and prices.** Create recurring GBP prices for Individual (monthly £69, annual £690) and Team (monthly £149, annual £1,490 per seat), and a one-time £1,950 price for the per-study pass. Founding-customer discounts are Stripe promotion codes.
+2. **Customer portal.** Enable it in the Stripe dashboard with cancellation, invoice history and quantity updates for the Team price.
+3. **Worker secrets:**
+   - `STRIPE_SECRET_KEY`
+   - `STRIPE_WEBHOOK_SECRET`
+   - `CHECKOUT_CODE_SEAL_KEY` (generate with `openssl rand -base64 32`)
+   - `RESEND_API_KEY`
+4. **Worker variables:**
+   - `STRIPE_PRICE_INDIVIDUAL_MONTH`, `STRIPE_PRICE_INDIVIDUAL_YEAR`
+   - `STRIPE_PRICE_TEAM_MONTH`, `STRIPE_PRICE_TEAM_YEAR`
+   - `STRIPE_PRICE_STUDY`
+   - `DOWNLOAD_URL` (optional; included in the email)
+   - `EMAIL_FROM` (optional; default `ClinArc <support@clinarc.io>`)
+   - `STRIPE_AUTOMATIC_TAX=1` (only once Stripe Tax is configured)
+5. **Email domain.** Verify `clinarc.io` in Resend and add its SPF and DKIM records in Cloudflare DNS. Without this, mail from support@clinarc.io will be rejected or filtered.
+6. **Migration.** Apply `migrations/0012_checkout_fulfilments.sql` with `wrangler d1 migrations apply`.
+
+Until `STRIPE_SECRET_KEY` and `CHECKOUT_CODE_SEAL_KEY` are set, the pricing page shows plans with "write to support@clinarc.io" instead of purchase buttons.
 
 ## Validation
 

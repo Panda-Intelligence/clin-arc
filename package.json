@@ -4,7 +4,7 @@
   "desktopName": "clinarc.desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "ClinArc — local-first clinical protocol consistency pre-review workbench.",
+  "description": "ClinArc — catch Protocol, SoA & ICF contradictions locally.",
   "main": "./out/main/index.js",
   "author": "ClinArc",
   "license": "Apache-2.0",

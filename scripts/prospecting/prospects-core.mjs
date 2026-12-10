@@ -3,10 +3,37 @@
 // whether a protocol / ICF document is posted. No personal data is collected.
 
 export const UK_EU_EEA_CH = [
-  'United Kingdom', 'Austria', 'Belgium', 'Bulgaria', 'Croatia', 'Cyprus', 'Czechia',
-  'Denmark', 'Estonia', 'Finland', 'France', 'Germany', 'Greece', 'Hungary', 'Ireland',
-  'Italy', 'Latvia', 'Lithuania', 'Luxembourg', 'Malta', 'Netherlands', 'Poland', 'Portugal',
-  'Romania', 'Slovakia', 'Slovenia', 'Spain', 'Sweden', 'Norway', 'Iceland', 'Liechtenstein',
+  'United Kingdom',
+  'Austria',
+  'Belgium',
+  'Bulgaria',
+  'Croatia',
+  'Cyprus',
+  'Czechia',
+  'Denmark',
+  'Estonia',
+  'Finland',
+  'France',
+  'Germany',
+  'Greece',
+  'Hungary',
+  'Ireland',
+  'Italy',
+  'Latvia',
+  'Lithuania',
+  'Luxembourg',
+  'Malta',
+  'Netherlands',
+  'Poland',
+  'Portugal',
+  'Romania',
+  'Slovakia',
+  'Slovenia',
+  'Spain',
+  'Sweden',
+  'Norway',
+  'Iceland',
+  'Liechtenstein',
   'Switzerland'
 ]
 
@@ -66,7 +93,8 @@ export function rankSponsors(
     score += active.length > 0 ? 2 : 0
     score += concierge.length > 0 ? 3 : list.some((s) => s.hasProtocolDoc) ? 1 : 0
     // Small sponsors decide fast and rarely have in-house document QC tooling.
-    if (totalTrials !== undefined) score += totalTrials <= 5 ? 3 : totalTrials <= 20 ? 1 : totalTrials <= 100 ? -2 : -6
+    if (totalTrials !== undefined)
+      score += totalTrials <= 5 ? 3 : totalTrials <= 20 ? 1 : totalTrials <= 100 ? -2 : -6
     rows.push({
       sponsor,
       score,
@@ -74,10 +102,19 @@ export function rankSponsors(
       totalTrials: totalTrials ?? '',
       activeStudies: active.length,
       conciergeReady: concierge.slice(0, 5).join(' '),
-      countries: [...new Set(list.flatMap((s) => s.countries.filter((c) => target.has(c))))].join('; '),
+      countries: [...new Set(list.flatMap((s) => s.countries.filter((c) => target.has(c))))].join(
+        '; '
+      ),
       phases: [...new Set(list.flatMap((s) => s.phases))].join(' '),
-      latestFirstPosted: list.map((s) => s.firstPosted).sort().at(-1) ?? '',
-      exampleStudies: list.slice(0, 3).map((s) => `${s.nctId}: ${s.title}`).join(' | '),
+      latestFirstPosted:
+        list
+          .map((s) => s.firstPosted)
+          .sort()
+          .at(-1) ?? '',
+      exampleStudies: list
+        .slice(0, 3)
+        .map((s) => `${s.nctId}: ${s.title}`)
+        .join(' | '),
       conditions: [...new Set(list.flatMap((s) => s.conditions))].slice(0, 5).join('; ')
     })
   }
@@ -85,10 +122,24 @@ export function rankSponsors(
 }
 
 const CSV_COLUMNS = [
-  'sponsor', 'score', 'recentStudies', 'totalTrials', 'activeStudies', 'conciergeReady',
-  'countries', 'phases', 'latestFirstPosted', 'conditions', 'exampleStudies',
+  'sponsor',
+  'score',
+  'recentStudies',
+  'totalTrials',
+  'activeStudies',
+  'conciergeReady',
+  'countries',
+  'phases',
+  'latestFirstPosted',
+  'conditions',
+  'exampleStudies',
   // Filled in by hand during outreach:
-  'contactRole', 'channel', 'firstContactDate', 'highestCommitmentLevel', 'nextAsk', 'notes'
+  'contactRole',
+  'channel',
+  'firstContactDate',
+  'highestCommitmentLevel',
+  'nextAsk',
+  'notes'
 ]
 
 export function toCsv(rows) {

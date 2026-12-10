@@ -100,7 +100,12 @@ export const BUILTIN_CLINICAL_CONCEPTS: readonly CanonicalClinicalConcept[] = [
       'pk blood draw',
       'pk blood collection',
       'pk sampling',
-      'pk sample'
+      'pk sample',
+      'pharmacokinetics',
+      'drug levels',
+      'serum for pk',
+      'plasma for pk',
+      'blood for pk'
     ]
   },
   {
@@ -136,6 +141,7 @@ export const BUILTIN_CLINICAL_CONCEPTS: readonly CanonicalClinicalConcept[] = [
     displayLabel: 'Serum Chemistry',
     isInvasive: false,
     aliases: [
+      'chemistry',
       'comprehensive metabolic panel',
       'clinical chemistry panel',
       'blood chemistry',
@@ -210,7 +216,17 @@ export const BUILTIN_CLINICAL_CONCEPTS: readonly CanonicalClinicalConcept[] = [
     canonicalKey: 'vital_signs',
     displayLabel: 'Vital Signs',
     isInvasive: false,
-    aliases: ['vital signs assessment', 'blood pressure and pulse', 'vital signs', 'vitals']
+    aliases: [
+      'vital signs assessment',
+      'blood pressure and pulse',
+      'vital signs',
+      'vitals',
+      'blood pressure',
+      'heart rate',
+      'pulse rate',
+      'respiratory rate',
+      'body temperature'
+    ]
   },
   {
     canonicalKey: 'physical_examination',
@@ -228,6 +244,8 @@ export const BUILTIN_CLINICAL_CONCEPTS: readonly CanonicalClinicalConcept[] = [
     displayLabel: 'CT/MRI Tumor Imaging',
     isInvasive: false,
     aliases: [
+      'ct/mri',
+      'mri/ct',
       'ct/mri tumor assessment',
       'ct or mri scan',
       'radiographic tumor assessment',
@@ -307,6 +325,12 @@ export function canonicalizeClinicalKey(
   if (!cleaned) return ''
 
   const concepts = buildMergedConcepts(extraSynonyms)
+  // Table labels are often plural ("Chemistries", "Vital Signs"); try the singular too.
+  const singular = cleaned.replace(/ies\b/g, 'y')
+  if (singular !== cleaned) {
+    const fromSingular = canonicalizeClinicalKey(singular, extraSynonyms)
+    if (concepts.some((c) => c.canonicalKey === fromSingular)) return fromSingular
+  }
   for (const concept of concepts) {
     if (concept.canonicalKey === cleaned || concept.canonicalKey.replace(/_/g, ' ') === cleaned) {
       return concept.canonicalKey
@@ -378,9 +402,17 @@ function countEnumeratedVisitsInSentence(sentence: string): number | undefined {
   return unique.size >= 2 ? unique.size : undefined
 }
 
+/**
+ * Recurring or open-ended schedules ("at least once per cycle", "every 12 weeks", "as clinically
+ * indicated") have no fixed count, and statements about other studies are not this schedule.
+ */
+const OPEN_ENDED_SCHEDULE =
+  /\b(?:every|each|per\s+(?:cycle|visit|week|month|day)|weekly|monthly|daily|at\s+least|or\s+more\s+frequently|as\s+(?:clinically\s+)?(?:indicated|needed|required)|thereafter|until|through)\b|\bq\d+\s*(?:w|wk|weeks?|d|days?|h)\b/i
+
 function parseFrequencyCountInSentence(sentence: string): number | undefined {
+  if (OPEN_ENDED_SCHEDULE.test(sentence) || NON_ENROLLMENT_CONTEXT.test(sentence)) return undefined
   const explicitPatterns = [
-    /\btotal(?:\s+of)?\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s*(?:assessments?|visits?|timepoints?|samples?|draws?|collections?|scans?|times?|ecgs?|biopsies)?\b/i,
+    /\btotal(?:\s+of)?\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s*(?:assessments?|visits?|timepoints?|samples?|draws?|collections?|scans?|times?|ecgs?|biopsies)\b/i,
     /\b(?:performed|collected|conducted|obtained|scheduled|repeated)\s+(?:at\s+)?(\d+|once|twice|two|three|four|five|six|seven|eight|nine|ten)\s+(?:study\s+|clinic\s+|scheduled\s+)?(?:visits?|timepoints?|assessments?|times?|occasions?)\b/i,
     /\((\d+)\s+(?:visits?|timepoints?|assessments?|samples?|draws?)\)/i,
     /\b(\d+)\s+(?:scheduled\s+)?(?:timepoints?|assessments?)\s+(?:in\s+total|overall|across\s+the\s+study)\b/i
@@ -420,13 +452,49 @@ export function detectMentionedProceduresInProse(
           displayLabel: concept.displayLabel,
           matchedPhrase: m[1],
           isInvasive: concept.isInvasive,
-          expectedCount: parseFrequencyCountInSentence(paragraph)
+          expectedCount: parseFrequencyCountInSentence(
+            sentencesOf(paragraph).find((sentence) => re.test(sentence)) ?? paragraph
+          )
         })
         break
       }
     }
   }
   return results
+}
+
+/**
+ * Sentences that report numbers for some other population or study: prior or published trials,
+ * interim looks, evaluable/per-protocol subsets, single cohorts. Their N, ratio or arm count is not
+ * the planned enrollment of this study, so comparing them across documents gives false conflicts.
+ */
+const NON_ENROLLMENT_CONTEXT = new RegExp(
+  [
+    String.raw`\b(?:previous|prior|earlier|published|another|other|completed|parent|pivotal|ongoing)\s+(?:[\w,-]+\s+){0,6}(?:stud(?:y|ies)|trials?)\b`,
+    String.raw`\bet\s+al\b|\(Study\s+[A-Z0-9]|\bsub-?stud(?:y|ies)\b`,
+    String.raw`\bin\s+an?\s+(?:[\w,-]+\s+){0,5}(?:trial|study)\b`,
+    String.raw`\b(?:was|were|has\s+been|have\s+been)\s+(?:also\s+)?(?:conducted|performed|completed|compared|enrolled|randomi[sz]ed|designed|treated|excluded)\b`,
+    String.raw`\b(?:is|was)\s+(?:an?\s+)?(?:ongoing|completed)\b|\b(?:participated|received|composed)\b|\bof\s+the\s+\d+\s+(?:randomi[sz]ed|enrolled|treated)\b`,
+    String.raw`\binterim\b|\bevaluable\b|\bconfidence\s+(?:interval|bound)|\bout\s+of\s+\d+|\bexpected\s+number\b|\bdropout\b`,
+    String.raw`\b(?:safety|analysis|efficacy|full\s+analysis|intent(?:ion)?[- ]to[- ]treat|m?itt|pk|per[- ]protocol)\s+(?:analysis\s+)?(?:population|set)\b|\bsafety\s+(?:run-?in|lead-?in)\b`,
+    String.raw`\bcohorts?\s*(?:\d+|[A-H]\b|[IVX]+\b)|\bgroups?\s+[A-H](?=\s|and\b|,)|\bstrat(?:a|um)\b`,
+    String.raw`\b(?:each|either|per)\s+(?:group|arm|cohort|stratum)\b|\bthe\s+first\s+(?:approximately\s+)?\d+`,
+    String.raw`\bpart\s+(?:\d+[A-Z]?(?:-\d+)?|[A-D]|[IVX]+)\b|\bstage\s+(?:\d|I{1,3})\b|\bphase\s*(?:\d|I{1,3})\s*[ab]?\s+portion\b|\bportions?\s+of\s+the\s+study\b|\bphase\s*\d\s*[ab]\b|\badditional\s+enrol`,
+    String.raw`\btable\s+\d+\s*:`
+  ].join('|'),
+  'i'
+)
+
+/** A participant count is compared only when the sentence states enrollment or the sample size. */
+const ENROLLMENT_CUE = /\b(?:enrol|randomi[sz]|planned\s+number|sample\s+size|total\s+of|N\s*=)/i
+
+/** Blood volumes given per draw, tube or visit; they are not the cumulative study total. */
+const PER_SAMPLE_VOLUME =
+  /\b(?:each|per\s+(?:sample|draw|tube|visit|time\s*point|collection|occasion)|at\s+every|at\s+each)\b/i
+
+function sentencesOf(paragraph: string): string[] {
+  // PDF text often drops the space after a full stop ("conducted.Population"), so none is required.
+  return paragraph.split(/(?<=[a-z0-9)\]][.;!?])\s*(?=[A-Z(])/).filter((s) => s.trim().length > 0)
 }
 
 export interface ExtractedStudyBurdenMetrics {
@@ -442,14 +510,20 @@ export function extractParticipantBurdenFromProse(paragraph: string): ExtractedS
     /\b(?:total\s+of|attend|complete|approximately|about|up\s+to|consists?\s+of|includes?)\s+(\d+|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+(?:scheduled\s+|in-person\s+|on-site\s+)?(?:clinic|study|hospital|outpatient)\s+visits?\b/i,
     /\b(\d+)\s+(?:scheduled\s+)?(?:clinic|study)\s+visits?\s+(?:in\s+total|overall|over\s+the\s+course|during\s+the\s+study)\b/i
   ]
-  for (const re of visitPatterns) {
-    const m = paragraph.match(re)
-    if (m?.[1]) {
-      const tok = m[1].toLowerCase()
-      const n = WORD_NUMBERS[tok] ?? Number.parseInt(tok, 10)
-      if (Number.isFinite(n) && n >= 1 && n <= 200) {
-        totalVisits = n
-        break
+  // "4 visits during the first 3 weeks" or "per cycle" counts part of the study, not the total.
+  const partialScope =
+    /\b(?:during|in|within|over)\s+(?:the\s+)?(?:first|initial|next|last)\b|\b(?:per|each|every)\s+(?:cycle|week|month)|\bcycle\s+\d+\b|\bscreening\s+period\b/i
+  visitSearch: for (const sentence of sentencesOf(paragraph)) {
+    if (partialScope.test(sentence)) continue
+    for (const re of visitPatterns) {
+      const m = sentence.match(re)
+      if (m?.[1]) {
+        const tok = m[1].toLowerCase()
+        const n = WORD_NUMBERS[tok] ?? Number.parseInt(tok, 10)
+        if (Number.isFinite(n) && n >= 1 && n <= 200) {
+          totalVisits = n
+          break visitSearch
+        }
       }
     }
   }
@@ -459,13 +533,18 @@ export function extractParticipantBurdenFromProse(paragraph: string): ExtractedS
     /\bblood\b[^.]{0,60}\b(?:total(?:\s+of)?|approximately|about|volume\s+of)\s*(\d+(?:\.\d+)?)\s*mL\b/i,
     /\bcumulative\s+blood\s+volume[^.]{0,40}?(\d+(?:\.\d+)?)\s*mL\b/i
   ]
-  for (const re of bloodPatterns) {
-    const m = paragraph.match(re)
-    if (m?.[1]) {
-      const ml = Number.parseFloat(m[1])
-      if (Number.isFinite(ml) && ml > 0 && ml <= 5000) {
-        totalBloodVolumeMl = ml
-        break
+  bloodSearch: for (const sentence of sentencesOf(paragraph)) {
+    if (PER_SAMPLE_VOLUME.test(sentence) && !/\b(?:total|cumulative|overall)\b/i.test(sentence)) {
+      continue
+    }
+    for (const re of bloodPatterns) {
+      const m = sentence.match(re)
+      if (m?.[1]) {
+        const ml = Number.parseFloat(m[1])
+        if (Number.isFinite(ml) && ml > 0 && ml <= 5000) {
+          totalBloodVolumeMl = ml
+          break bloodSearch
+        }
       }
     }
   }
@@ -480,6 +559,23 @@ export interface ExtractedSampleSizeAndArms {
 }
 
 export function extractSampleSizeAndArmsFromProse(paragraph: string): ExtractedSampleSizeAndArms {
+  let sampleSizeN: number | undefined
+  let armRatio: string | undefined
+  let armCount: number | undefined
+  for (const sentence of sentencesOf(paragraph)) {
+    if (NON_ENROLLMENT_CONTEXT.test(sentence)) continue
+    const found = extractSampleSizeAndArmsFromSentence(sentence)
+    if (ENROLLMENT_CUE.test(sentence)) sampleSizeN ??= found.sampleSizeN
+    if (armRatio === undefined && found.armRatio !== undefined) {
+      armRatio = found.armRatio
+      armCount = found.armCount
+    }
+    armCount ??= found.armCount
+  }
+  return { sampleSizeN, armRatio, armCount }
+}
+
+function extractSampleSizeAndArmsFromSentence(paragraph: string): ExtractedSampleSizeAndArms {
   let sampleSizeN: number | undefined
   let armRatio: string | undefined
   let armCount: number | undefined

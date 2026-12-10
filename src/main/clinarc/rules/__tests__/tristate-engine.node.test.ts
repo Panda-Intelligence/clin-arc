@@ -255,3 +255,62 @@ test('Unstructured population qualifiers cannot prove the same eligibility scope
     assert.ok(findings.every((finding) => finding.state === 'NEEDS_HUMAN_VERIFICATION'))
   }
 })
+
+test('Undisclosed blood-based procedures need review when the ICF describes blood draws; invasive ones still conflict', () => {
+  const packInfo = loadVersionedRulePack(
+    join(process.cwd(), 'resources/clinarc-rules/core-consistency-v1.json')
+  )
+  const soa = {
+    documentId: 'SOA-1',
+    role: 'SOA' as const,
+    parseStatus: 'PARSED_CLEAN' as const,
+    facts: [
+      {
+        key: 'pk_blood_sample',
+        isInvasive: true,
+        visitLabel: 'Day 1',
+        parseStatus: 'PARSED_CLEAN' as const,
+        evidence: anchor('SOA', 'Serum for PK @ Day 1: X')
+      },
+      {
+        key: 'lumbar_puncture',
+        isInvasive: true,
+        visitLabel: 'Day 1',
+        parseStatus: 'PARSED_CLEAN' as const,
+        evidence: anchor('SOA', 'Lumbar puncture @ Day 1: X')
+      }
+    ]
+  }
+  const icfSaying = (quote: string): Parameters<typeof evaluateConsistencyBundle>[1][number] => ({
+    documentId: 'ICF-1',
+    role: 'ICF',
+    parseStatus: 'PARSED_CLEAN',
+    facts: [
+      {
+        key: 'study_procedures',
+        parseStatus: 'PARSED_CLEAN',
+        evidence: anchor('ICF', quote)
+      }
+    ]
+  })
+  const disclosureFindings = (quote: string): Map<string, string> =>
+    new Map(
+      evaluateConsistencyBundle(packInfo, [soa, icfSaying(quote)])
+        .filter((f) => f.ruleId === 'CA-ICF-INVASIVE-004')
+        .map((f) => [f.summary.includes('pk_blood_sample') ? 'pk' : 'lp', f.state])
+    )
+
+  const withBlood = disclosureFindings('Blood samples will be taken for routine safety tests.')
+  assert.equal(withBlood.get('pk'), 'NEEDS_HUMAN_VERIFICATION')
+  assert.equal(withBlood.get('lp'), 'CONFLICT')
+
+  const layPk = disclosureFindings(
+    'Blood samples will be taken to see how much drug is in your blood.'
+  )
+  assert.equal(layPk.has('pk'), false)
+  assert.equal(layPk.get('lp'), 'CONFLICT')
+
+  const noBlood = disclosureFindings('You will complete questionnaires at each visit.')
+  assert.equal(noBlood.get('pk'), 'CONFLICT')
+  assert.equal(noBlood.get('lp'), 'CONFLICT')
+})
