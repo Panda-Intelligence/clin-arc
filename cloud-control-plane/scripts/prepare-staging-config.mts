@@ -42,7 +42,7 @@ export function stagingConfiguration(
     name: 'clinarc-control-plane-staging',
     main: resolve(workerRoot, 'src/worker.ts'),
     compatibility_date: '2026-12-01',
-    compatibility_flags: ['nodejs_compat'],
+    compatibility_flags: ['nodejs_compat', 'fetch_redirect_error'],
     workers_dev: false,
     preview_urls: false,
     triggers: { crons: ['17 3 * * *'] },
@@ -71,12 +71,12 @@ export function stagingConfiguration(
   }
 }
 
-/** The live production D1 database (`clinarc-control-uk`, EU). */
-export const PRODUCTION_D1_ID = '76743f3e-b00c-4ab4-998d-4b0851635a85'
+/** The live production D1 database (`clinarc-control-eu`, EU). */
+export const PRODUCTION_D1_ID = '4623db80-6afb-4c6c-9eb6-479d30516922'
 
 /**
  * Production uses the resources named in wrangler.toml and in the DPA and privacy notice
- * (`clinarc-control-uk`, `clinarc-signed-rule-packs`) and serves only app.clinarc.io.
+ * (`clinarc-control-eu`, `clinarc-signed-rule-packs`) and serves only app.clinarc.io.
  * ADMIN_PUBLIC_ORIGIN is a Worker secret in production, so it is not repeated as a variable
  * (Wrangler refuses a variable and a secret with the same name).
  */
@@ -90,7 +90,7 @@ export function productionConfiguration(
     workers_dev: false,
     // Leases must be signed with the key the desktop build pins, never an ephemeral one.
     vars: { ALLOW_LOCAL_PREVIEW_NO_AUTH: '0', REQUIRE_PINNED_ED25519: '1' },
-    d1_databases: [{ ...base.d1_databases[0], database_name: 'clinarc-control-uk' }],
+    d1_databases: [{ ...base.d1_databases[0], database_name: 'clinarc-control-eu' }],
     r2_buckets: [{ ...base.r2_buckets[0], bucket_name: 'clinarc-signed-rule-packs' }]
   }
 }
