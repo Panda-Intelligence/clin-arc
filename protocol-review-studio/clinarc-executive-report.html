@@ -3,26 +3,29 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ClinArc 项目全景报告 — 架构、能力与商业价值</title>
+  <title>ClinArc 商业与产品全景报告 — 定位、能力与增长价值</title>
   <style>
     :root {
-      --navy: #0b1f3a;
-      --navy-mid: #132d52;
-      --teal: #0d9488;
-      --teal-soft: #e6f7f5;
-      --teal-border: #99e2d8;
-      --amber: #d97706;
-      --amber-soft: #fef3c7;
-      --rose: #be123c;
-      --rose-soft: #ffe4e6;
-      --ink: #0f172a;
-      --ink-muted: #475569;
-      --ink-light: #64748b;
-      --bg: #eef2f6;
+      --navy: #0e223d;
+      --navy-deep: #09172b;
+      --navy-soft: #18365c;
+      --teal: #0b7a75;
+      --teal-bright: #14968f;
+      --teal-soft: #eaf6f5;
+      --teal-border: #a7ddd9;
+      --gold: #b45309;
+      --gold-soft: #fef6e7;
+      --gold-border: #f4d396;
+      --rose: #b4233b;
+      --rose-soft: #fdf0f2;
+      --ink: #111827;
+      --ink-body: #334155;
+      --ink-muted: #5b6b82;
+      --bg: #e9eef4;
       --paper: #ffffff;
-      --surface: #f8fafc;
-      --border: #e2e8f0;
-      --shadow: 0 20px 50px rgba(11, 31, 58, 0.10), 0 4px 14px rgba(11, 31, 58, 0.05);
+      --surface: #f7f9fc;
+      --border: #dde5ef;
+      --shadow: 0 22px 54px rgba(14, 34, 61, 0.11), 0 4px 16px rgba(14, 34, 61, 0.05);
     }
 
     * {
@@ -51,7 +54,7 @@
       left: 0;
       right: 0;
       height: 54px;
-      background: rgba(11, 31, 58, 0.94);
+      background: rgba(9, 23, 43, 0.95);
       backdrop-filter: blur(10px);
       color: #fff;
       display: flex;
@@ -59,7 +62,7 @@
       justify-content: space-between;
       padding: 0 28px;
       z-index: 100;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.09);
     }
 
     .topbar-brand {
@@ -68,39 +71,45 @@
       gap: 10px;
       font-weight: 700;
       font-size: 14px;
-      letter-spacing: 0.3px;
+      letter-spacing: 0.2px;
     }
 
-    .brand-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: #2dd4bf;
-      box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.25);
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: linear-gradient(135deg, #14968f, #0b7a75);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 800;
+      color: #fff;
+      letter-spacing: -0.5px;
     }
 
     .topbar-nav {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
     }
 
     .topbar-nav a {
       color: #cbd5e1;
       text-decoration: none;
       font-size: 12.5px;
-      padding: 6px 12px;
+      padding: 6px 11px;
       border-radius: 6px;
       transition: background 0.15s, color 0.15s;
     }
 
     .topbar-nav a:hover {
-      background: rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.11);
       color: #fff;
     }
 
     .print-btn {
-      background: var(--teal);
+      background: var(--teal-bright);
       color: #fff;
       border: none;
       border-radius: 6px;
@@ -108,6 +117,7 @@
       font-size: 12.5px;
       font-weight: 600;
       cursor: pointer;
+      margin-left: 6px;
       transition: opacity 0.15s;
     }
 
@@ -115,7 +125,7 @@
       opacity: 0.9;
     }
 
-    /* Strict 3-Page Container */
+    /* Strict 3-Page A4 Layout */
     .report-stack {
       display: flex;
       flex-direction: column;
@@ -135,72 +145,81 @@
       position: relative;
     }
 
-    /* Page Header Strip */
+    /* Executive Header */
     .page-header {
-      background: linear-gradient(135deg, var(--navy) 0%, var(--navy-mid) 65%, #0f3d56 100%);
+      background: linear-gradient(135deg, var(--navy-deep) 0%, var(--navy) 58%, #104152 100%);
       color: #fff;
-      padding: 24px 32px 20px;
+      padding: 24px 32px 21px;
       position: relative;
     }
 
     .page-header.compact {
-      padding: 18px 32px 16px;
+      padding: 19px 32px 17px;
     }
 
     .header-meta {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 11px;
+      font-size: 10.5px;
       letter-spacing: 0.9px;
       text-transform: uppercase;
-      color: #94a3b8;
-      margin-bottom: 10px;
+      color: #9bb0c9;
+      margin-bottom: 9px;
     }
 
-    .header-badge {
-      background: rgba(45, 212, 191, 0.16);
-      border: 1px solid rgba(45, 212, 191, 0.45);
-      color: #5eead4;
-      padding: 2px 9px;
+    .header-pill {
+      background: rgba(20, 150, 143, 0.22);
+      border: 1px solid rgba(94, 234, 212, 0.4);
+      color: #8bf0e6;
+      padding: 2px 10px;
       border-radius: 999px;
       font-weight: 600;
-      font-size: 10.5px;
+      font-size: 10px;
+      letter-spacing: 0.5px;
     }
 
     .page-title {
-      font-size: 24px;
+      font-size: 23px;
       font-weight: 800;
-      letter-spacing: -0.3px;
-      line-height: 1.25;
+      letter-spacing: -0.2px;
+      line-height: 1.26;
       margin-bottom: 6px;
     }
 
     .page-subtitle {
-      font-size: 13px;
-      color: #cbd5e1;
-      max-width: 680px;
+      font-size: 12.6px;
+      color: #d5e1ee;
+      line-height: 1.52;
+      max-width: 690px;
     }
 
     /* Page Body */
     .page-body {
-      padding: 20px 32px 18px;
+      padding: 19px 32px 16px;
       flex: 1;
       display: flex;
       flex-direction: column;
-      gap: 15px;
+      gap: 14px;
     }
 
     /* Section Headings */
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+
     .section-title {
       display: flex;
       align-items: center;
       gap: 8px;
       font-size: 13.5px;
-      font-weight: 700;
+      font-weight: 750;
       color: var(--navy);
-      letter-spacing: 0.2px;
-      margin-bottom: 8px;
+      letter-spacing: 0.15px;
     }
 
     .section-title::before {
@@ -210,9 +229,16 @@
       border-radius: 2px;
       background: var(--teal);
       display: inline-block;
+      flex-shrink: 0;
     }
 
-    /* KPI Strip */
+    .section-kicker {
+      font-size: 10.3px;
+      color: var(--ink-muted);
+      font-weight: 500;
+    }
+
+    /* KPI Metrics */
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
@@ -222,122 +248,154 @@
     .kpi-card {
       background: var(--surface);
       border: 1px solid var(--border);
+      border-top: 3px solid var(--navy);
       border-radius: 8px;
-      padding: 11px 13px;
+      padding: 11px 12px 10px;
+    }
+
+    .kpi-card.highlight {
+      background: var(--teal-soft);
+      border-color: var(--teal-border);
+      border-top-color: var(--teal);
     }
 
     .kpi-value {
-      font-size: 20px;
+      font-size: 19px;
       font-weight: 800;
       color: var(--navy);
       line-height: 1.15;
+      letter-spacing: -0.3px;
     }
 
-    .kpi-value span {
+    .kpi-card.highlight .kpi-value {
       color: var(--teal);
-      font-size: 13px;
-      font-weight: 700;
-      margin-left: 2px;
     }
 
     .kpi-label {
       font-size: 11px;
-      font-weight: 600;
-      color: var(--ink-muted);
-      margin-top: 3px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-top: 4px;
     }
 
     .kpi-desc {
-      font-size: 10px;
-      color: var(--ink-light);
+      font-size: 9.8px;
+      color: var(--ink-muted);
       margin-top: 2px;
+      line-height: 1.38;
     }
 
-    /* Diagram Container */
-    .diagram-box {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 14px 10px;
-    }
-
-    .diagram-box svg {
-      width: 100%;
-      height: auto;
-      display: block;
-    }
-
-    /* Two / Three Column Cards */
+    /* Grids & Cards */
     .grid-2 {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 12px;
+      gap: 11px;
     }
 
     .grid-3 {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 11px;
+      gap: 10px;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 9px;
     }
 
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 12px 14px;
+      padding: 11px 13px;
     }
 
     .card-white {
       background: #fff;
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 12px 14px;
+      padding: 11px 13px;
     }
 
-    .card-accent {
+    .card-teal {
       background: var(--teal-soft);
       border: 1px solid var(--teal-border);
       border-radius: 8px;
-      padding: 12px 14px;
+      padding: 11px 13px;
     }
 
-    .card h4 {
-      font-size: 12.5px;
-      font-weight: 700;
+    .card-gold {
+      background: var(--gold-soft);
+      border: 1px solid var(--gold-border);
+      border-radius: 8px;
+      padding: 10px 13px;
+    }
+
+    .card h4, .card-white h4, .card-teal h4, .card-gold h4 {
+      font-size: 12.2px;
+      font-weight: 750;
       color: var(--navy);
-      margin-bottom: 5px;
+      margin-bottom: 4px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 6px;
     }
 
-    .card p, .card-white p, .card-accent p {
-      font-size: 11.2px;
-      color: var(--ink-muted);
-      line-height: 1.5;
+    .card p, .card-white p, .card-teal p, .card-gold p {
+      font-size: 11px;
+      color: var(--ink-body);
+      line-height: 1.48;
     }
 
+    .role-tag {
+      display: inline-block;
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 1.5px 7px;
+      border-radius: 999px;
+      background: #e2eaf3;
+      color: var(--navy);
+      white-space: nowrap;
+    }
+
+    .role-tag.teal {
+      background: #d3efec;
+      color: #0b5d59;
+    }
+
+    .role-tag.gold {
+      background: #fde7bd;
+      color: #92400e;
+    }
+
+    .role-tag.rose {
+      background: var(--rose-soft);
+      color: var(--rose);
+    }
+
+    /* Bullet Lists */
     .bullet-list {
       list-style: none;
       display: flex;
       flex-direction: column;
-      gap: 5px;
+      gap: 4.5px;
       margin-top: 4px;
     }
 
     .bullet-list li {
-      font-size: 11.2px;
-      color: var(--ink-muted);
-      padding-left: 14px;
+      font-size: 10.8px;
+      color: var(--ink-body);
+      padding-left: 13px;
       position: relative;
-      line-height: 1.45;
+      line-height: 1.44;
     }
 
     .bullet-list li::before {
       content: "•";
       position: absolute;
-      left: 3px;
+      left: 2px;
       color: var(--teal);
       font-weight: 800;
     }
@@ -346,11 +404,25 @@
       color: var(--ink);
     }
 
+    /* Diagram Container */
+    .diagram-box {
+      background: #fcfdff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .diagram-box svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
     /* Tables */
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 11px;
+      font-size: 10.7px;
       background: #fff;
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -358,19 +430,19 @@
     }
 
     thead th {
-      background: #f1f5f9;
+      background: #eef3f8;
       color: var(--navy);
-      font-weight: 700;
+      font-weight: 750;
       text-align: left;
       padding: 7px 10px;
       border-bottom: 1px solid var(--border);
-      font-size: 10.8px;
+      font-size: 10.6px;
     }
 
     tbody td {
       padding: 6.5px 10px;
-      border-bottom: 1px solid #eef2f6;
-      color: var(--ink-muted);
+      border-bottom: 1px solid #edf2f7;
+      color: var(--ink-body);
       vertical-align: top;
       line-height: 1.4;
     }
@@ -383,122 +455,171 @@
       color: var(--ink);
     }
 
-    /* Pills & Tags */
-    .pill {
-      display: inline-block;
-      padding: 1.5px 7px;
-      border-radius: 999px;
-      font-size: 9.8px;
-      font-weight: 700;
-      white-space: nowrap;
+    .col-highlight {
+      background: #f2fbfa;
     }
 
-    .pill-crit {
-      background: var(--rose-soft);
-      color: var(--rose);
+    thead th.col-highlight {
+      background: #d8f0ed;
+      color: #094f4b;
     }
 
-    .pill-maj {
-      background: var(--amber-soft);
-      color: var(--amber);
+    /* Demo Case Grid */
+    .case-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
     }
 
-    .pill-teal {
-      background: var(--teal-soft);
-      color: #0f766e;
+    .case-item {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--rose);
+      border-radius: 6px;
+      padding: 7px 10px;
     }
 
-    .pill-navy {
-      background: #e2e8f0;
+    .case-item.major {
+      border-left-color: var(--gold);
+    }
+
+    .case-title {
+      font-size: 10.6px;
+      font-weight: 750;
       color: var(--navy);
+      margin-bottom: 2px;
     }
 
-    .code-tag {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    .case-detail {
       font-size: 10px;
-      color: var(--navy);
-      background: #f1f5f9;
-      padding: 1px 5px;
-      border-radius: 4px;
+      color: var(--ink-muted);
+      line-height: 1.38;
     }
 
-    /* Roadmap Timeline */
+    /* Pricing Cards */
+    .pricing-card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .pricing-card.featured {
+      background: var(--teal-soft);
+      border-color: var(--teal);
+    }
+
+    .pricing-tier {
+      font-size: 10.5px;
+      font-weight: 750;
+      color: var(--navy);
+      margin-bottom: 3px;
+    }
+
+    .pricing-price {
+      font-size: 16.5px;
+      font-weight: 850;
+      color: var(--navy);
+      line-height: 1.15;
+    }
+
+    .pricing-card.featured .pricing-price {
+      color: var(--teal);
+    }
+
+    .pricing-unit {
+      font-size: 9.8px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      margin-top: 1px;
+      margin-bottom: 5px;
+    }
+
+    .pricing-desc {
+      font-size: 9.8px;
+      color: var(--ink-body);
+      line-height: 1.38;
+    }
+
+    /* Roadmap */
     .roadmap {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 11px;
+      gap: 10px;
     }
 
     .roadmap-step {
       border: 1px solid var(--border);
       border-top: 3px solid var(--teal);
       border-radius: 8px;
-      padding: 10px 12px;
+      padding: 10px 11px;
       background: #fff;
     }
 
-    .roadmap-step.phase-2 {
-      border-top-color: #0284c7;
+    .roadmap-step.p2 {
+      border-top-color: #1d6fa5;
     }
 
-    .roadmap-step.phase-3 {
+    .roadmap-step.p3 {
       border-top-color: var(--navy);
     }
 
     .roadmap-tag {
-      font-size: 10px;
+      font-size: 9.8px;
       font-weight: 800;
-      letter-spacing: 0.5px;
-      text-transform: uppercase;
+      letter-spacing: 0.4px;
       color: var(--teal);
       margin-bottom: 3px;
     }
 
-    .roadmap-step.phase-2 .roadmap-tag {
-      color: #0284c7;
+    .roadmap-step.p2 .roadmap-tag {
+      color: #1d6fa5;
     }
 
-    .roadmap-step.phase-3 .roadmap-tag {
+    .roadmap-step.p3 .roadmap-tag {
       color: var(--navy);
     }
 
     .roadmap-step h4 {
-      font-size: 12px;
+      font-size: 11.8px;
       color: var(--navy);
-      margin-bottom: 5px;
+      margin-bottom: 4px;
     }
 
-    /* Compliance Disclaimer Box */
-    .compliance-note {
+    /* Compliance / Disclaimer Bar */
+    .boundary-note {
       background: #f8fafc;
       border-left: 3px solid var(--navy);
       border-top: 1px solid var(--border);
       border-right: 1px solid var(--border);
       border-bottom: 1px solid var(--border);
       border-radius: 0 6px 6px 0;
-      padding: 8px 12px;
-      font-size: 10.3px;
+      padding: 7.5px 12px;
+      font-size: 10px;
       color: var(--ink-muted);
-      line-height: 1.45;
+      line-height: 1.44;
     }
 
-    .compliance-note strong {
+    .boundary-note strong {
       color: var(--navy);
     }
 
-    /* Page Footer */
+    /* Footer */
     .page-footer {
       border-top: 1px solid var(--border);
-      padding: 10px 32px;
+      padding: 9px 32px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 10px;
-      color: var(--ink-light);
+      font-size: 9.8px;
+      color: var(--ink-muted);
       background: #fcfdff;
     }
 
-    /* Print / PDF Rules: Exactly 3 A4 Pages */
+    /* Strict 3-Page A4 Print Rules */
     @page {
       size: A4 portrait;
       margin: 0;
@@ -541,12 +662,12 @@
       }
     }
 
-    @media (max-width: 860px) {
+    @media screen and (max-width: 860px) {
       .page {
         width: 100%;
         min-height: auto;
       }
-      .kpi-grid, .grid-2, .grid-3, .roadmap {
+      .kpi-grid, .grid-2, .grid-3, .grid-4, .case-grid, .roadmap {
         grid-template-columns: 1fr;
       }
       .topbar-nav a {
@@ -558,420 +679,495 @@
 <body>
   <header class="topbar">
     <div class="topbar-brand">
-      <span class="brand-dot"></span>
-      <span>ClinArc · 项目全景报告（v0.2.0-beta.1）</span>
+      <span class="brand-mark">CA</span>
+      <span>ClinArc · 商业与产品全景报告</span>
     </div>
     <nav class="topbar-nav">
-      <a href="#page-1">P1 · 系统架构</a>
-      <a href="#page-2">P2 · 核心能力与 AI 路线</a>
-      <a href="#page-3">P3 · 商业价值与演进</a>
+      <a href="#page-1">01 痛点与价值定位</a>
+      <a href="#page-2">02 产品能力与可信架构</a>
+      <a href="#page-3">03 商业模式与增长路径</a>
       <button class="print-btn" onclick="window.print()">打印 / 导出 3 页 PDF</button>
     </nav>
   </header>
 
   <main class="report-stack">
-    <!-- ==================== PAGE 1: ARCHITECTURE ==================== -->
+    <!-- ==================== PAGE 1: MARKET PAIN & VALUE PROPOSITION ==================== -->
     <section class="page" id="page-1">
       <div class="page-header">
         <div class="header-meta">
           <span>CLINARC EXECUTIVE BRIEF · PAGE 01 / 03</span>
-          <span class="header-badge">LOCAL-FIRST · ZERO DOCUMENT EGRESS</span>
+          <span class="header-pill">本地离线 · 文档零外传 · 临床方案前置质控</span>
         </div>
-        <h1 class="page-title">ClinArc：本地离线临床方案一致性预检工作台</h1>
+        <h1 class="page-title">ClinArc：在提交伦理与建库前，帮临床团队把方案矛盾“先排雷”</h1>
         <p class="page-subtitle">
-          面向临床申办方（Sponsor）与 CRO 的端侧桌面应用，在提交伦理/监管及启动 EDC 建库前，自动交叉核查
-          Protocol、Schedule of Activities (SoA) 与 ICF 三文档冲突，全流程文档不出设备、结论逐字溯源、审阅可验签留痕。
+          面向创新药申办方（Sponsor）与 CRO 的<strong>本地方案一致性预审</strong>工作台——分钟级交叉核对临床方案（Protocol）、访视计划表（SoA）与知情同意书（ICF）之间的高代价隐性冲突，且未公开的核心研发文档全程不离开企业电脑。
         </p>
       </div>
 
       <div class="page-body">
-        <!-- KPI Strip -->
+        <!-- Executive Financial & Operational Anchors -->
         <div class="kpi-grid">
           <div class="kpi-card">
-            <div class="kpi-value">0 <span>Bytes</span></div>
-            <div class="kpi-label">客户文档外传量</div>
-            <div class="kpi-desc">渲染层断网锁定 + 主进程 Egress 白名单守卫</div>
+            <div class="kpi-value">$141k–$535k</div>
+            <div class="kpi-label">单次方案实质性修订成本</div>
+            <div class="kpi-desc">Tufts CSDD 数据：II 期中位 $141k / III 期 $535k，每项研究平均修订 2.2–2.3 次</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-value">8 <span>Core Rules</span></div>
-            <div class="kpi-label">确定性三态核查底座</div>
-            <div class="kpi-desc">叠加生物医学常识不变量，未命中原文 fail-closed</div>
+            <div class="kpi-value">£2k–£7k</div>
+            <div class="kpi-label">单项研究人工核对开销</div>
+            <div class="kpi-desc">三文档交叉核查每轮 1.5–3 人日 × 3–5 轮迭代，尚未计入入组延误损失</div>
           </div>
-          <div class="kpi-card">
-            <div class="kpi-value">SHA-256</div>
-            <div class="kpi-label">Append-Only 审阅链</div>
-            <div class="kpi-desc">操作/理由码/时间戳哈希链防篡改，兼容历史验签</div>
+          <div class="kpi-card highlight">
+            <div class="kpi-value">0 Bytes</div>
+            <div class="kpi-label">客户方案文档出网量</div>
+            <div class="kpi-desc">100% 本地电脑运行，未公开管线无需上传云端，绕过漫长信息安全审批</div>
           </div>
-          <div class="kpi-card">
-            <div class="kpi-value">327 <span>Tests</span></div>
-            <div class="kpi-label">全链路自动化回归</div>
-            <div class="kpi-desc">263 Node + 46 Vitest + 18 SLM 单测 · 9 语种支持</div>
+          <div class="kpi-card highlight">
+            <div class="kpi-value">30 分钟</div>
+            <div class="kpi-label">客户真实草稿现场验效</div>
+            <div class="kpi-desc">桌面端即装即用，直接拿在研草稿现场试跑，当场量化排雷价值</div>
           </div>
         </div>
 
-        <!-- Architecture Diagram -->
+        <!-- 3 Business Pain Points -->
         <div>
-          <div class="section-title">端到端分层系统架构（纯本地计算平面 + 零文档内容控制面）</div>
+          <div class="section-head">
+            <div class="section-title">为什么临床试验团队急需 ClinArc？（三大真实业务痛点）</div>
+            <span class="section-kicker">跨部门定稿环节的高代价盲区</span>
+          </div>
+          <div class="grid-3">
+            <div class="card">
+              <h4>1. 多团队并行改稿，矛盾极易漏网</h4>
+              <p>一套临床研究核心文件通常超过 150–250 页，由医学撰写、临床运营、生物统计、安全与法规团队多轮并行修订。经常出现“正文改了访视窗或样本量，但访视表或知情同意书忘记同步”的高危脱节。</p>
+            </div>
+            <div class="card">
+              <h4>2. 越晚暴露，返工与延误代价越高</h4>
+              <p>定稿前修正只需几分钟；一旦进入伦理委员会（IRB/EC）审评即引发退审发补，推迟首例入组（FPI）；若漏入 EDC 建库与试验执行期，不仅造成数据库返工，更可能触发高额方案修订。</p>
+            </div>
+            <div class="card">
+              <h4>3. 想借工具提效，却卡死在保密红线</h4>
+              <p>早期未公开的新药临床方案属于药企核心商业机密。将草稿上传至公有云问答工具或云端 SaaS 平台，往往触发长达 6–12 个月的 IT 与法务数据出境审查，导致团队只能退回纯人工肉眼比对。</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Executive Business Value Flow Diagram -->
+        <div>
+          <div class="section-head">
+            <div class="section-title">ClinArc 如何重塑临床方案质控闭环（端到端业务价值流）</div>
+            <span class="section-kicker">将数天人工肉眼比对压缩为分钟级精准核查</span>
+          </div>
           <div class="diagram-box">
-            <svg viewBox="0 0 740 315" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ClinArc 系统分层架构图">
+            <svg viewBox="0 0 740 154" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ClinArc 端到端业务价值流">
               <defs>
-                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488"/>
-                </marker>
-                <marker id="arrow-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+                <marker id="biz-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#0b7a75"/>
                 </marker>
               </defs>
 
-              <!-- Local Device Boundary -->
-              <rect x="8" y="8" width="538" height="298" rx="10" fill="#ffffff" stroke="#0d9488" stroke-width="1.6" stroke-dasharray="5,3"/>
-              <rect x="20" y="2" width="230" height="16" rx="4" fill="#e6f7f5"/>
-              <text x="28" y="13.5" font-size="10" font-weight="700" fill="#0f766e">本地用户设备边界（ELECTRON 离线桌面端 · 文档永不出端）</text>
+              <!-- Outer Local Boundary Banner -->
+              <rect x="4" y="4" width="732" height="146" rx="10" fill="#f7f9fc" stroke="#0b7a75" stroke-width="1.4" stroke-dasharray="5,3"/>
+              <rect x="18" y="-2" width="290" height="16" rx="4" fill="#eaf6f5"/>
+              <text x="26" y="9.5" font-size="9.8" font-weight="700" fill="#0b5d59">全程运行于客户本地电脑 · 核心研发文档 100% 不出企业边界</text>
 
-              <!-- Layer 1: Document Ingest & OCR -->
-              <rect x="22" y="28" width="510" height="52" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
-              <text x="34" y="45" font-size="10.5" font-weight="700" fill="#0b1f3a">1. 不可变输入与离线解析层（Immutable Input Authority &amp; Parser）</text>
-              <rect x="34" y="52" width="118" height="20" rx="4" fill="#e2e8f0"/><text x="93" y="65" text-anchor="middle" font-size="9.2" fill="#1e293b">PDF Flate / DOCX / XLSX</text>
-              <rect x="160" y="52" width="115" height="20" rx="4" fill="#e2e8f0"/><text x="217" y="65" text-anchor="middle" font-size="9.2" fill="#1e293b">离线 Tesseract OCR</text>
-              <rect x="283" y="52" width="120" height="20" rx="4" fill="#e2e8f0"/><text x="343" y="65" text-anchor="middle" font-size="9.2" fill="#1e293b">SoA 矩阵 / 脚注 / 时点</text>
-              <rect x="411" y="52" width="110" height="20" rx="4" fill="#ffe4e6"/><text x="466" y="65" text-anchor="middle" font-size="9.2" font-weight="700" fill="#be123c">PARSE_DEGRADED 门</text>
+              <!-- Step 1 -->
+              <rect x="18" y="24" width="160" height="112" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+              <rect x="18" y="24" width="160" height="24" rx="8" fill="#0e223d"/>
+              <text x="98" y="40" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">① 导入方案草稿套件</text>
+              <text x="28" y="65" font-size="9.8" font-weight="700" fill="#111827">零准备直接读入</text>
+              <text x="28" y="81" font-size="9.2" fill="#475569">• 临床方案（Protocol）</text>
+              <text x="28" y="95" font-size="9.2" fill="#475569">• 访视计划表（SoA）</text>
+              <text x="28" y="109" font-size="9.2" fill="#475569">• 知情同意书（ICF）</text>
+              <text x="28" y="125" font-size="8.8" fill="#0b7a75" font-weight="600">支持 Word / Excel / PDF 扫描件</text>
 
-              <!-- Arrow 1->2 -->
-              <line x1="277" y1="80" x2="277" y2="96" stroke="#0d9488" stroke-width="1.6" marker-end="url(#arrow)"/>
+              <line x1="178" y1="80" x2="198" y2="80" stroke="#0b7a75" stroke-width="1.8" marker-end="url(#biz-arrow)"/>
 
-              <!-- Layer 2: Fact IR & Deterministic Engine -->
-              <rect x="22" y="98" width="330" height="62" rx="7" fill="#e6f7f5" stroke="#5eead4"/>
-              <text x="34" y="115" font-size="10.5" font-weight="700" fill="#0b1f3a">2. Fact IR 与确定性三态规则引擎（生产默认底座）</text>
-              <text x="34" y="131" font-size="9.5" fill="#334155">• 临床同义词归一化 + UCUM 单位换算 + 8 条核心交叉规则</text>
-              <text x="34" y="145" font-size="9.5" fill="#334155">• biomedical-invariants-v1 生物医学常识与作用域防误报守卫</text>
+              <!-- Step 2 -->
+              <rect x="200" y="24" width="164" height="112" rx="8" fill="#ffffff" stroke="#a7ddd9"/>
+              <rect x="200" y="24" width="164" height="24" rx="8" fill="#0b7a75"/>
+              <text x="282" y="40" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">② 分钟级交叉排雷</text>
+              <text x="210" y="65" font-size="9.8" font-weight="700" fill="#111827">覆盖 8 大高危冲突</text>
+              <text x="210" y="81" font-size="9.2" fill="#475569">• 访视窗口与检查频次</text>
+              <text x="210" y="95" font-size="9.2" fill="#475569">• 侵入性操作 ICF 遗漏</text>
+              <text x="210" y="109" font-size="9.2" fill="#475569">• 采血负担 / 入排 / 样本量</text>
+              <text x="210" y="125" font-size="8.8" fill="#b4233b" font-weight="600">残缺/模糊页主动拦截不漏放</text>
 
-              <!-- Optional Local SLM Gate -->
-              <rect x="364" y="98" width="168" height="62" rx="7" fill="#fef3c7" stroke="#f59e0b"/>
-              <text x="374" y="115" font-size="10" font-weight="700" fill="#92400e">可选本地 SLM 消歧层</text>
-              <text x="374" y="130" font-size="9" fill="#78350f">• 本地 llama-server 托管</text>
-              <text x="374" y="142" font-size="9" fill="#78350f">• 逐字引用校验（fail-closed）</text>
-              <text x="374" y="154" font-size="8.8" font-weight="700" fill="#b45309">• 默认关闭 · 盲测达标启用</text>
-              <line x1="352" y1="129" x2="363" y2="129" stroke="#d97706" stroke-width="1.4" stroke-dasharray="2,2"/>
+              <line x1="364" y1="80" x2="384" y2="80" stroke="#0b7a75" stroke-width="1.8" marker-end="url(#biz-arrow)"/>
 
-              <!-- Arrow 2->3 -->
-              <line x1="187" y1="160" x2="187" y2="176" stroke="#0d9488" stroke-width="1.6" marker-end="url(#arrow)"/>
+              <!-- Step 3 -->
+              <rect x="386" y="24" width="160" height="112" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+              <rect x="386" y="24" width="160" height="24" rx="8" fill="#18365c"/>
+              <text x="466" y="40" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">③ 专家逐条定夺</text>
+              <text x="396" y="65" font-size="9.8" font-weight="700" fill="#111827">系统提议 · 人工决策</text>
+              <text x="396" y="81" font-size="9.2" fill="#475569">• 每条冲突附带原文摘录</text>
+              <text x="396" y="95" font-size="9.2" fill="#475569">• 确认 / 驳回 / 待核查记录</text>
+              <text x="396" y="109" font-size="9.2" fill="#475569">• 审阅动作与理由完整留痕</text>
+              <text x="396" y="125" font-size="8.8" fill="#0b7a75" font-weight="600">责任清晰，杜绝黑箱误改</text>
 
-              <!-- Layer 3: HITL Review & Sponsor Studio -->
-              <rect x="22" y="178" width="510" height="54" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
-              <text x="34" y="195" font-size="10.5" font-weight="700" fill="#0b1f3a">3. 人在环中审阅与 Sponsor 设计工作台（Renderer 零外网 · 唯一预加载桥 window.clinarc）</text>
-              <rect x="34" y="203" width="152" height="20" rx="4" fill="#0b1f3a"/><text x="110" y="216" text-anchor="middle" font-size="9.2" fill="#fff">三态预检审阅 + 原文对照</text>
-              <rect x="195" y="203" width="158" height="20" rx="4" fill="#132d52"/><text x="274" y="216" text-anchor="middle" font-size="9.2" fill="#fff">加密 CRF 字典 / 修订 Diff</text>
-              <rect x="362" y="203" width="158" height="20" rx="4" fill="#132d52"/><text x="441" y="216" text-anchor="middle" font-size="9.2" fill="#fff">eCOA 目录 / 先验参考</text>
+              <line x1="546" y1="80" x2="566" y2="80" stroke="#0b7a75" stroke-width="1.8" marker-end="url(#biz-arrow)"/>
 
-              <!-- Arrow 3->4 -->
-              <line x1="277" y1="232" x2="277" y2="246" stroke="#0d9488" stroke-width="1.6" marker-end="url(#arrow)"/>
-
-              <!-- Layer 4: Audit Chain & Exports -->
-              <rect x="22" y="248" width="510" height="46" rx="7" fill="#0b1f3a"/>
-              <text x="34" y="265" font-size="10.5" font-weight="700" fill="#5eead4">4. 防篡改留痕与结构化交付（Append-Only SHA-256 Event Chain &amp; Exports）</text>
-              <text x="34" y="282" font-size="9.5" fill="#e2e8f0">OOXML QA 报告（DOCX/XLSX）  ·  可离线验签审阅哈希链  ·  EDC 草案规格（CSV/Excel + Rave/Veeva 扩展槽位）</text>
-
-              <!-- Right Side: Cloud Control Plane -->
-              <rect x="568" y="28" width="164" height="266" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.3"/>
-              <text x="650" y="48" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0b1f3a">云端授权控制面</text>
-              <text x="650" y="61" text-anchor="middle" font-size="9" fill="#475569">Cloudflare Worker + Admin</text>
-
-              <rect x="580" y="74" width="140" height="44" rx="6" fill="#fff" stroke="#cbd5e1"/>
-              <text x="650" y="91" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0b1f3a">Ed25519 签名授权</text>
-              <text x="650" y="106" text-anchor="middle" font-size="8.6" fill="#64748b">离线可验 · 设备状态绑定</text>
-
-              <rect x="580" y="128" width="140" height="44" rx="6" fill="#fff" stroke="#cbd5e1"/>
-              <text x="650" y="145" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0b1f3a">签名规则包热更新</text>
-              <text x="650" y="160" text-anchor="middle" font-size="8.6" fill="#64748b">仅拉取版本化规则定义</text>
-
-              <rect x="580" y="182" width="140" height="44" rx="6" fill="#fff" stroke="#cbd5e1"/>
-              <text x="650" y="199" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0b1f3a">脱敏白名单事件</text>
-              <text x="650" y="214" text-anchor="middle" font-size="8.6" fill="#64748b">严禁文本/引用/路径外传</text>
-
-              <rect x="580" y="236" width="140" height="46" rx="6" fill="#ffe4e6" stroke="#fda4af"/>
-              <text x="650" y="253" text-anchor="middle" font-size="9.2" font-weight="700" fill="#be123c">Egress Guard 强拦截</text>
-              <text x="650" y="267" text-anchor="middle" font-size="8.4" fill="#9f1239">仅放行授权控制面 HTTPS</text>
-              <text x="650" y="277" text-anchor="middle" font-size="8.4" fill="#9f1239">零临床内容离开本地</text>
-
-              <!-- Guarded Link -->
-              <line x1="546" y1="160" x2="567" y2="160" stroke="#64748b" stroke-width="1.5" stroke-dasharray="3,2" marker-end="url(#arrow-gray)" marker-start="url(#arrow-gray)"/>
+              <!-- Step 4 -->
+              <rect x="568" y="24" width="154" height="112" rx="8" fill="#eaf6f5" stroke="#0b7a75"/>
+              <rect x="568" y="24" width="154" height="24" rx="8" fill="#0e223d"/>
+              <text x="645" y="40" text-anchor="middle" font-size="10.5" font-weight="700" fill="#8bf0e6">④ 下游一键交付</text>
+              <text x="578" y="65" font-size="9.8" font-weight="700" fill="#0e223d">直接赋能 QA 与数统</text>
+              <text x="578" y="81" font-size="9.2" fill="#334155">• Word / Excel QA 审阅报告</text>
+              <text x="578" y="95" font-size="9.2" fill="#334155">• 可验证的审阅事件记录</text>
+              <text x="578" y="109" font-size="9.2" fill="#334155">• EDC 建库草案规格导出</text>
+              <text x="578" y="125" font-size="8.8" fill="#0b7a75" font-weight="700">缩短递交与建库准备周期</text>
             </svg>
           </div>
         </div>
 
-        <!-- Core Architectural Principles -->
-        <div class="grid-2">
-          <div class="card">
-            <h4>安全与隔离边界设计 <span class="pill pill-teal">Zero-Trust Desktop</span></h4>
-            <ul class="bullet-list">
-              <li><strong>双层网络锁死：</strong>渲染进程仅允许加载打包后的本地资源；主进程通过 <span class="code-tag">ClinArcNetworkEgressGuard</span> 仅放行授权控制面。</li>
-              <li><strong>单一受控桥接：</strong>所有跨进程调用统一声明在 IPC 契约并通过唯一预加载桥 <span class="code-tag">window.clinarc</span> 暴露，杜绝任意 Node 权限泄漏。</li>
-              <li><strong>无内容遥测：</strong>用量统计强制采用受限白名单字段，测试套件直接校验阻断任何文件路径与文档原文泄漏。</li>
-            </ul>
+        <!-- Concrete Business Example (Demo Study) -->
+        <div>
+          <div class="section-head">
+            <div class="section-title">一次预检能拦住哪些高危细节？（示范 II 期研究）</div>
+            <span class="section-kicker">基于虚构 II 期示范研究（ARC-DEMO-01）演示真实核查场景</span>
           </div>
-          <div class="card">
-            <h4>工程可靠性与可信留痕 <span class="pill pill-navy">Fail-Closed</span></h4>
-            <ul class="bullet-list">
-              <li><strong>坏文档不静默放行：</strong>若扫描件 OCR 退化或表格提取残缺，强制输出 <span class="code-tag">PARSE_DEGRADED</span> / <span class="code-tag">INSUFFICIENT_EVIDENCE</span>，拒绝假阴性。</li>
-              <li><strong>事件哈希链完整：</strong>审阅动作、理由码、人工说明、审阅时间戳全部写入 SHA-256 哈希链，旧版 v1 记录永久保持可验证。</li>
-              <li><strong>确定性优先原则：</strong>不依赖云端 LLM API；任何模型建议都必须经原文逐字核验且由人工最终审批，形成清晰责任闭环。</li>
-            </ul>
+          <div class="case-grid">
+            <div class="case-item">
+              <div class="case-title">侵入性操作漏写进 ICF</div>
+              <div class="case-detail">访视表安排了第 1 天与第 8 周皮肤穿刺活检，知情同意书却只字未提——直接触发伦理退审。</div>
+            </div>
+            <div class="case-item">
+              <div class="case-title">总样本量前后自相矛盾</div>
+              <div class="case-detail">方案摘要写明入组 120 例受试者，统计章节却按 90 例测算——导致监管与数统重大质疑。</div>
+            </div>
+            <div class="case-item">
+              <div class="case-title">访视时间窗跨表打架</div>
+              <div class="case-detail">方案正文规定 Visit 3 窗口为 ±2 天，访视表表头却是 ±3 天——直接引发研究中心方案偏离。</div>
+            </div>
+            <div class="case-item major">
+              <div class="case-title">受试者采血负担少报 37%</div>
+              <div class="case-detail">方案总采血量 150 mL，知情同意书仅告知受试者 95 mL——构成知情披露不充分隐患。</div>
+            </div>
+            <div class="case-item major">
+              <div class="case-title">访视次数口径不一致</div>
+              <div class="case-detail">访视表共 6 次门诊访视，知情同意书却向受试者说明“共需 5 次访视”——极易引发招募投诉。</div>
+            </div>
+            <div class="case-item major">
+              <div class="case-title">核心检查频次遗漏</div>
+              <div class="case-detail">正文规定做 3 次心电图（ECG），访视表却勾选了 4 个访视点——导致 EDC 建库与费用预算错配。</div>
+            </div>
           </div>
         </div>
 
-        <div class="compliance-note">
-          <strong>产品定位与合规边界声明：</strong>ClinArc 定位为面向临床开发团队的<strong>本地一致性预检工具</strong>，旨在辅助申办方与 CRO 的内部质量审阅流程；不宣称已获得 21 CFR Part 11 认证，不属于医疗器械，也不用于自动生成临床研究报告（CSR）。
+        <div class="boundary-note">
+          <strong>产品定位说明：</strong>ClinArc 定位为临床开发团队的<strong>本地方案一致性预审</strong>与质控辅助工具，用于降低因跨文档不一致导致的返工风险；不声明 21 CFR Part 11 认证，不属于医疗器械，也不用于撰写临床研究报告（CSR）。
         </div>
       </div>
 
       <footer class="page-footer">
-        <span>ClinArc Architecture, Capabilities &amp; Commercial Value Brief</span>
-        <span>Page 1 / 3 · System Architecture</span>
+        <span>ClinArc Business &amp; Product Executive Brief</span>
+        <span>Page 1 / 3 · Market Pain &amp; Value Proposition</span>
       </footer>
     </section>
 
-    <!-- ==================== PAGE 2: CAPABILITIES & AI ==================== -->
+    <!-- ==================== PAGE 2: CAPABILITIES & TRUSTED ARCHITECTURE ==================== -->
     <section class="page" id="page-2">
       <div class="page-header compact">
         <div class="header-meta">
           <span>CLINARC EXECUTIVE BRIEF · PAGE 02 / 03</span>
-          <span class="header-badge">CORE ENGINE · SPONSOR WORKBENCH · 35B NEXT-GEN SLM</span>
+          <span class="header-pill">全流程产品能力 · 零外传安全架构 · 审慎 AI 护城河</span>
         </div>
-        <h2 class="page-title">核心能力矩阵与合规 35B 垂直大模型演进</h2>
+        <h2 class="page-title">面向临床业务全角色的核心能力与“企业可放行”架构</h2>
         <p class="page-subtitle">
-          以“8 条跨文档核心规则 + 生物医学常识守卫 + Sponsor 设计工作台”构成即开即用的生产能力，同步推进 100% 法务清权的 Qwen4-35B-A3B 下一代本地模型研发。
+          从医学撰写的跨文档排雷、申办方的方案迭代比对，到 QA 的留痕审计与数统的 EDC 建库衔接，ClinArc 用轻量化桌面形态解决重型企业流程痛点。
         </p>
       </div>
 
       <div class="page-body">
-        <!-- 8 Core Consistency Rules Table -->
+        <!-- 4 Business Capability Modules -->
         <div>
-          <div class="section-title">核心交叉一致性预检能力（Protocol × SoA × ICF 八大核心规则）</div>
-          <table>
-            <thead>
-              <tr>
-                <th style="width: 24%;">规则编号</th>
-                <th style="width: 11%;">级别</th>
-                <th style="width: 65%;">核查目标与临床风险拦截点</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><span class="code-tag">CA-PARSE-GATE-001</span></td>
-                <td><span class="pill pill-crit">CRITICAL</span></td>
-                <td><strong>文档解析完整性门禁</strong>：检测加密、乱码、低置信 OCR 或残缺表格，阻断对不可靠解析文本给出“无冲突”误判。</td>
-              </tr>
-              <tr>
-                <td><span class="code-tag">CA-VISIT-WINDOW-002</span></td>
-                <td><span class="pill pill-crit">CRITICAL</span></td>
-                <td><strong>访视窗口对齐</strong>：交叉比对 Protocol 正文与 SoA 表格的访视天数及 ± 窗口容差（防止现场执行偏差与偏离方案）。</td>
-              </tr>
-              <tr>
-                <td><span class="code-tag">CA-SOA-FOOTNOTE-003</span></td>
-                <td><span class="pill pill-maj">MAJOR</span></td>
-                <td><strong>条件脚注同步</strong>：核查 SoA 单元格上标脚注（如仅限育龄期女性、仅限特定队列）是否在正文与 ICF 中一致落地。</td>
-              </tr>
-              <tr>
-                <td><span class="code-tag">CA-ICF-INVASIVE-004</span></td>
-                <td><span class="pill pill-crit">CRITICAL</span></td>
-                <td><strong>侵入性操作知情披露</strong>：验证 SoA 中的活检、腰穿、骨髓穿刺、PK 密集采血等侵入性检查是否在 ICF 中充分告知。</td>
-              </tr>
-              <tr>
-                <td><span class="code-tag">CA-ELIGIBILITY-005</span></td>
-                <td><span class="pill pill-crit">CRITICAL</span></td>
-                <td><strong>入排阈值与不等号对齐</strong>：识别跨章节数值阈值、单位换算（UCUM）及运算符翻转（如 &le; vs &lt;），叠加作用域与常识防误报。</td>
-              </tr>
-              <tr>
-                <td><span class="code-tag">CA-SOA-BODY-FREQ-006</span></td>
-                <td><span class="pill pill-maj">MAJOR</span></td>
-                <td><strong>检查项目与频次一致</strong>：核对正文描述的检查频次（如每周期 vs 每 2 周期）与 SoA 勾选矩阵是否同步。</td>
-              </tr>
-              <tr>
-                <td><span class="code-tag">CA-ICF-BURDEN-007</span></td>
-                <td><span class="pill pill-maj">MAJOR</span></td>
-                <td><strong>受试者访视与采血负担</strong>：比对 SoA 推算的总访视次数、总采血量/单次采血量与 ICF 对受试者说明的负担一致性。</td>
-              </tr>
-              <tr>
-                <td><span class="code-tag">CA-SAMPLE-SIZE-ARMS-008</span></td>
-                <td><span class="pill pill-crit">CRITICAL</span></td>
-                <td><strong>样本量与随机化分臂比例</strong>：交叉验证总样本量、分臂入组人数与随机化分配比例，自动区分期中分析 N 与总样本 N。</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <!-- 4 Product Capability Pillars -->
-        <div>
-          <div class="section-title">除核心预检外的 4 项生产级工作台能力</div>
+          <div class="section-head">
+            <div class="section-title">四大生产级产品模块（开箱即用，精准服务临床核心岗位）</div>
+            <span class="section-kicker">已建成并投入试点的核心产品能力</span>
+          </div>
           <div class="grid-2">
             <div class="card">
-              <h4>1. 原生多格式解析 + 内置离线 OCR</h4>
-              <p>原生支持 PDF（含 Flate 布局重建）、DOCX、XLSX 解析与 SoA 网格抽取；扫描件 PDF 自动启用本地 Tesseract 离线 OCR 栅格化识别，无需依赖第三方云端 OCR。</p>
+              <h4>1. 三文档自动一致性预审 <span class="role-tag teal">医学撰写 / 临床运营</span></h4>
+              <p>围绕临床试验最高频的 8 类跨文件风险（文档可读性把关、访视窗、条件脚注、侵入性操作披露、入排阈值与单位换算、检查频次、受试者访视/采血负担、样本量与分臂比例）自动交叉比对，并叠加医学常识守卫减少误报。</p>
             </div>
             <div class="card">
-              <h4>2. Sponsor 方案设计与修订比对工作室</h4>
-              <p>内置加密本地存储的 CRF 字段字典、跨版本修订差异比对（Endpoint/Visit/Field 级）、受控 eCOA 量表元数据目录（严格拒绝受版权保护的题目与评分负载）及公开注册库竞品检索。</p>
+              <h4>2. 申办方方案设计与修订比对 <span class="role-tag">临床开发 / 项目管理</span></h4>
+              <p>提供本地加密保存的 CRF 字段字典、跨版本修订差异清单（快速看清一次方案修改牵动了哪些终点与访视）、合规 eCOA 量表目录参考，以及公开临床注册库同类试验对照检索，辅助早期立项与方案迭代。</p>
             </div>
             <div class="card">
-              <h4>3. QA 审阅包导出与 EDC 草案衔接</h4>
-              <p>一键导出带原文摘录与人工裁决的 OOXML QA 报告（DOCX/XLSX）、防篡改哈希链审阅记录，以及面向数统/DM 的 EDC 草案规格（内置 CSV/Excel，预留 Rave ALS / Veeva CDMS 槽位）。</p>
+              <h4>3. QA 审阅闭环与 EDC 草案输出 <span class="role-tag gold">临床 QA / 数据管理</span></h4>
+              <p>每条预审结果均由专家在线确认或驳回并保留完整理由，一键导出结构化 Word/Excel <strong>QA 审阅报告</strong>与<strong>可验证的审阅事件记录</strong>；同时输出 EDC 建库草案规格（支持通用表格并预留主流 EDC 对接能力）。</p>
             </div>
             <div class="card">
-              <h4>4. 全球多语言与离线合规自检</h4>
-              <p>完整支持英语及德、西、法、日、韩、俄、简中、繁中（繁中独立翻译非机转）9 种语言；内置自动化目录校验与离线合规审计脚本，保障交付质量。</p>
+              <h4>4. 全球多中心与离线多格式支持 <span class="role-tag">跨国药企 / 区域 CRO</span></h4>
+              <p>原生解析 Word、Excel、PDF 及复杂扫描件，无需上传第三方云端识别服务；完整提供中（简/繁）、英、日、韩、德、法、西、俄 9 种语言界面，天然适配跨国多中心项目与国际 CRO 团队交付。</p>
             </div>
           </div>
         </div>
 
-        <!-- Next-Gen 35B AI Pipeline -->
-        <div class="card-accent">
-          <h4 style="color:#0f766e; font-size:13px; margin-bottom:6px;">
-            下一代垂直 AI 底座：Qwen4-35B-A3B（Next-Gen v2）合规训练与独立门禁体系
-            <span class="pill pill-teal">已启动 A100 High-RAM 训练</span>
-          </h4>
+        <!-- Business-Readable Security & Trust Architecture Diagram -->
+        <div>
+          <div class="section-head">
+            <div class="section-title">为什么药企 IT 与 QA 团队敢放心批准？（双域隔离业务架构）</div>
+            <span class="section-kicker">核心业务 100% 留本地，云端仅做极简授权与规则更新</span>
+          </div>
+          <div class="diagram-box">
+            <svg viewBox="0 0 740 236" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ClinArc 双域隔离商业架构图">
+              <defs>
+                <marker id="arch-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#0b7a75"/>
+                </marker>
+                <marker id="arch-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+                </marker>
+              </defs>
+
+              <!-- Left: Enterprise Local Safe Zone -->
+              <rect x="8" y="8" width="526" height="220" rx="10" fill="#ffffff" stroke="#0b7a75" stroke-width="1.6"/>
+              <rect x="8" y="8" width="526" height="28" rx="10" fill="#0e223d"/>
+              <rect x="8" y="24" width="526" height="12" fill="#0e223d"/>
+              <text x="22" y="26" font-size="11" font-weight="700" fill="#8bf0e6">客户本地安全区（桌面端离线运行 · 绝密研发文档 0 字节外传）</text>
+
+              <!-- Row 1: Input & Workspace -->
+              <rect x="22" y="48" width="498" height="44" rx="7" fill="#f7f9fc" stroke="#cbd5e1"/>
+              <text x="34" y="65" font-size="10.2" font-weight="700" fill="#0e223d">文档输入与质量门禁</text>
+              <text x="34" y="81" font-size="9.3" fill="#475569">本地直接读取 Protocol / SoA / ICF（含离线扫描件识别），文档残缺或不清时自动预警拦截，拒绝假阴性放行</text>
+
+              <line x1="271" y1="92" x2="271" y2="105" stroke="#0b7a75" stroke-width="1.6" marker-end="url(#arch-teal)"/>
+
+              <!-- Row 2: Dual Engine -->
+              <rect x="22" y="107" width="318" height="54" rx="7" fill="#eaf6f5" stroke="#a7ddd9"/>
+              <text x="34" y="124" font-size="10.2" font-weight="700" fill="#0b5d59">核心确定性核查引擎（生产默认 · 稳定可控）</text>
+              <text x="34" y="140" font-size="9.2" fill="#334155">• 8 大核心交叉规则 + 临床单位换算 + 医学常识防误报</text>
+              <text x="34" y="153" font-size="9.2" fill="#334155">• 零云端依赖、毫秒级响应、每条结果可追溯原文</text>
+
+              <rect x="350" y="107" width="170" height="54" rx="7" fill="#fef6e7" stroke="#f4d396"/>
+              <text x="360" y="124" font-size="10" font-weight="700" fill="#92400e">本地专有医学模型（可选）</text>
+              <text x="360" y="139" font-size="9" fill="#78350f">• 专攻复杂跨章语义消歧</text>
+              <text x="360" y="152" font-size="8.9" font-weight="700" fill="#b45309">• 严守盲测达标门禁后启用</text>
+
+              <line x1="271" y1="161" x2="271" y2="174" stroke="#0b7a75" stroke-width="1.6" marker-end="url(#arch-teal)"/>
+
+              <!-- Row 3: Governance & Deliverables -->
+              <rect x="22" y="176" width="498" height="40" rx="7" fill="#18365c"/>
+              <text x="34" y="193" font-size="10.2" font-weight="700" fill="#ffffff">人在环中审批与结构化交付</text>
+              <text x="34" y="208" font-size="9.2" fill="#d5e1ee">专家逐条定夺 + 防篡改审阅事件链  →  一键导出 QA 审阅报告（Word/Excel）与 EDC 建库草案</text>
+
+              <!-- Guarded Channel -->
+              <line x1="534" y1="120" x2="564" y2="120" stroke="#64748b" stroke-width="1.6" stroke-dasharray="3,2" marker-end="url(#arch-gray)" marker-start="url(#arch-gray)"/>
+
+              <!-- Right: Lightweight Cloud Licensing -->
+              <rect x="566" y="8" width="166" height="220" rx="10" fill="#f7f9fc" stroke="#94a3b8" stroke-width="1.3"/>
+              <rect x="566" y="8" width="166" height="28" rx="10" fill="#334155"/>
+              <rect x="566" y="24" width="166" height="12" fill="#334155"/>
+              <text x="649" y="26" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">轻量化商业授权服务</text>
+
+              <rect x="578" y="48" width="142" height="44" rx="6" fill="#ffffff" stroke="#cbd5e1"/>
+              <text x="649" y="65" text-anchor="middle" font-size="9.8" font-weight="700" fill="#0e223d">席位与项目授权</text>
+              <text x="649" y="81" text-anchor="middle" font-size="8.7" fill="#5b6b82">支持离线验签与断网续用</text>
+
+              <rect x="578" y="102" width="142" height="44" rx="6" fill="#ffffff" stroke="#cbd5e1"/>
+              <text x="649" y="119" text-anchor="middle" font-size="9.8" font-weight="700" fill="#0e223d">规则包版本更新</text>
+              <text x="649" y="135" text-anchor="middle" font-size="8.7" fill="#5b6b82">按订阅同步最新质控规则</text>
+
+              <rect x="578" y="156" width="142" height="58" rx="6" fill="#fdf0f2" stroke="#f5b7c2"/>
+              <text x="649" y="174" text-anchor="middle" font-size="9.6" font-weight="700" fill="#b4233b">网络出境硬隔离</text>
+              <text x="649" y="189" text-anchor="middle" font-size="8.5" fill="#881337">绝不上传任何文档内容、</text>
+              <text x="649" y="203" text-anchor="middle" font-size="8.5" fill="#881337">原文摘录、文件名或路径</text>
+            </svg>
+          </div>
+        </div>
+
+        <!-- 3 Enterprise Trust Pillars (Including Commercially Framed AI Moat) -->
+        <div>
+          <div class="section-head">
+            <div class="section-title">面向药企采购与质量评审的三大核心信任壁垒</div>
+            <span class="section-kicker">把“安全、准确、可控”变成可验收的商业承诺</span>
+          </div>
           <div class="grid-3">
-            <div>
-              <p><strong>100% 法务清权数据账本</strong></p>
-              <p style="margin-top:3px;">训练端代码强制执行 <span class="code-tag">license-ledger.json</span>，自动剔除 22,423 条待审 Track A 样本，仅使用已清权 PMC OA + UK ISRCTN + TrialPanorama (Apache-2.0) + MedQA/PubMedQA (MIT) + OBO/CTCAE 生物医学不变量（7,873 训练 + 306 验证，8192 上下文零丢弃）。</p>
+            <div class="card-white">
+              <h4>极短的安全审查周期</h4>
+              <p>因为核心文档完全不进入外部云端，客户的临床方案不会触碰跨国数据出境、第三方模型训练留存或云端多租户隔离风险，大幅缩短 IT 与法务审批时间，实现数日内立项试点。</p>
             </div>
-            <div>
-              <p><strong>反误报与防 Reward Hacking</strong></p>
-              <p style="margin-top:3px;">对齐生产 <span class="code-tag">[LEFT/RIGHT_EXCERPT]</span> 契约；重点攻克男性/术后妊娠豁免、CTCAE 毒性 vs 入排阈值等作用域误报；GRPO 前先以 SFT 预筛困难样本，并对常识假阳性施加 <span class="code-tag">-5.0</span>、退化解析假放行施加 <span class="code-tag">-5.5</span> 刚性惩罚。</p>
+            <div class="card-white">
+              <h4>拒绝“黑箱幻觉”与漏放</h4>
+              <p>不同于纯聊天式工具容易编造结论，ClinArc 坚持确定性核查打底：每条提示必须精准回溯到源文档原文，对扫描模糊或表格破损页面主动降级提醒人工核查，确保“提议有据、审批在人”。</p>
             </div>
-            <div>
-              <p><strong>独立红队 &amp; Base A/B 准入门禁</strong></p>
-              <p style="margin-top:3px;">产品端严格遵守“未达盲测门禁不启用”原则；独立红队套件强制考核 <span class="code-tag">clean_false_positive_rate</span>、常识零违规率、逐字引用率与 Base 模型 A/B 防回归，未过门禁自动隔离归档，绝不污染主线发布。</p>
+            <div class="card-teal">
+              <h4>清权垂直模型长期壁垒</h4>
+              <p>同步构建 100% 版权清权数据训练的下一代 35B 本地临床专用模型，重点突破跨章节语义理解与作用域误报消除；坚持“独立盲测未达标绝不上线”，为企业客户提供持续进化的高阶识别能力。</p>
             </div>
           </div>
+        </div>
+
+        <!-- QA Buyer 4-Question Readiness Strip -->
+        <div class="boundary-note" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 9px 12px;">
+          <div><strong>① 原文可回溯？</strong><br/>已就绪 · 每条冲突强制锚定源文档原文</div>
+          <div><strong>② 审阅记录防篡改？</strong><br/>已就绪 · 内置可验证的审阅事件记录链</div>
+          <div><strong>③ 人在环中定夺？</strong><br/>已就绪 · 系统只提议，专家逐条签审</div>
+          <div><strong>④ 版本与推理留痕？</strong><br/>规则版本已记录 · 模型版本入链随下版交付</div>
         </div>
       </div>
 
       <footer class="page-footer">
-        <span>ClinArc Architecture, Capabilities &amp; Commercial Value Brief</span>
-        <span>Page 2 / 3 · Capabilities &amp; Vertical AI</span>
+        <span>ClinArc Business &amp; Product Executive Brief</span>
+        <span>Page 2 / 3 · Core Capabilities &amp; Trusted Architecture</span>
       </footer>
     </section>
 
-    <!-- ==================== PAGE 3: COMMERCIAL VALUE ==================== -->
+    <!-- ==================== PAGE 3: COMMERCIAL MODEL, MOAT & ROADMAP ==================== -->
     <section class="page" id="page-3">
       <div class="page-header compact">
         <div class="header-meta">
           <span>CLINARC EXECUTIVE BRIEF · PAGE 03 / 03</span>
-          <span class="header-badge">COMMERCIAL VALUE · COMPETITIVE MOAT · ROADMAP</span>
+          <span class="header-pill">竞争优势 · 商业定价 · 12 个月增长路径</span>
         </div>
-        <h2 class="page-title">商业价值、差异化竞争壁垒与商业化演进路线</h2>
+        <h2 class="page-title">竞争壁垒、商业化定价体系与高转化增长路径</h2>
         <p class="page-subtitle">
-          切中临床试验方案定稿前最痛的“跨文档隐性冲突 + 数据严禁出境上云”刚需，以低门槛桌面订阅切入，向企业级离线知识包与高客单私有化部署延展。
+          以“零上云门槛 + 30 分钟真稿验效”快速切入高敏感度临床团队，用清晰的席位与项目阶梯实现高 ROI 转化，逐步向企业级年度站点合同与离线知识包扩张。
         </p>
       </div>
 
       <div class="page-body">
-        <!-- Business Pain & ROI -->
+        <!-- Competitive Positioning Matrix -->
         <div>
-          <div class="section-title">核心业务痛点与可量化商业 ROI</div>
-          <div class="grid-3">
-            <div class="card">
-              <h4>高昂的方案修订代价</h4>
-              <p>单份临床方案 + SoA + ICF 动辄 150–250 页且由医学、运营、数统、法规跨部门并行撰写。低级跨文档矛盾一旦漏入执行期，非计划方案修订（Protocol Amendment）带来高昂直接变更成本与数周至数月入组延误。</p>
-            </div>
-            <div class="card">
-              <h4>伦理退审与 EDC 返工</h4>
-              <p>ICF 遗漏 SoA 中的侵入性操作、采血负担矛盾或入排阈值冲突，直接引发 IRB/EC 退审发补；访视窗口与检查频次不一致则导致 EDC 建库与 UAT 反复返工，拉长 FPI（首例入组）周期。</p>
-            </div>
-            <div class="card">
-              <h4>分钟级前置排雷闭环</h4>
-              <p>将原本耗时数天的多角色人工逐页比对，前置压缩为<strong>分钟级本地自动预检 + 带原文坐标的人工定夺清单</strong>，同步产出可衔接 DM 的 EDC 草案与防篡改 QA 审阅包，释放医学撰写与 QA 高薪人力。</p>
-            </div>
+          <div class="section-head">
+            <div class="section-title">竞争定位对比：为什么客户选择 ClinArc 而非替代方案？</div>
+            <span class="section-kicker">避开重型平台采购泥潭，填补临床质控真空带</span>
           </div>
-        </div>
-
-        <!-- Competitive Comparison -->
-        <div>
-          <div class="section-title">差异化竞争壁垒：ClinArc vs 通用大模型套壳 vs 云端生命科学 SaaS</div>
           <table>
             <thead>
               <tr>
-                <th style="width: 18%;">对比维度</th>
-                <th style="width: 24%;">通用大模型 / 套壳问答</th>
-                <th style="width: 26%;">云端生命科学 Agent SaaS</th>
-                <th style="width: 32%;">ClinArc（本地优先工作台）</th>
+                <th style="width: 17%;">决策考量维度</th>
+                <th style="width: 25%;">传统人工 + 通用校对工具<br/><span style="font-weight:500; color:#64748b;">(Word / Excel / PerfectIt)</span></th>
+                <th style="width: 27%;">通用大模型 / 云端生命科学 SaaS<br/><span style="font-weight:500; color:#64748b;">(公有云问答 / 重型 Agent 平台)</span></th>
+                <th class="col-highlight" style="width: 31%;">ClinArc<br/><span style="font-weight:600; color:#0b7a75;">(本地离线临床预审工作台)</span></th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><strong>数据隐私与出境边界</strong></td>
-                <td>文档上传公有云，难以通过药企信息安全与保密审查</td>
-                <td>依赖云端租户隔离与供应商承诺，仍需漫长 IT/法务云安全审计</td>
-                <td><strong>100% 本地离线计算</strong>，未公开方案 PDF 永不出设备，跳过云端数据出境卡点</td>
+                <td><strong>临床逻辑检出能力</strong></td>
+                <td>仅查拼写与排版格式，无法理解访视窗、采血量、侵入性操作与样本量冲突</td>
+                <td>依赖云端大模型生成，存在编造结论或跨页漏检的波动风险</td>
+                <td class="col-highlight"><strong>专为 Protocol × SoA × ICF 打造</strong>，精准锁定跨文件高危矛盾并锚定原文</td>
               </tr>
               <tr>
-                <td><strong>幻觉控制与逐条溯源</strong></td>
-                <td>易混入训练记忆，无强制原文校验，存在静默编造风险</td>
-                <td>RAG 检索带段落引用，但仍依赖云端大模型生成稳定性</td>
-                <td><strong>确定性引擎为底 + 原文逐字校验 fail-closed</strong>，退化扫描件强制拒绝静默放行</td>
+                <td><strong>研发保密与采购周期</strong></td>
+                <td>本地运行无泄密风险，但全靠高薪医学撰写人工肉眼逐页核对</td>
+                <td>未公开方案必须上云，信息安全与法务审批常耗时 <strong>6–12 个月</strong></td>
+                <td class="col-highlight"><strong>100% 本地离线零外传</strong>，绕开云端出境卡点，<strong>数日内即可试点落地</strong></td>
               </tr>
               <tr>
-                <td><strong>审阅留痕与人在环中</strong></td>
-                <td>会话式交互，难以形成结构化审核与完整责任链</td>
-                <td>提供云端审计日志与审批流，但绑定重型企业平台部署</td>
-                <td><strong>轻量化桌面即装即用</strong>，内置 SHA-256 哈希链审阅记录，严格“系统提议、人工定夺”</td>
+                <td><strong>审阅留痕与责任界定</strong></td>
+                <td>批注分散在邮件和多个 Word 版本中，难以形成统一审阅闭环</td>
+                <td>会话工具无审计留痕；重型 SaaS 虽有流程但部署门槛与年费极高</td>
+                <td class="col-highlight"><strong>轻量化即装即用</strong>，内置可验证审阅事件记录，严格“系统提议、专家定夺”</td>
               </tr>
               <tr>
-                <td><strong>交付与采购周期</strong></td>
-                <td>个人试用容易，企业级合规采购几乎无法过审</td>
-                <td>多为重型定制项目，商务与安全验收周期长达 6–12 个月</td>
-                <td><strong>PLG + 轻量授权</strong>：Ed25519 离线可验 License，单团队数日内即可试点落地</td>
+                <td><strong>投入门槛与 ROI</strong></td>
+                <td>单项研究人工核对耗费 £2k–£7k，仍难避免隐性矛盾引发退审返工</td>
+                <td>头部生命科学平台中位年合同动辄 <strong>$200k+</strong>，中小 Biotech 难以负担</td>
+                <td class="col-highlight"><strong>高性价比阶梯订阅</strong>：单项目通行证不到一次 II 期修订直接成本的 <strong>2%</strong></td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <!-- Target Segments & Monetization -->
+        <!-- Commercial Pricing & Packaging Ladder -->
+        <div>
+          <div class="section-head">
+            <div class="section-title">清晰的商业定价阶梯（商业授权控制面已就绪）</div>
+            <span class="section-kicker">兼顾个人口碑渗透、项目制采购与企业级年度大单</span>
+          </div>
+          <div class="grid-4">
+            <div class="pricing-card">
+              <div>
+                <div class="pricing-tier">个人 / 自由撰写版</div>
+                <div class="pricing-price">£69<span style="font-size:11px; font-weight:600;">/月</span></div>
+                <div class="pricing-unit">年付 £690 · 14 天免费试用</div>
+              </div>
+              <div class="pricing-desc">1 席位无限文档预审与 QA 报告导出；约 1.5 天自由撰稿费，每月省 1 小时即回本。</div>
+            </div>
+            <div class="pricing-card">
+              <div>
+                <div class="pricing-tier">团队协作版（3–15 席）</div>
+                <div class="pricing-price">£149<span style="font-size:11px; font-weight:600;">/席/月</span></div>
+                <div class="pricing-unit">年付 £1,490/席（3 席起）</div>
+              </div>
+              <div class="pricing-desc">含共享审阅记录、方案设计修订比对、CRF/eCOA 草案与公开注册库对照检索。</div>
+            </div>
+            <div class="pricing-card featured">
+              <div>
+                <div class="pricing-tier">按研究项目通行证</div>
+                <div class="pricing-price">£1,950<span style="font-size:11px; font-weight:600;">/项目</span></div>
+                <div class="pricing-unit">12 个月 · 最多 5 名审阅人</div>
+              </div>
+              <div class="pricing-desc">覆盖全周期方案修订，贴合申办方与 CRO 按研究立项预算/转嫁费用习惯，极易过审。</div>
+            </div>
+            <div class="pricing-card">
+              <div>
+                <div class="pricing-tier">企业 / CRO 站点授权</div>
+                <div class="pricing-price">£25k+<span style="font-size:11px; font-weight:600;">/年</span></div>
+                <div class="pricing-unit">常规 £25k–£75k · 可选试点</div>
+              </div>
+              <div class="pricing-desc">站点级授权、SSO 单点登录、IQ/OQ 验证辅助文档包及专属部署支持。</div>
+            </div>
+          </div>
+          <div class="card-gold" style="margin-top: 8px; display: flex; justify-content: space-between; align-items: center; gap: 14px;">
+            <p style="font-size: 10.6px; color: #78350f;">
+              <strong style="color: #92400e;">低摩擦成交加速器：</strong>提供 <strong>£4,000 付费试点包</strong>（6–8 周、1 项研究、最多 5 人，转年度合同 <strong>100% 抵扣年费</strong>）；首批 10–20 家种子客户享年费 <strong>7 折并锁定 24 个月</strong>，换取标杆案例与行业推荐。
+            </p>
+          </div>
+        </div>
+
+        <!-- Target Buyers & GTM Playbook -->
         <div class="grid-2">
-          <div class="card-white">
-            <h4>目标客群与切入场景</h4>
+          <div class="card">
+            <h4>核心目标客群（精准切入高痛点买家）</h4>
             <ul class="bullet-list">
-              <li><strong>Biotech / 创新药申办方（首选切入点）</strong>：医学撰写（MW）、Clinical Ops、临床 QA，人手精干且对首例入组周期极其敏感，桌面版即刻见效。</li>
-              <li><strong>中小及区域型 CRO</strong>：承接多申办方方案质控与 EDC 建库前置校验，按项目/席位标准化提升交付利润率与交付一致性。</li>
-              <li><strong>大型跨国药企（MNC）早期研发团队</strong>：对未公开管线（FIH / Phase I–II）有极高保密要求，ClinArc 的零外传本地架构形成天然准入优势。</li>
+              <li><strong>活跃 I–II 期创新药 Biotech（首选切入）</strong>：临床运营总监、医学撰写负责人——团队精干、对首例入组（FPI）周期极度敏感，单次免于退审即可覆盖数年软件投入。</li>
+              <li><strong>中小及区域型 CRO / 医学撰写咨询公司</strong>：每年并行审阅数十份方案，用标准化预检直接提升交付利润率与质量稳定性，可按项目将通行证费用计入研究预算。</li>
+              <li><strong>大型跨国药企早期研发团队</strong>：对未公开管线（FIH / Phase I）保密要求最高，ClinArc 纯本地离线架构形成难以复制的准入优势。</li>
             </ul>
           </div>
-          <div class="card-white">
-            <h4>分层商业化与变现引擎（控制面已就绪）</h4>
+          <div class="card">
+            <h4>高转化获客飞轮（真稿验效驱动成交）</h4>
             <ul class="bullet-list">
-              <li><strong>Pro 桌面席位订阅</strong>：按年/按席位授权（依托已建成的 Cloudflare Control Plane + Ed25519 签名机制），覆盖 8 条核心预检、离线 OCR、QA 报告与 EDC 草案导出。</li>
-              <li><strong>Team / CRO 规则包订阅</strong>：提供签名规则包持续更新、Sponsor 设计比对工作室、自定义机构模板检查与多语种协作交付。</li>
-              <li><strong>Enterprise 离线知识包与内网集成</strong>：面向大客户按年增购本地权威医学参考包、本地 35B 推理加速包，以及只读内网 SOP / eTMF 连接器。</li>
+              <li><strong>30 分钟“自有草稿”引导演示</strong>：不靠抽象概念推销，直接让客户在自己电脑上用正在撰写的真实草稿试跑；全程不索要客户文件，现场锁定高风险冲突并归客户留存报告。</li>
+              <li><strong>阶梯式转化路径</strong>：个人/自由医学撰写自下而上口碑渗透 → 团队付费试点（£4,000）或按项目通行证（£1,950）快速破冰 → 扩充至多研究年度站点合同。</li>
+              <li><strong>高黏性增购空间</strong>：以高频预检切入工作流，后续叠加离线权威参考包、本地智能增强包与主流 EDC 对接，持续拉高客户年度客单价（ARPU）与续费率。</li>
             </ul>
           </div>
         </div>
 
-        <!-- 3-Phase Roadmap -->
+        <!-- 12-Month Growth Roadmap -->
         <div>
-          <div class="section-title">下一阶段高 ROI 产品与商业化演进路线</div>
+          <div class="section-head">
+            <div class="section-title">12 个月产品与商业化里程碑路线</div>
+            <span class="section-kicker">先拿付费标杆，再扩高客单企业级增购</span>
+          </div>
           <div class="roadmap">
             <div class="roadmap-step">
-              <div class="roadmap-tag">Phase 1 · 短期（1–4 周）</div>
-              <h4>35B v2 门禁验收与 QA 审计升级</h4>
+              <div class="roadmap-tag">阶段一 · 1–3 个月（破冰与标杆）</div>
+              <h4>首批种子付费试点与案例沉淀</h4>
               <ul class="bullet-list">
-                <li>完成正在进行的 Qwen4-35B-A3B Next-Gen v2 训练与独立红队/盲测门禁评估。</li>
-                <li>将本地 SLM 推理调用记录与模型权重 SHA-256 哈希纳入 Append-Only 事件链，补齐 QA 四问技术底座。</li>
+                <li>面向 20–30 家欧美活跃 Biotech 与中小 CRO 开展 30 分钟真稿验效，签下首批 5–10 家付费试点/项目客户。</li>
+                <li>完成新一代 35B 本地模型独立盲测验收，并在导出报告中全面强化 QA 留痕与版本锁定展示。</li>
               </ul>
             </div>
-            <div class="roadmap-step phase-2">
-              <div class="roadmap-tag">Phase 2 · 中期（1–3 个月）</div>
-              <h4>离线权威知识包 &amp; 标杆试点</h4>
+            <div class="roadmap-step p2">
+              <div class="roadmap-tag">阶段二 · 3–6 个月（提客单与扩场景）</div>
+              <h4>发布离线权威参考包与规模复购</h4>
               <ul class="bullet-list">
-                <li>发布带版本锁定的 Tier 1 离线参考包（CTCAE v6 / DailyMed SPL / UCUM / OBO / ICH 条款），零外传覆盖 90%+ 查证需求。</li>
-                <li>切入 5–10 家 Biotech / CRO 种子团队付费试点，沉淀真实方案退审/返工节省量化案例。</li>
+                <li>推出版本锁定的<strong>本地离线医学参考包</strong>（涵盖不良事件分级、药物安全标签与指南条款），零外传满足高频查证刚需。</li>
+                <li>将试点客户转化为团队年框与多项目复购，打通医疗撰写咨询渠道的批量分销。</li>
               </ul>
             </div>
-            <div class="roadmap-step phase-3">
-              <div class="roadmap-tag">Phase 3 · 规模化（3–9 个月）</div>
-              <h4>EDC 深度衔接与企业受控源</h4>
+            <div class="roadmap-step p3">
+              <div class="roadmap-tag">阶段三 · 6–12 个月（企业级扩张）</div>
+              <h4>深度衔接 EDC 与企业受控知识库</h4>
               <ul class="bullet-list">
-                <li>完善 Medidata Rave ALS / Veeva CDMS 草案导出适配器，打通方案定稿到数统建库的“最后一公里”。</li>
-                <li>推出企业版只读内网连接器（SharePoint / Veeva Vault / 内部 SOP 库），升级高客单年度企业合同。</li>
+                <li>打通主流 EDC 系统（如 Medidata Rave / Veeva CDMS）建库草案导出，延伸至数统建库“最后一公里”。</li>
+                <li>推出企业内网只读连接器（对接客户内部 SOP 与文档库），全面切入 £25k–£75k+ 年度站点大单。</li>
               </ul>
             </div>
           </div>
@@ -979,8 +1175,8 @@
       </div>
 
       <footer class="page-footer">
-        <span>ClinArc Architecture, Capabilities &amp; Commercial Value Brief · Confidential</span>
-        <span>Page 3 / 3 · Commercial Value &amp; Roadmap</span>
+        <span>ClinArc Business &amp; Product Executive Brief · Confidential</span>
+        <span>Page 3 / 3 · Commercial Model &amp; Growth Roadmap</span>
       </footer>
     </section>
   </main>
