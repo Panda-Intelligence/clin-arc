@@ -229,7 +229,7 @@ export function createControlPlaneWorker(
           return Response.json({
             ok: true,
             service: 'clinarc-control-plane',
-            jurisdiction: 'eu-uk',
+            jurisdiction: 'eu',
             d1Bound: Boolean(env.CONTROL_PLANE_DB),
             r2Bound: Boolean(env.RULE_PACK_BUCKET),
             pinnedSigningKey: Boolean(env.ED25519_PRIVATE_KEY_PEM?.trim())

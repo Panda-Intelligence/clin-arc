@@ -83,7 +83,7 @@ test('Admin API enforces constant-time bearer auth, normalizes rejected field re
 
   const overview = JSON.parse(overviewText) as ControlPlaneAdminOverview
   assert.equal(overview.isolationBoundary.productName, 'ClinArc')
-  assert.equal(overview.isolationBoundary.jurisdiction, 'eu-uk')
+  assert.equal(overview.isolationBoundary.jurisdiction, 'eu')
   assert.equal(overview.isolationBoundary.documentBodyIngressAllowed, false)
   assert.equal(overview.isolationBoundary.slmCloudInferenceAllowed, false)
   assert.equal(overview.ledger.entries.length, 6)
@@ -129,7 +129,7 @@ test('Kumo ControlPlaneDashboard SSR renders real @cloudflare/kumo components an
   )
   assert.ok(html.includes('ClinArc control plane'))
   assert.ok(html.includes('Physical isolation boundary enforced'))
-  assert.ok(html.includes('clinarc-control-uk'))
+  assert.ok(html.includes('clinarc-control-eu'))
   assert.ok(html.includes('Ed25519 offline grace window'))
   assert.ok(html.includes('Admin activity'))
 

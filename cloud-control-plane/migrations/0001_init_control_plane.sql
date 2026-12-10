@@ -1,4 +1,4 @@
--- ClinArc Minimal Cloud Control Plane D1 Schema (UK/EEA Jurisdiction)
+-- ClinArc Minimal Cloud Control Plane D1 Schema (EU Jurisdiction)
 -- Strictly separated from customer local clinical documents (zero document text/quotes/paths).
 
 CREATE TABLE IF NOT EXISTS billing_events (

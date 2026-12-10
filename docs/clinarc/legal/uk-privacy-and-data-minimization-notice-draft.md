@@ -11,9 +11,9 @@
 
 | Data Category | Exact Fields Collected | Lawful Basis (UK GDPR Art. 6) | Storage Jurisdiction & Subprocessor | Retention Period |
 | :--- | :--- | :--- | :--- | :--- |
-| **Corporate Billing** | `customer_id`, `subscription_id`, `status`, `current_period_end` (card PAN handled solely by Stripe) | Art. 6(1)(b) Contract performance & Art. 6(1)(c) UK tax/accounting compliance | UK / EEA (`Stripe Payments UK Ltd` & `Cloudflare D1` UK/EU) | Subscription term + 6 years per HMRC statutory record rules |
-| **Seat Activation** | `code_hash_sha256`, `device_fingerprint_sha256` (SHA-256 of random 32-byte local file seed — zero MAC address, username, or hostname), `app_version` | Art. 6(1)(b) Contract seat entitlement | UK / EEA (`Cloudflare D1` UK/EU) | Active subscription term + 90 days |
-| **Minimal Telemetry (Optional Sync)** | Strict 5-field bounded token schema (`schemaVersion`, `eventType`, `ruleId`, `status`, `versionId`); all other fields rejected with HTTP 400 at ingress | Art. 6(1)(f) Legitimate interests in rule reliability & security | UK / EEA (`Cloudflare D1` UK/EU) | Aggregated counters only; zero personal identifiers |
+| **Corporate Billing** | `customer_id`, `subscription_id`, `status`, `current_period_end` (card PAN handled solely by Stripe) | Art. 6(1)(b) Contract performance & Art. 6(1)(c) UK tax/accounting compliance | UK (`Stripe Payments UK Ltd`) & EU (`Cloudflare D1` EU) | Subscription term + 6 years per HMRC statutory record rules |
+| **Seat Activation** | `code_hash_sha256`, `device_fingerprint_sha256` (SHA-256 of random 32-byte local file seed — zero MAC address, username, or hostname), `app_version` | Art. 6(1)(b) Contract seat entitlement | EU (`Cloudflare D1` EU) | Active subscription term + 90 days |
+| **Minimal Telemetry (Optional Sync)** | Strict 5-field bounded token schema (`schemaVersion`, `eventType`, `ruleId`, `status`, `versionId`); all other fields rejected with HTTP 400 at ingress | Art. 6(1)(f) Legitimate interests in rule reliability & security | EU (`Cloudflare D1` EU) | Aggregated counters only; zero personal identifiers |
 
 ### Administrator sign-in and session metadata
 Google or Microsoft OIDC sign-in processes the selected identity provider, immutable subject (or Microsoft tenant/object ID), and display name. ClinArc stores only that authorized identity, a hash of its own opaque session token, a CSRF token, and session timestamps in D1. Provider access, refresh and ID tokens are not persisted. Audit entries use a provider-qualified digest of the administrator identity.
@@ -24,7 +24,7 @@ Google and Microsoft are external identity providers. Their processing locations
 
 ## 3. U.S. 28 CFR Part 202 & Cross-Border Personnel Isolation
 - ClinArc does not collect, receive, or process patient-level health records, human genomic data, biospecimen identifiers, or bulk U.S. sensitive personal data.
-- Production control-plane databases (`clinarc-control-uk`) and R2 signed rule-pack buckets (`clinarc-signed-rule-packs`) are pinned to UK/EEA regions with server-verified Google/Microsoft OIDC and explicit administrator allowlists, plus constant-time bearer authentication (`CONTROL_PLANE_ADMIN_TOKEN`) for service automation; external engineering contributors operate exclusively on synthetic or machine-verified CC0/CC-BY public fixtures with zero access to production customer endpoints.
+- Production control-plane databases (`clinarc-control-eu`) and R2 signed rule-pack buckets (`clinarc-signed-rule-packs`) are pinned to EU jurisdiction with server-verified Google/Microsoft OIDC and explicit administrator allowlists, plus constant-time bearer authentication (`CONTROL_PLANE_ADMIN_TOKEN`) for service automation; external engineering contributors operate exclusively on synthetic or machine-verified CC0/CC-BY public fixtures with zero access to production customer endpoints.
 
 ## 4. Data Subject Rights & UK ICO Supervisory Authority
 Corporate billing contacts may exercise UK GDPR rights of access, rectification, erasure, restriction, and objection by contacting the ClinArc Data Protection contact, and retain the right to lodge a complaint with the **UK Information Commissioner's Office (ICO)**.

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "ClinArc isolated EU/UK Cloudflare control plane Worker and Kumo ops dashboard (zero clinical document content).",
+  "description": "ClinArc isolated EU Cloudflare control plane Worker and Kumo ops dashboard (zero clinical document content).",
   "scripts": {
     "dev": "node scripts/dev-preview.mjs",
     "build": "vite build",
