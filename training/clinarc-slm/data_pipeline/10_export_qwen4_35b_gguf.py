@@ -150,6 +150,41 @@ def _find_matching_base_key(lora_target_key: str, shard_keys: set[str]) -> str |
     return None
 
 
+def copy_tokenizer_and_aux_files(base_snapshot_dir: pathlib.Path, adapter_dir: pathlib.Path, out_dir: pathlib.Path) -> None:
+    """Copies tokenizer, tiktoken, custom remote-code modules, and config aux files (preferring adapter_dir)."""
+    aux_files = [
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "special_tokens_map.json",
+        "added_tokens.json",
+        "vocab.json",
+        "merges.txt",
+        "tiktoken.model",
+        "tokenizer.model",
+        "encoding_qwen4.py",
+        "tokenization_qwen4.py",
+        "chat_template.jinja",
+        "generation_config.json",
+        "preprocessor_config.json",
+        "video_preprocessor_config.json",
+    ]
+    seen: set[str] = set()
+    for fname in aux_files:
+        src = adapter_dir / fname if (adapter_dir / fname).exists() else base_snapshot_dir / fname
+        if src.exists():
+            shutil.copy2(src, out_dir / fname)
+            seen.add(fname)
+    for src_dir in (base_snapshot_dir, adapter_dir):
+        if not src_dir.exists():
+            continue
+        for item in src_dir.iterdir():
+            if not item.is_file():
+                continue
+            if item.suffix in {".model", ".tiktoken", ".jinja", ".py"} and item.name not in seen:
+                shutil.copy2(item, out_dir / item.name)
+                seen.add(item.name)
+
+
 def merge_lora_into_bf16_shards(
     base_snapshot_dir: pathlib.Path,
     adapter_dir: pathlib.Path,
@@ -175,21 +210,7 @@ def merge_lora_into_bf16_shards(
     log(f"Loaded {len(lora_pairs)} PEFT LoRA target pairs (scaling={scaling:.4f}) from {adapter_dir}")
 
     # Copy tokenizer and auxiliary config files (prefer adapter_dir tokenizer if present)
-    aux_files = [
-        "tokenizer.json",
-        "tokenizer_config.json",
-        "special_tokens_map.json",
-        "vocab.json",
-        "merges.txt",
-        "chat_template.jinja",
-        "generation_config.json",
-        "preprocessor_config.json",
-        "video_preprocessor_config.json",
-    ]
-    for fname in aux_files:
-        src = adapter_dir / fname if (adapter_dir / fname).exists() else base_snapshot_dir / fname
-        if src.exists():
-            shutil.copy2(src, out_dir / fname)
+    copy_tokenizer_and_aux_files(base_snapshot_dir, adapter_dir, out_dir)
 
     # Clean config.json: drop quantization_config so llama.cpp reads standard BF16 tensors
     clean_cfg = dict(cfg)
@@ -531,6 +552,11 @@ def main() -> None:
         help="Retain temporary merged BF16 Hugging Face directory after GGUF export.",
     )
     parser.add_argument(
+        "--reuse-merged-bf16",
+        action="store_true",
+        help="Reuse existing merged_bf16 directory if model.safetensors.index.json already exists.",
+    )
+    parser.add_argument(
         "--hf-repo",
         type=str,
         default="PandacatAI/clinarc-slm-35b-a3b-v2",
@@ -578,11 +604,20 @@ def main() -> None:
         )
         adapter_dir = dl_dir / args.adapter_hf_subfolder if args.adapter_hf_subfolder else dl_dir
 
-    # 3. Stream-merge base + LoRA into clean BF16 safetensors
+    # 3. Stream-merge base + LoRA into clean BF16 safetensors (or reuse completed merge)
     merged_dir = args.work_dir / "merged_bf16"
-    merge_summary = merge_lora_into_bf16_shards(base_dir, adapter_dir, merged_dir)
+    if args.reuse_merged_bf16 and (merged_dir / "model.safetensors.index.json").exists() and (merged_dir / "config.json").exists():
+        log(f"Reusing completed merged BF16 checkpoint at {merged_dir}; refreshing tokenizer & aux files...")
+        copy_tokenizer_and_aux_files(base_dir, adapter_dir, merged_dir)
+        merge_summary = {"reused_merged_bf16": True}
+    else:
+        merge_summary = merge_lora_into_bf16_shards(base_dir, adapter_dir, merged_dir)
 
-    # 4. Ensure mainline llama.cpp and convert split Backbone + PLE GGUFs
+    # 4. Ensure mainline llama.cpp + tiktoken/sentencepiece and convert split Backbone + PLE GGUFs
+    try:
+        import tiktoken  # noqa: F401
+    except ImportError:
+        run_cmd([sys.executable, "-m", "pip", "-q", "install", "-U", "tiktoken", "sentencepiece", "gguf", "protobuf"])
     converter, quant_bin = ensure_llama_cpp(args.llama_cpp_dir)
     gguf_out_dir = args.work_dir / "artifacts"
     gguf_out_dir.mkdir(parents=True, exist_ok=True)
