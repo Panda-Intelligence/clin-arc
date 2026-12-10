@@ -26,12 +26,37 @@ export interface CommerceEnv {
   readonly STRIPE_AUTOMATIC_TAX?: '0' | '1'
   /** 32 random bytes, base64. Seals activation codes for the post-payment page. */
   readonly CHECKOUT_CODE_SEAL_KEY?: string
-  /** Resend API key. Without it codes are shown on the post-payment page only. */
-  readonly RESEND_API_KEY?: string
+  /**
+   * Cloudflare Email Service `send_email` binding. Without it codes are shown on the
+   * post-payment page only.
+   */
+  readonly EMAIL?: EmailSendBinding
   /** Sender, default "ClinArc <support@clinarc.io>". */
   readonly EMAIL_FROM?: string
   /** Where customers download the desktop app, included in the activation email. */
   readonly DOWNLOAD_URL?: string
+}
+
+/** The part of Cloudflare's `send_email` binding this Worker uses. */
+export interface EmailSendBinding {
+  send(message: {
+    from: string | { email: string; name: string }
+    to: string | string[]
+    subject: string
+    text?: string
+    html?: string
+    replyTo?: string
+  }): Promise<{ messageId: string }>
+}
+
+const DEFAULT_SENDER = { email: 'support@clinarc.io', name: 'ClinArc' }
+
+/** Accepts "ClinArc <support@clinarc.io>" or a bare address. */
+function parseSender(value: string | undefined): { email: string; name: string } | string {
+  const v = value?.trim()
+  if (!v) return DEFAULT_SENDER
+  const named = /^(.+?)\s*<([^<>\s]+@[^<>\s]+)>$/.exec(v)
+  return named ? { name: named[1].replace(/^"|"$/g, ''), email: named[2] } : v
 }
 
 export interface PlanDefinition {
@@ -90,11 +115,13 @@ export function priceIdFor(
   plan: PlanId,
   interval: BillingInterval
 ): string | undefined {
-  const key =
+  const key = (
     plan === 'study'
       ? 'STRIPE_PRICE_STUDY'
-      : (`STRIPE_PRICE_${plan.toUpperCase()}_${interval.toUpperCase()}` as const)
-  const value = env[key as keyof CommerceEnv]?.trim()
+      : `STRIPE_PRICE_${plan.toUpperCase()}_${interval.toUpperCase()}`
+  ) as `STRIPE_PRICE_${string}` & keyof CommerceEnv
+  const raw = env[key]
+  const value = typeof raw === 'string' ? raw.trim() : undefined
   return value && /^price_[A-Za-z0-9]{4,100}$/.test(value) ? value : undefined
 }
 
@@ -367,7 +394,7 @@ export async function fulfilCheckoutSession(
     typeof details.email === 'string' && EMAIL_RE.test(details.email) ? details.email : undefined
   const emailStatus = !email
     ? 'no_address'
-    : await sendActivationEmail(env, fetchFn, email, {
+    : await sendActivationEmail(env, email, {
         activationCode: token.activationCode,
         plan,
         seats,
@@ -392,12 +419,10 @@ export function activationDeepLink(code: string): string {
 
 async function sendActivationEmail(
   env: CommerceEnv,
-  fetchFn: typeof fetch,
   to: string,
   input: { activationCode: string; plan: PlanDefinition; seats: number; sessionId: string }
 ): Promise<'sent' | 'not_configured' | 'failed'> {
-  const apiKey = env.RESEND_API_KEY?.trim()
-  if (!apiKey) return 'not_configured'
+  if (!env.EMAIL) return 'not_configured'
   const download = env.DOWNLOAD_URL?.trim()
   const lines = [
     `Thank you for choosing ClinArc (${input.plan.name}${input.seats > 1 ? `, ${input.seats} seats` : ''}).`,
@@ -416,25 +441,17 @@ async function sendActivationEmail(
     'Questions: reply to this email or write to support@clinarc.io.',
     '— ClinArc'
   ]
+  // Sent once per Checkout Session: only the request that inserted the fulfilment row (webhook
+  // or return page, whichever wins) reaches this point.
   try {
-    const response = await fetchFn('https://api.resend.com/emails', {
-      method: 'POST',
-      redirect: 'error',
-      headers: {
-        authorization: `Bearer ${apiKey}`,
-        'content-type': 'application/json',
-        // Stripe retries and the return page may both fulfil; Resend de-duplicates by key.
-        'idempotency-key': `clinarc-activation-${input.sessionId}`
-      },
-      body: JSON.stringify({
-        from: env.EMAIL_FROM?.trim() || 'ClinArc <support@clinarc.io>',
-        to: [to],
-        reply_to: 'support@clinarc.io',
-        subject: 'Your ClinArc activation code',
-        text: lines.join('\n')
-      })
+    await env.EMAIL.send({
+      from: parseSender(env.EMAIL_FROM),
+      to,
+      replyTo: 'support@clinarc.io',
+      subject: 'Your ClinArc activation code',
+      text: lines.join('\n')
     })
-    return response.ok ? 'sent' : 'failed'
+    return 'sent'
   } catch {
     return 'failed'
   }

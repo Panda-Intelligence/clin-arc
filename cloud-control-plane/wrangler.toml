@@ -18,6 +18,10 @@ database_name = "clinarc-control-eu"
 database_id = "4623db80-6afb-4c6c-9eb6-479d30516922"
 jurisdiction = "eu"
 
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["support@clinarc.io"]
+
 [[r2_buckets]]
 binding = "RULE_PACK_BUCKET"
 bucket_name = "clinarc-signed-rule-packs"

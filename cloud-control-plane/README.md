@@ -114,7 +114,7 @@ Fulfilment is idempotent per Checkout Session and runs from both the webhook and
 
 1. Creates or keeps the subscription (one-time study passes use a 365-day `pass_…` entitlement).
 2. Issues one seat activation code with the purchased seat count, valid for 90 days.
-3. Emails the code from `support@clinarc.io` via Resend, de-duplicated by an idempotency key.
+3. Emails the code from `support@clinarc.io` through Cloudflare Email Service (the `EMAIL` `send_email` binding). Only the request that records the fulfilment sends it, so webhook retries and the return page do not send it twice.
 4. Shows the code and a `clinarc://activate?code=…` link on the return page for 24 hours.
 
 The Worker stores no customer email, name or address. The code is kept only AES-GCM sealed for the return page.
@@ -129,7 +129,6 @@ The Worker stores no customer email, name or address. The code is kept only AES-
    - `STRIPE_SECRET_KEY`
    - `STRIPE_WEBHOOK_SECRET`
    - `CHECKOUT_CODE_SEAL_KEY` (generate with `openssl rand -base64 32`)
-   - `RESEND_API_KEY`
 4. **Worker variables:**
    - `STRIPE_PRICE_INDIVIDUAL_MONTH`, `STRIPE_PRICE_INDIVIDUAL_YEAR`
    - `STRIPE_PRICE_TEAM_MONTH`, `STRIPE_PRICE_TEAM_YEAR`
@@ -137,7 +136,7 @@ The Worker stores no customer email, name or address. The code is kept only AES-
    - `DOWNLOAD_URL` (optional; included in the email)
    - `EMAIL_FROM` (optional; default `ClinArc <support@clinarc.io>`)
    - `STRIPE_AUTOMATIC_TAX=1` (only once Stripe Tax is configured)
-5. **Email domain.** Verify `clinarc.io` in Resend and add its SPF and DKIM records in Cloudflare DNS. Without this, mail from support@clinarc.io will be rejected or filtered.
+5. **Email domain.** Onboard `clinarc.io` for Email Sending in the Cloudflare dashboard (Email Service; Workers Paid plan). Cloudflare adds the `cf-bounce` MX, SPF and DKIM records and a DMARC record. The `EMAIL` binding in `wrangler.toml` may only send from `support@clinarc.io`. Without the binding, codes are shown on the return page only.
 6. **Migration.** Apply `migrations/0012_checkout_fulfilments.sql` with `wrangler d1 migrations apply`.
 
 Until `STRIPE_SECRET_KEY` and `CHECKOUT_CODE_SEAL_KEY` are set, the pricing page shows plans with "write to support@clinarc.io" instead of purchase buttons.

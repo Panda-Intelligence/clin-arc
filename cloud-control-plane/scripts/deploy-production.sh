@@ -39,7 +39,8 @@ if ! has_secret CHECKOUT_CODE_SEAL_KEY; then
 fi
 
 missing=""
-for name in RESEND_API_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET; do
+# Activation emails go through the EMAIL binding (Cloudflare Email Service); no key needed.
+for name in STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET; do
   has_secret "$name" || missing="$missing $name"
 done
 if [ -n "$missing" ]; then

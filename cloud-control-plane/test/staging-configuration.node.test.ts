@@ -37,6 +37,9 @@ test('Production configuration targets the live resources and app.clinarc.io onl
   assert.equal(config.workers_dev, false)
   assert.deepEqual(config.routes, [{ pattern: 'app.clinarc.io', custom_domain: true }])
   assert.equal(config.vars.REQUIRE_PINNED_ED25519, '1')
+  assert.deepEqual(config.send_email, [
+    { name: 'EMAIL', allowed_sender_addresses: ['support@clinarc.io'] }
+  ])
   assert.equal('ADMIN_PUBLIC_ORIGIN' in config.vars, false)
   assert.ok(config.assets.run_worker_first.includes('/pricing'))
 })
