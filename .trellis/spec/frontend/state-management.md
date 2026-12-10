@@ -1,12 +1,17 @@
 # State Management
 
-> Zustand store patterns and persistence ownership.
+> Where state lives and how the workbench guards against stale results.
 
-## Store Conventions
+## Conventions
 
-- **Authoritative Main Process**: Durable state (SQLite via Prisma, local encrypted SQLCipher/file artifacts, review decisions, export bundles) lives in `src/main/`. Renderer Zustand stores (`src/renderer/src/stores/*`) cache projections and coordinate optimistic UI locks.
-- **Immutable Source Principle**: Never mutate uploaded clinical document metadata in place; bind every review session and finding to an explicit document SHA-256 + `versionId`.
-- **Resettable Initial State**: Export `createInitial*State()` from every Zustand store so `.render.test.tsx` suites can reset stores cleanly in `beforeEach`.
+- **Authoritative Main Process**: Durable state (saved review sessions and their event hash chain,
+  settings, licence lease, exports and evidence bundles) lives in `src/main/`. The renderer holds
+  React component state only; there is no global store. `ClinArcReviewWorkbench` owns the session
+  projection and passes props down.
+- **Immutable Source Principle**: Never mutate source document metadata in place; every review
+  session and finding stays bound to the document SHA-256 the main process reported.
+- **Tests**: suites mock `window.clinarc` with a full `ClinArcBridgeApi` object per test (see
+  `ClinArcReviewWorkbench.test.tsx`); no state needs resetting between tests beyond `cleanup()`.
 
 
 ## ClinArc review session projections

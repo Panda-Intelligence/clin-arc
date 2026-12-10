@@ -287,3 +287,141 @@ describe('ClinArcReviewWorkbench', () => {
     ).toBeTruthy()
   })
 })
+
+const SAVED_SESSION = {
+  sessionId: 'session-1',
+  outputDir: '/tmp/out',
+  stateFilePath: '/tmp/out/state.json',
+  updatedAtIso: '2026-12-01T00:00:00Z',
+  findingCount: 2,
+  pendingCount: 2,
+  latestEventHash: 'b'.repeat(64),
+  roles: ['PROTOCOL' as const]
+}
+
+async function openSavedSession(): Promise<ClinArcBridgeApi> {
+  const bridge = mockBridge({
+    actorAlias: 'Dana',
+    defaultOutputDir: '/tmp/out',
+    shareUsageCounters: true
+  })
+  bridge.listSessions = vi.fn(async () => [SAVED_SESSION])
+  window.clinarc = bridge
+  render(<ClinArcReviewWorkbench />)
+  const session = (await screen.findByText('out')).closest('button')!
+  await act(async () => fireEvent.click(session))
+  await screen.findByText('Age threshold differs between sections.')
+  return bridge
+}
+
+describe('review shortcuts', () => {
+  it('steps through findings with J and K and records a decision from the keyboard', async () => {
+    const bridge = await openSavedSession()
+
+    fireEvent.keyDown(window, { key: 'j' })
+    expect(
+      screen.getByRole('button', { name: /Visit window needs checking/, pressed: true })
+    ).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'k' })
+    expect(
+      screen.getByRole('button', { name: /Age threshold differs/, pressed: true })
+    ).toBeTruthy()
+
+    fireEvent.keyDown(window, { key: '1' })
+    expect(screen.getByRole('radio', { name: 'Confirm issue' }).getAttribute('aria-checked')).toBe(
+      'true'
+    )
+    await act(async () => fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true }))
+
+    expect(bridge.recordDisposition).toHaveBeenCalledWith(
+      expect.objectContaining({ findingId: 'FIND-0001', action: 'ACCEPT_CONFLICT' })
+    )
+  })
+
+  it('moves to the reason after a keyboard choice and ignores single keys while typing', async () => {
+    const bridge = await openSavedSession()
+
+    fireEvent.keyDown(window, { key: '3' })
+    const reason = screen.getByLabelText('Reason (required)')
+    await waitFor(() => expect(document.activeElement).toBe(reason))
+
+    const note = screen.getByLabelText('Note (required)')
+    fireEvent.keyDown(note, { key: '1' })
+    fireEvent.keyDown(note, { key: 'j' })
+    expect(
+      screen.getByRole('radio', { name: 'Dismiss as false positive' }).getAttribute('aria-checked')
+    ).toBe('true')
+    expect(
+      screen.getByRole('button', { name: /Age threshold differs/, pressed: true })
+    ).toBeTruthy()
+
+    // The reason and note are still missing, so the submit shortcut does nothing.
+    fireEvent.keyDown(note, { key: 'Enter', ctrlKey: true })
+    expect(bridge.recordDisposition).not.toHaveBeenCalled()
+  })
+})
+
+describe('on-demand detail', () => {
+  it('shows guidance and rule details only for the selected finding', async () => {
+    await openSavedSession()
+    expect(screen.getByText('Align the age criterion.')).toBeTruthy()
+    expect(screen.getByText('CA-ELIGIBILITY-005')).toBeTruthy()
+    expect(screen.queryByText('CA-VISIT-WINDOW-002')).toBeNull()
+  })
+
+  it('keeps filters behind a toggle that stays open while a filter is active', async () => {
+    await openSavedSession()
+    expect(screen.queryByLabelText('Filter by result')).toBeNull()
+
+    const toggle = screen.getByRole('button', { name: 'Filters' })
+    fireEvent.click(toggle)
+    fireEvent.change(screen.getByLabelText('Filter by result'), { target: { value: 'CONFLICT' } })
+    expect(screen.queryByText('Visit window needs checking.')).toBeNull()
+
+    fireEvent.click(toggle)
+    expect(screen.getByLabelText('Filter by result')).toBeTruthy()
+  })
+
+  it('removes a chosen document', async () => {
+    window.clinarc = mockBridge({
+      actorAlias: 'Dana',
+      defaultOutputDir: '/tmp/out',
+      shareUsageCounters: true
+    })
+    render(<ClinArcReviewWorkbench />)
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Choose…' }))[0])
+    expect(await screen.findByText('Protocol.pdf')).toBeTruthy()
+    const run = screen.getByRole('button', { name: 'Run pre-check' }) as HTMLButtonElement
+    expect(run.disabled).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove file' }))
+    expect(screen.queryByText('Protocol.pdf')).toBeNull()
+    expect(run.disabled).toBe(true)
+  })
+
+  it('deletes a saved session only after confirmation', async () => {
+    const bridge = mockBridge({
+      actorAlias: 'Dana',
+      defaultOutputDir: '/tmp/out',
+      shareUsageCounters: true
+    })
+    bridge.listSessions = vi.fn(async () => [SAVED_SESSION])
+    window.clinarc = bridge
+    render(<ClinArcReviewWorkbench />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete session' }))
+    expect(screen.getByText('Delete this session? Exported reports are kept.')).toBeTruthy()
+    expect(bridge.deleteSession).not.toHaveBeenCalled()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Delete' })))
+    expect(bridge.deleteSession).toHaveBeenCalledWith({ stateFilePath: '/tmp/out/state.json' })
+  })
+
+  it('states the privacy promise on welcome and offers no close button', async () => {
+    window.clinarc = mockBridge({ actorAlias: '', defaultOutputDir: '', shareUsageCounters: true })
+    render(<ClinArcReviewWorkbench />)
+    expect(
+      await screen.findByText('Files are opened read-only and never leave this computer.')
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+  })
+})
