@@ -283,6 +283,8 @@ def stratified_sample_sft(
 
 def _init_par_tok(base_model: str, hf_token: str, max_seq_length: int) -> None:
     global _PAR_TOK, _PAR_MAX_LEN
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
     from transformers import AutoTokenizer
 
     _PAR_TOK = AutoTokenizer.from_pretrained(base_model, trust_remote_code=True, token=hf_token)
@@ -1493,9 +1495,37 @@ def prepare_nextgen_v2_splits_on_disk(
     tok = AutoTokenizer.from_pretrained(base_model, token=hf_token, trust_remote_code=True)
     raw_ds = load_dataset(dataset_repo, token=hf_token)
 
-    raw_train = list(raw_ds["train"])
-    raw_val = list(raw_ds["val"]) if "val" in raw_ds else (list(raw_ds["validation"]) if "validation" in raw_ds else [])
-    raw_blind = list(raw_ds["blind_test"]) if "blind_test" in raw_ds else (list(raw_ds["test"]) if "test" in raw_ds else [])
+    def _normalize_hf_split(split_ds: Any) -> list[dict[str, Any]]:
+        out_rows: list[dict[str, Any]] = []
+        for ex in split_ds:
+            msgs = ex.get("messages")
+            if not msgs and ex.get("messages_json"):
+                try:
+                    msgs = json.loads(ex["messages_json"])
+                except Exception:
+                    continue
+            if not isinstance(msgs, list) or len(msgs) < 2:
+                continue
+            out_rows.append(
+                {
+                    "task": ex.get("task", "UNKNOWN"),
+                    "studyId": ex.get("studyId", ""),
+                    "messages": msgs,
+                }
+            )
+        return out_rows
+
+    raw_train = _normalize_hf_split(raw_ds["train"])
+    raw_val = (
+        _normalize_hf_split(raw_ds["val"])
+        if "val" in raw_ds
+        else (_normalize_hf_split(raw_ds["validation"]) if "validation" in raw_ds else [])
+    )
+    raw_blind = (
+        _normalize_hf_split(raw_ds["blind_test"])
+        if "blind_test" in raw_ds
+        else (_normalize_hf_split(raw_ds["test"]) if "test" in raw_ds else [])
+    )
 
     cleared_train, train_ledger_stats = filter_rows_by_license_ledger(raw_train, ledger_policy, strict=strict_license_ledger)
     cleared_val, val_ledger_stats = filter_rows_by_license_ledger(raw_val, ledger_policy, strict=strict_license_ledger)
@@ -1583,15 +1613,15 @@ def prepare_nextgen_v2_splits_on_disk(
                     )
                     kept_count += 1
             else:
-                with mp.Pool(
-                    processes=n_workers,
+                with cf.ProcessPoolExecutor(
+                    max_workers=n_workers,
                     initializer=_init_par_tok,
                     initargs=(base_model, hf_token, max_seq_length),
                 ) as pool:
-                    for lines_out, sk in pool.imap_unordered(_par_encode_chunk, chunks):
+                    for lines_out, sk in pool.map(_par_encode_chunk, chunks):
                         skipped_count += sk
-                        for ln in lines_out:
-                            fh.write(ln)
+                        if lines_out:
+                            fh.write("\n".join(lines_out) + "\n")
                         kept_count += len(lines_out)
         log(f"[NextGen v2] Tokenized {label}: kept={kept_count}, skipped={skipped_count} -> {out_path.name}")
         return kept_count
