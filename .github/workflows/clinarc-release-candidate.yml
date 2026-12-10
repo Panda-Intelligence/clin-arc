@@ -7,6 +7,13 @@ on:
       - '.github/workflows/clinarc-release-candidate.yml'
       - 'scripts/clinarc-release-candidate.*'
       - 'electron-builder.yml'
+  # Called by clinarc-release.yml, which publishes the artifacts this workflow builds.
+  workflow_call:
+    inputs:
+      mode:
+        description: internal (unsigned evaluation) or signed (licensed, notarized)
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       mode:
