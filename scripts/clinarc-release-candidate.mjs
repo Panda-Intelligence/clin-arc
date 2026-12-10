@@ -81,9 +81,16 @@ export function prepareCandidate(mode, platform, env, root = process.cwd()) {
 
 export async function auditClinArcArchive(archivePath) {
   const { listPackage, statFile, extractFile } = await import('@electron/asar')
-  const entries = listPackage(archivePath).map((entry) =>
-    entry.replace(/^[/\\]+/, '').replaceAll('\\', '/')
+  // listPackage returns native separators ("out\\main\\index.js" on Windows) and the lookups
+  // below need the same form, so the normalised name is used only for checks and reporting.
+  const rawByEntry = new Map(
+    listPackage(archivePath).map((raw) => [
+      raw.replace(/^[/\\]+/, '').replaceAll('\\', '/'),
+      raw.replace(/^[/\\]+/, '')
+    ])
   )
+  const entries = [...rawByEntry.keys()]
+  const native = (entry) => rawByEntry.get(entry) ?? entry
   const executableFiles = []
   for (const entry of entries) {
     assert.ok(
@@ -92,12 +99,12 @@ export async function auditClinArcArchive(archivePath) {
         /^out\/(main|preload|renderer)(\/|$)/.test(entry),
       `Unexpected packaged entry: ${entry}`
     )
-    const stat = statFile(archivePath, entry, false)
+    const stat = statFile(archivePath, native(entry), false)
     assert.ok(!('link' in stat), `Archive links are not permitted: ${entry}`)
     if ('files' in stat) continue
     assert.ok(!stat.unpacked, `Unexpected unpacked application payload: ${entry}`)
     if (entry === 'package.json') continue
-    const bytes = extractFile(archivePath, entry)
+    const bytes = extractFile(archivePath, native(entry))
     assert.ok(bytes.length < 32 * 1024 * 1024, `Unbounded compiled asset: ${entry}`)
     assert.doesNotMatch(
       bytes.toString('utf8'),
@@ -109,7 +116,7 @@ export async function auditClinArcArchive(archivePath) {
   for (const required of ['out/main/index.js', 'out/preload/index.js', 'out/renderer/index.html']) {
     assert.ok(executableFiles.includes(required), `Missing ClinArc entrypoint: ${required}`)
   }
-  const metadata = JSON.parse(extractFile(archivePath, 'package.json').toString('utf8'))
+  const metadata = JSON.parse(extractFile(archivePath, native('package.json')).toString('utf8'))
   assert.equal(metadata.name, 'clinarc')
   assert.equal(metadata.productName, 'ClinArc')
   assert.equal(metadata.homepage, 'https://clinarc.io')

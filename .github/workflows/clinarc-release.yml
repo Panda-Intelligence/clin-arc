@@ -1,0 +1,121 @@
+name: ClinArc Release
+
+# Pushing a version tag builds, verifies and publishes a GitHub Release:
+#
+#   npm version 0.2.0-beta.1 --no-git-tag-version   # then commit on clinarc/main
+#   git tag v0.2.0-beta.1 && git push origin v0.2.0-beta.1
+#
+# vX.Y.Z-suffix tags publish a pre-release. Without signing approval these are unsigned evaluation
+# builds. vX.Y.Z tags are customer releases and are refused until the build can be signed and
+# licensed (see scripts/clinarc-release.mjs and docs/clinarc/release.md).
+# To re-run a release, run this workflow from the tag: gh workflow run clinarc-release.yml --ref vX.Y.Z
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clinarc-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan release
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      mode: ${{ steps.plan.outputs.mode }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Check the tag and decide signed or preview
+        id: plan
+        env:
+          CLINARC_RELEASE_APPROVED_SHA: ${{ vars.CLINARC_RELEASE_APPROVED_SHA }}
+          CLINARC_PILOT_PUBLIC_KEY_PEM: ${{ vars.CLINARC_PILOT_PUBLIC_KEY_PEM }}
+          SIGNING_CONFIGURED: ${{ secrets.MAC_CSC_LINK != '' && secrets.APPLE_ID != '' && secrets.WIN_CSC_LINK != '' }}
+        run: node scripts/clinarc-release.mjs plan
+
+  verify:
+    name: Types, lint, tests and offline audit
+    needs: plan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm --prefix cloud-control-plane ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test:node
+      - run: npm run test:web
+      - run: npm run clinarc:audit-offline
+
+  build:
+    name: Build
+    needs: [plan, verify]
+    uses: ./.github/workflows/clinarc-release-candidate.yml
+    with:
+      mode: ${{ needs.plan.outputs.mode }}
+    secrets: inherit
+
+  publish:
+    name: Publish GitHub Release
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ClinArc-*-${{ needs.plan.outputs.mode }}-${{ github.sha }}
+          path: release-artifacts
+      - name: Collect installers, checksums and notes
+        env:
+          CLINARC_RELEASE_APPROVED_SHA: ${{ vars.CLINARC_RELEASE_APPROVED_SHA }}
+          CLINARC_PILOT_PUBLIC_KEY_PEM: ${{ vars.CLINARC_PILOT_PUBLIC_KEY_PEM }}
+          SIGNING_CONFIGURED: ${{ secrets.MAC_CSC_LINK != '' && secrets.APPLE_ID != '' && secrets.WIN_CSC_LINK != '' }}
+        run: node scripts/clinarc-release.mjs assemble release-artifacts release-upload
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # A re-run replaces the assets but keeps the existing notes and publication state.
+            gh release upload "$TAG" release-upload/* --clobber
+          else
+            flags=()
+            [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
+            gh release create "$TAG" release-upload/* \
+              --verify-tag \
+              --title "ClinArc $VERSION" \
+              --notes-file release-notes.md \
+              --generate-notes \
+              "${flags[@]}"
+          fi
+          gh release view "$TAG" --json url -q .url >> "$GITHUB_STEP_SUMMARY"
