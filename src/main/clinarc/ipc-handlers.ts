@@ -17,6 +17,8 @@ import {
   type ClinArcRecordDispositionRequest,
   type ClinArcRulePackSyncOutcome,
   type ClinArcRunPreCheckRequest,
+  type ClinArcRunProgress,
+  CLINARC_RUN_PROGRESS_EVENT,
   type ClinArcRuleCoverageRecord,
   type ClinArcParseDiagnostic,
   type ClinArcSettings,
@@ -394,7 +396,10 @@ export class ClinArcMainCoordinator {
    * use their text. Runs on this computer only; results are kept in memory by file digest.
    * Unreadable or unsupported files are left to runPreCheck(), which reports them.
    */
-  async prepareOcr(req: Pick<ClinArcRunPreCheckRequest, 'sources'>): Promise<void> {
+  async prepareOcr(
+    req: Pick<ClinArcRunPreCheckRequest, 'sources'>,
+    onProgress?: (progress: ClinArcRunProgress) => void
+  ): Promise<void> {
     if (!this.#ocrEngine || this.#licenseManager.getStatus().readOnlyDegraded) return
     for (const src of req.sources) {
       if (extname(src.filePath).toLowerCase() !== '.pdf') continue
@@ -407,7 +412,12 @@ export class ClinArcMainCoordinator {
       const sha256 = createHash('sha256').update(buf).digest('hex')
       if (this.#ocrResults.has(sha256)) continue
       try {
-        this.#ocrResults.set(sha256, await recognizeScannedPdf(buf, this.#ocrEngine))
+        this.#ocrResults.set(
+          sha256,
+          await recognizeScannedPdf(buf, this.#ocrEngine, {
+            onPage: (page, pages) => onProgress?.({ stage: 'OCR', role: src.role, page, pages })
+          })
+        )
       } catch {
         // OCR is best effort: without it the scanned pages are reported as unreadable.
         continue
@@ -1126,6 +1136,19 @@ export interface ClinArcHostPorts {
   }
 }
 
+/** The renderer that invoked a handler, if the event carries one (tests pass none). */
+const progressSender = (ev: unknown): ((progress: ClinArcRunProgress) => void) | undefined => {
+  const sender = (ev as { sender?: { send?: unknown; isDestroyed?: () => boolean } } | null)?.sender
+  if (!sender || typeof sender.send !== 'function') return undefined
+  return (progress) => {
+    if (sender.isDestroyed?.()) return
+    ;(sender.send as (channel: string, payload: ClinArcRunProgress) => void)(
+      CLINARC_RUN_PROGRESS_EVENT,
+      progress
+    )
+  }
+}
+
 export function registerClinArcIpcHandlers(
   handle: (channel: string, listener: (_event: unknown, payload: never) => unknown) => void,
   coordinator = new ClinArcMainCoordinator(),
@@ -1169,8 +1192,10 @@ export function registerClinArcIpcHandlers(
       filePath: res.filePaths[0] ?? null
     }
   })
-  handle(CLINARC_IPC_CHANNELS.runPreCheck, async (_ev, req: ClinArcRunPreCheckRequest) => {
-    await coordinator.prepareOcr(req)
+  handle(CLINARC_IPC_CHANNELS.runPreCheck, async (ev, req: ClinArcRunPreCheckRequest) => {
+    const report = (progress: ClinArcRunProgress): void => progressSender(ev)?.(progress)
+    await coordinator.prepareOcr(req, report)
+    report({ stage: 'CHECK' })
     return coordinator.runPreCheck(req)
   })
   handle(CLINARC_IPC_CHANNELS.recordDisposition, (_ev, req: ClinArcRecordDispositionRequest) =>

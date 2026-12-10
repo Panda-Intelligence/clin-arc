@@ -13,7 +13,12 @@ import { encodeGrayPng, rasterizeScannedPage, rotateRaster } from '../page-raste
 import { recognizeScannedPdf, type OcrWord, type OfflineOcrEngine } from '../scanned-pdf-ocr.ts'
 import { TesseractOcrEngine } from '../tesseract-engine.ts'
 import { sourceOcrRuntimePaths } from '../runtime-paths.ts'
-import { ClinArcMainCoordinator } from '../../ipc-handlers.ts'
+import { ClinArcMainCoordinator, registerClinArcIpcHandlers } from '../../ipc-handlers.ts'
+import {
+  CLINARC_IPC_CHANNELS,
+  CLINARC_RUN_PROGRESS_EVENT,
+  type ClinArcRunProgress
+} from '../../../../shared/clinarc/ipc-contract.ts'
 
 const REPO = resolve(import.meta.dirname, '../../../../..')
 
@@ -336,9 +341,12 @@ test('Coordinator: prepareOcr reads a scanned SoA so the pre-check uses it', asy
         { documentId: 'S', role: 'SOA' as const, filePath: soaPath }
       ]
     }
-    await coordinator.prepareOcr(req)
-    await coordinator.prepareOcr(req) // cached by file digest
+    const progress: ClinArcRunProgress[] = []
+    await coordinator.prepareOcr(req, (p) => progress.push(p))
+    assert.deepEqual(progress, [{ stage: 'OCR', role: 'SOA', page: 1, pages: 1 }])
+    await coordinator.prepareOcr(req, (p) => progress.push(p)) // cached by file digest
     assert.equal(engine.calls, 1)
+    assert.equal(progress.length, 1)
     const snapshot = coordinator.runPreCheck(req)
     const soaPreview = snapshot.documentPreviews?.find((d) => d.role === 'SOA')
     assert.ok(soaPreview?.tables.some((t) => t.rows.length === 4))
@@ -374,4 +382,44 @@ test('Tesseract engine loads only local files and never touches the network', as
     langDir: '/nope'
   })
   await assert.rejects(missing.recognize(Buffer.alloc(0)), /OCR_RUNTIME_MISSING/)
+})
+
+test('IPC: a running pre-check reports OCR pages and the checking step to the renderer', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clinarc-ocr-ipc-'))
+  try {
+    const pdf = scannedPdf([
+      { content: 'q 200 0 0 100 0 0 cm /Im0 Do Q', images: [gray(1, 1, [255])] },
+      { content: 'q 200 0 0 100 0 0 cm /Im0 Do Q', images: [gray(1, 1, [255])] }
+    ])
+    mkdirSync(join(root, 'docs'))
+    const soaPath = join(root, 'docs', 'soa.pdf')
+    writeFileSync(soaPath, pdf)
+    const scale = rasterizeScannedPage(readScannedPdfPages(pdf)[0]).raster!.scale
+    const coordinator = new ClinArcMainCoordinator({
+      sessionIndexDir: join(root, 'sessions'),
+      rulePackPath: join(REPO, 'resources/clinarc-rules/core-consistency-v1.json'),
+      ocrEngine: new FakeEngine(() => scheduleWords(scale))
+    })
+    const handlers = new Map<string, (ev: unknown, payload: never) => unknown>()
+    registerClinArcIpcHandlers((channel, listener) => handlers.set(channel, listener), coordinator)
+    const sent: Array<[string, unknown]> = []
+    const ev = {
+      sender: { send: (channel: string, payload: unknown) => sent.push([channel, payload]) }
+    }
+    await handlers.get(CLINARC_IPC_CHANNELS.runPreCheck)!(ev, {
+      sessionId: 'OCR-IPC',
+      outputDir: join(root, 'out'),
+      actorAlias: 'Tester',
+      sources: [{ documentId: 'S', role: 'SOA', filePath: soaPath }]
+    } as never)
+    assert.deepEqual(sent, [
+      [CLINARC_RUN_PROGRESS_EVENT, { stage: 'OCR', role: 'SOA', page: 1, pages: 2 }],
+      [CLINARC_RUN_PROGRESS_EVENT, { stage: 'OCR', role: 'SOA', page: 2, pages: 2 }],
+      [CLINARC_RUN_PROGRESS_EVENT, { stage: 'CHECK' }]
+    ])
+    assert.ok(!JSON.stringify(sent).includes(root), 'progress never carries paths')
+    await coordinator.dispose()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

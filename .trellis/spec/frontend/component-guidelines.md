@@ -23,9 +23,11 @@
 - **Accessibility**: Every icon-only button requires an explicit `t('...')` `aria-label` and a matching
   `title`.
 - **Keyboard**: the review shortcuts live in `@/lib/shortcuts` (J / K findings, 1–4 decisions,
-  Cmd/Ctrl+Enter record). Single-key shortcuts must go through `isPlainShortcut`, so they never fire
-  while typing, during IME composition or with a dialog open. Expose a shortcut with
-  `aria-keyshortcuts` and in the control's `title`.
+  Cmd/Ctrl+Enter record, Cmd/Ctrl+F find in the source document). Single-key shortcuts must go
+  through `isPlainShortcut`, so they never fire while typing, during IME composition or with a
+  dialog open. Expose a shortcut with `aria-keyshortcuts` and in the control's `title`.
+- **Progress**: long main-process work reports progress through a push event (see
+  `onRunProgress`). The payload carries stages and counts only, never paths, file names or text.
 
 ## Visual Language (shared with clinarc-website)
 

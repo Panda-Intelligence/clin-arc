@@ -3,6 +3,7 @@
 //   J / K          next / previous finding in the current filtered order
 //   1 – 4          choose a decision (Confirm, Mark verified, Dismiss, Defer)
 //   Mod + Enter    record the decision (Cmd on macOS, Ctrl elsewhere; works while typing a note)
+//   Mod + F        find in the open source document (Enter / Shift+Enter step, Esc closes)
 //
 // Single-key shortcuts never fire while the user types in a field, while an IME composition is
 // active, or while a dialog is open.
@@ -39,3 +40,19 @@ export const submitShortcutLabel = (): string => (isMac() ? '⌘↵' : 'Ctrl+Ent
 
 /** The submit shortcut for `aria-keyshortcuts`. */
 export const submitShortcutAria = (): string => (isMac() ? 'Meta+Enter' : 'Control+Enter')
+
+/** True for Cmd+F (macOS) or Ctrl+F (elsewhere) outside a dialog. */
+export const isFindShortcut = (event: KeyboardEvent): boolean =>
+  event.key.toLowerCase() === 'f' &&
+  (isMac() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
+  !event.altKey &&
+  !event.shiftKey &&
+  !event.isComposing &&
+  !event.defaultPrevented &&
+  !isDialogOpen()
+
+/** The find shortcut as shown in a tooltip. */
+export const findShortcutLabel = (): string => (isMac() ? '⌘F' : 'Ctrl+F')
+
+/** The find shortcut for `aria-keyshortcuts`. */
+export const findShortcutAria = (): string => (isMac() ? 'Meta+F' : 'Control+F')

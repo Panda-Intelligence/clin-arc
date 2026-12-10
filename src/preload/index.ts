@@ -3,8 +3,10 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import {
   CLINARC_ACTIVATION_LINK_EVENT,
   CLINARC_IPC_CHANNELS,
+  CLINARC_RUN_PROGRESS_EVENT,
   designChannels,
-  type ClinArcBridgeApi
+  type ClinArcBridgeApi,
+  type ClinArcRunProgress
 } from '../shared/clinarc/ipc-contract'
 
 const clinarcBridge: ClinArcBridgeApi = {
@@ -51,6 +53,11 @@ const clinarcBridge: ClinArcBridgeApi = {
       .invoke(CLINARC_IPC_CHANNELS.takeActivationCode)
       .then((code: unknown) => handler(undefined, code))
     return () => ipcRenderer.removeListener(CLINARC_ACTIVATION_LINK_EVENT, handler)
+  },
+  onRunProgress: (listener) => {
+    const handler = (_event: unknown, progress: ClinArcRunProgress): void => listener(progress)
+    ipcRenderer.on(CLINARC_RUN_PROGRESS_EVENT, handler)
+    return () => ipcRenderer.removeListener(CLINARC_RUN_PROGRESS_EVENT, handler)
   },
   resolveDroppedFilePath: (file) => webUtils.getPathForFile(file)
 }

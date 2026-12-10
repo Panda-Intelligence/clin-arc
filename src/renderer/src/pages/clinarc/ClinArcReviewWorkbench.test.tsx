@@ -6,6 +6,7 @@ import type {
   ClinArcBridgeApi,
   ClinArcLicenseAndRuleStatus,
   ClinArcPreCheckSnapshot,
+  ClinArcRunProgress,
   ClinArcSettings
 } from '../../../../shared/clinarc/ipc-contract'
 import { ClinArcReviewWorkbench } from './ClinArcReviewWorkbench'
@@ -88,6 +89,7 @@ const SNAPSHOT: ClinArcPreCheckSnapshot = {
 }
 
 let activationListener: ((code: string) => void) | undefined
+let progressListener: ((progress: ClinArcRunProgress) => void) | undefined
 
 function mockBridge(settings: ClinArcSettings): ClinArcBridgeApi {
   const fn = <T,>(value: T): ReturnType<typeof vi.fn> => vi.fn(async () => value)
@@ -156,6 +158,12 @@ function mockBridge(settings: ClinArcSettings): ClinArcBridgeApi {
     onActivationLink: vi.fn((listener: (code: string) => void) => {
       activationListener = listener
       return () => undefined
+    }),
+    onRunProgress: vi.fn((listener: (progress: ClinArcRunProgress) => void) => {
+      progressListener = listener
+      return () => {
+        progressListener = undefined
+      }
     })
   } as unknown as ClinArcBridgeApi
 }
@@ -423,5 +431,78 @@ describe('on-demand detail', () => {
       await screen.findByText('Files are opened read-only and never leave this computer.')
     ).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+  })
+})
+
+describe('run progress', () => {
+  it('shows which document is being read and how far, then the checking step', async () => {
+    const bridge = mockBridge({
+      actorAlias: 'Dana',
+      defaultOutputDir: '/tmp/out',
+      shareUsageCounters: true
+    })
+    let finish: (snapshot: ClinArcPreCheckSnapshot) => void = () => undefined
+    bridge.runPreCheck = vi.fn(
+      () => new Promise<ClinArcPreCheckSnapshot>((resolve) => (finish = resolve))
+    )
+    window.clinarc = bridge
+    render(<ClinArcReviewWorkbench />)
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Choose…' }))[0])
+    const run = await screen.findByRole('button', { name: 'Run pre-check' })
+    await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false))
+    await act(async () => fireEvent.click(run))
+
+    act(() => progressListener?.({ stage: 'OCR', role: 'SOA', page: 3, pages: 12 }))
+    expect(screen.getByRole('status').textContent).toBe('Reading scanned pages: SoA')
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('3')
+    expect(screen.getByText('3 / 12')).toBeTruthy()
+
+    act(() => progressListener?.({ stage: 'CHECK' }))
+    expect(screen.getByRole('status').textContent).toBe('Checking documents…')
+    expect(screen.queryByRole('progressbar')).toBeNull()
+
+    await act(async () => finish(SNAPSHOT))
+    expect(await screen.findByText('Age threshold differs between sections.')).toBeTruthy()
+    expect(progressListener).toBeUndefined()
+  })
+})
+
+describe('find in document', () => {
+  it('opens with Ctrl+F, steps through matches and closes with Escape', async () => {
+    await openSavedSession()
+    expect(screen.queryByRole('search')).toBeNull()
+
+    fireEvent.keyDown(window, { key: 'f', ctrlKey: true })
+    const input = screen.getByRole('textbox', { name: 'Find in document' })
+    await waitFor(() => expect(document.activeElement).toBe(input))
+
+    // Case-insensitive: "Eligibility", "aged", "years".
+    fireEvent.change(input, { target: { value: 'E' } })
+    expect(document.querySelectorAll('mark')).toHaveLength(3)
+    expect(screen.getByText('1 / 3')).toBeTruthy()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByText('2 / 3')).toBeTruthy()
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+    expect(screen.getByText('3 / 3')).toBeTruthy()
+    expect(document.querySelector('mark[data-find-current="true"]')?.textContent).toBe('e')
+
+    // Typing in the find field does not move between findings.
+    fireEvent.keyDown(input, { key: 'j' })
+    expect(
+      screen.getByRole('button', { name: /Age threshold differs/, pressed: true })
+    ).toBeTruthy()
+
+    fireEvent.change(input, { target: { value: '>= 18 y' } })
+    expect(screen.getByText('1 / 1')).toBeTruthy()
+    fireEvent.change(input, { target: { value: 'zzz' } })
+    expect(screen.getByText('No matches')).toBeTruthy()
+
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.queryByRole('search')).toBeNull()
+    expect(document.querySelectorAll('mark')).toHaveLength(0)
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Find in document' }))
+    )
   })
 })
