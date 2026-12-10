@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Remote Colab persistent streaming keepalive (`colab --auth adc exec --timeout 0 -s clinarc-35b -f keepalive_35b.py`).
+Remote Colab persistent streaming keepalive (`colab --auth oauth2 exec --timeout 0 -s clinarc-35b -f keepalive_35b.py`).
 Keeps `sessions.json["clinarc-35b"]["running"]` permanently non-null (preventing `kg drive` orphan reclamation)
 and keeps Google Colab's Jupyter kernel actively streaming stdout every 30s without concurrent WebSocket collisions.
 """
@@ -10,7 +10,12 @@ import pathlib
 import subprocess
 import time
 import sys as _freeze_sys, pathlib as _freeze_pl
-_freeze_sys.path.insert(0, str(_freeze_pl.Path(__file__).resolve().parents[1]))
+_freeze_root = (
+    _freeze_pl.Path(__file__).resolve().parents[1]
+    if "__file__" in globals()
+    else _freeze_pl.Path("/content/clinarc-35b")
+)
+_freeze_sys.path.insert(0, str(_freeze_root))
 try:
     from freeze_guard import exit_if_frozen as _exit_if_frozen
 except ImportError:

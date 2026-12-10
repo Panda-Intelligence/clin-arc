@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """
-High-Availability Colab Orchestrator v2 for ClinArc Enterprise `Qwen4-35B-A3B` on Chun's MacBook Pro (2):
-  1. Strictly provisions ONLY 80GB+ / High-Mem GPUs (`--gpu H100` or `--gpu A100 --high-mem`; NEVER 40GB standard A100).
-  2. Uses persistent `colab --auth adc exec --timeout 0 -s clinarc-35b -f keepalive_35b.py` so:
-       - `~/.config/colab-cli/sessions.json["clinarc-35b"]["running"]` stays permanently non-null (protecting against `kg drive` orphan sweeps),
+High-Availability Colab Orchestrator v2 for ClinArc Enterprise `Qwen4-35B-A3B`:
+  1. Provisions high-VRAM GPUs (`--gpu G4`, `--gpu H100`, or `--gpu A100 --high-mem`; NEVER 40GB standard A100).
+     Pass `--gpu-only G4` (or `CLINARC_35B_GPU_SPECS=G4`) to restrict allocation strictly to G4 (RTX PRO 6000 96GB).
+  2. Uses persistent `colab --auth <oauth2|adc> exec --timeout 0 -s <session> -f keepalive_35b.py` so:
+       - `~/.config/colab-cli/sessions.json[<session>]["running"]` stays permanently non-null,
        - Google Colab's Jupyter kernel streams active stdout + 30s GPU/RAM heartbeats continuously, and
-       - all remote logs stream locally into `/tmp/clinarc-v2/orchestrator_35b.log` (zero concurrent `colab exec` WebSocket collisions!).
-  3. Snapshots `sessions.json["clinarc-35b"]` immediately upon allocation and atomically restores it if a transient network
+       - all remote logs stream locally without concurrent `colab exec` WebSocket collisions.
+  3. Snapshots `sessions.json[<session>]` immediately upon allocation and atomically restores it if a transient network
      drop ever triggers `colab-cli`'s `state.prune_session` while the remote VM is still alive on Google's servers.
-  4. Preserves `.dev.vars.35b` across preemptions for automatic `--resume` from `PandacatAI/clinarc-slm-35b-a3b-v1/latest-checkpoint`,
-     and auto-stops `clinarc-35b` immediately upon `CLINARC_35B_ALL_DONE`.
+  4. Stages `.dev.vars`, trainer, reward oracle, `freeze_guard.py`, and `boot_35b.sh` cleanly from either `CLINARC_ORCH_DIR`
+     or the repository tree, auto-resumes SFT from `PandacatAI/clinarc-slm-35b-a3b-v1/latest-checkpoint`, and auto-stops
+     the Colab session immediately upon `CLINARC_35B_ALL_DONE` unless `--retain-on-done` is passed.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import pathlib
@@ -21,17 +24,32 @@ import subprocess
 import sys
 import time
 
+SLM_ROOT = pathlib.Path(__file__).resolve().parents[1]
+REPO_ROOT = SLM_ROOT.parent.parent
+
 COLAB = shutil.which("colab") or str(pathlib.Path.home() / ".local/bin/colab")
+COLAB_AUTH = os.environ.get("CLINARC_COLAB_AUTH", "oauth2")
 BASE_DIR = pathlib.Path(os.environ.get("CLINARC_ORCH_DIR", "/tmp/clinarc-v2"))
 ENV_LOCAL = BASE_DIR / ".dev.vars.35b"
 TRAINER_LOCAL = BASE_DIR / "07_train_enterprise_qwen4_35b_a3b.py"
 ORACLE_LOCAL = BASE_DIR / "clinarc_reward_oracle.py"
 KEEPALIVE_LOCAL = BASE_DIR / "keepalive_35b.py"
+FREEZE_GUARD_LOCAL = BASE_DIR / "freeze_guard.py"
 SESS_JSON = pathlib.Path.home() / ".config/colab-cli/sessions.json"
 SESS_BACKUP = BASE_DIR / "clinarc_35b_session_backup.json"
-SESSION_NAME = "clinarc-35b"
+SESSION_NAME = os.environ.get("CLINARC_35B_SESSION", "clinarc-35b")
+RETRY_INTERVAL_SEC = 45
+RETAIN_ON_DONE = False
 
-ALLOWED_SPECS = [
+NAMED_GPU_SPECS: dict[str, list[str]] = {
+    "G4": ["--gpu", "G4"],
+    "H100": ["--gpu", "H100"],
+    "A100": ["--gpu", "A100", "--high-mem"],
+    "A100-HIGH-MEM": ["--gpu", "A100", "--high-mem"],
+}
+
+ALLOWED_SPECS: list[list[str]] = [
+    ["--gpu", "G4"],
     ["--gpu", "H100"],
     ["--gpu", "A100", "--high-mem"],
 ]
@@ -107,11 +125,37 @@ def log(msg: str) -> None:
     print(f"[35B-HA {ts}] {msg}", flush=True)
 
 
+def parse_gpu_specs(raw_specs: str | None) -> list[list[str]]:
+    if not raw_specs:
+        return [list(spec) for spec in ALLOWED_SPECS]
+    parsed: list[list[str]] = []
+    for item in raw_specs.split(","):
+        key = item.strip().upper().replace("_", "-")
+        if not key:
+            continue
+        if key not in NAMED_GPU_SPECS:
+            raise ValueError(f"Unsupported GPU spec {item!r}; choose from {', '.join(NAMED_GPU_SPECS)}")
+        spec = list(NAMED_GPU_SPECS[key])
+        if spec not in parsed:
+            parsed.append(spec)
+    if not parsed:
+        raise ValueError("At least one GPU spec must be provided")
+    return parsed
+
+
+def build_colab_argv(args: list[str]) -> list[str]:
+    argv = [COLAB]
+    if COLAB_AUTH:
+        argv.extend(["--auth", COLAB_AUTH])
+    argv.extend(args)
+    return argv
+
+
 def colab_cmd(args: list[str], input_text: str | None = None, timeout: int = 120) -> tuple[int, str]:
     env = {**os.environ, "COLAB_CLI_ASSIGN_RETRIES": "0"}
     try:
         p = subprocess.run(
-            [COLAB, "--auth", "adc", *args],
+            build_colab_argv(args),
             env=env,
             input=input_text,
             text=True,
@@ -125,8 +169,31 @@ def colab_cmd(args: list[str], input_text: str | None = None, timeout: int = 120
         return 125, f"err: {exc}"
 
 
+def ensure_local_bundle() -> None:
+    """Populate BASE_DIR from repository files when local staged copies do not yet exist."""
+    BASE_DIR.mkdir(parents=True, exist_ok=True)
+    repo_copies = [
+        (SLM_ROOT / "data_pipeline" / "07_train_enterprise_qwen4_35b_a3b.py", TRAINER_LOCAL),
+        (SLM_ROOT / "verifiers" / "clinarc_reward_oracle.py", ORACLE_LOCAL),
+        (SLM_ROOT / "orchestration" / "keepalive_35b.py", KEEPALIVE_LOCAL),
+        (SLM_ROOT / "freeze_guard.py", FREEZE_GUARD_LOCAL),
+    ]
+    for src, dst in repo_copies:
+        if src.exists():
+            shutil.copy2(src, dst)
+
+    if not ENV_LOCAL.exists():
+        for candidate in (SLM_ROOT / ".dev.vars", REPO_ROOT / ".dev.vars"):
+            if candidate.exists():
+                shutil.copy2(candidate, ENV_LOCAL)
+                ENV_LOCAL.chmod(0o600)
+                log(f"Staged credentials from {candidate} -> {ENV_LOCAL}")
+                break
+
+
 def snapshot_session_entry() -> None:
     try:
+        BASE_DIR.mkdir(parents=True, exist_ok=True)
         if SESS_JSON.exists():
             data = json.loads(SESS_JSON.read_text(encoding="utf-8"))
             if SESSION_NAME in data:
@@ -136,7 +203,7 @@ def snapshot_session_entry() -> None:
 
 
 def restore_session_if_pruned() -> bool:
-    """If colab-cli pruned `clinarc-35b` on a transient WS error, restore it immediately so `kg drive` never treats it as an orphan."""
+    """If colab-cli pruned the session on a transient WS error, restore it immediately so orphan sweeps skip it."""
     try:
         if not SESS_BACKUP.exists() or not SESS_JSON.exists():
             return False
@@ -144,17 +211,27 @@ def restore_session_if_pruned() -> bool:
         if SESSION_NAME in data:
             return True
         backup = json.loads(SESS_BACKUP.read_text(encoding="utf-8"))
-        # Mark running immediately so concurrent watchers skip it
         backup["running"] = f"exec({KEEPALIVE_LOCAL})"
         data[SESSION_NAME] = backup
         tmp = SESS_JSON.with_suffix(".json.tmp35b")
         tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
         tmp.replace(SESS_JSON)
-        log("Restored pruned `clinarc-35b` entry into sessions.json to prevent orphan sweep!")
+        log(f"Restored pruned `{SESSION_NAME}` entry into sessions.json to prevent orphan sweep!")
         return True
     except Exception as exc:
         log(f"Warning restoring session entry: {exc}")
         return False
+
+
+def is_allowed_hardware_line(ln: str) -> bool:
+    allowed_names = {spec[1].upper() for spec in ALLOWED_SPECS if len(spec) >= 2 and spec[0] == "--gpu"}
+    if "G4" in allowed_names and "Hardware: G4" in ln:
+        return True
+    if "H100" in allowed_names and "Hardware: H100" in ln:
+        return True
+    if "A100" in allowed_names and "Hardware: A100" in ln and "Shape: High-RAM" in ln:
+        return True
+    return False
 
 
 def session_exists() -> bool:
@@ -163,9 +240,10 @@ def session_exists() -> bool:
         return False
     for ln in out.splitlines():
         if f"[{SESSION_NAME}]" in ln:
-            if "Hardware: H100" in ln or ("Hardware: A100" in ln and "Shape: High-RAM" in ln):
+            if is_allowed_hardware_line(ln):
                 return True
-            log(f"Rejecting undersized `{SESSION_NAME}` hardware ({ln.strip()}); stopping immediately to enforce H100 / A100 High-RAM only!")
+            allowed_desc = " / ".join(" ".join(s) for s in ALLOWED_SPECS)
+            log(f"Rejecting undersized `{SESSION_NAME}` hardware ({ln.strip()}); stopping immediately to enforce {allowed_desc} only!")
             colab_cmd(["stop", "-s", SESSION_NAME], timeout=90)
             return False
     return False
@@ -183,6 +261,7 @@ def provision_high_mem_gpu() -> str:
         log(f"Found existing `{SESSION_NAME}` session; attaching.")
         return "existing"
 
+    pool_desc = ", ".join(" ".join(spec) for spec in ALLOWED_SPECS)
     while True:
         for spec in ALLOWED_SPECS:
             spec_str = " ".join(spec)
@@ -202,15 +281,17 @@ def provision_high_mem_gpu() -> str:
             ]
             tail = lines[-1] if lines else f"rc={rc}"
             log(f"  -> unavailable: {tail}")
-        log("H100 and A100 --high-mem pools currently full; retrying in 45s...")
-        time.sleep(45)
+        log(f"Pools [{pool_desc}] currently unavailable; retrying in {RETRY_INTERVAL_SEC}s...")
+        time.sleep(RETRY_INTERVAL_SEC)
 
 
 def stage_remote_files() -> None:
+    ensure_local_bundle()
     assert ENV_LOCAL.exists(), f"Missing {ENV_LOCAL}"
     assert TRAINER_LOCAL.exists(), f"Missing {TRAINER_LOCAL}"
     assert ORACLE_LOCAL.exists(), f"Missing {ORACLE_LOCAL}"
     assert KEEPALIVE_LOCAL.exists(), f"Missing {KEEPALIVE_LOCAL}"
+    assert FREEZE_GUARD_LOCAL.exists(), f"Missing {FREEZE_GUARD_LOCAL}"
 
     boot_local = BASE_DIR / "boot_35b.sh"
     boot_local.write_text(REMOTE_BOOT_SH, encoding="utf-8")
@@ -231,6 +312,7 @@ def stage_remote_files() -> None:
 
     uploads = [
         (str(ENV_LOCAL), "/content/clinarc-35b/.dev.vars"),
+        (str(FREEZE_GUARD_LOCAL), "/content/clinarc-35b/freeze_guard.py"),
         (str(TRAINER_LOCAL), "/content/clinarc-35b/data_pipeline/07_train_enterprise_qwen4_35b_a3b.py"),
         (str(ORACLE_LOCAL), "/content/clinarc-35b/verifiers/clinarc_reward_oracle.py"),
         (str(boot_local), "/content/clinarc-35b/boot_35b.sh"),
@@ -244,12 +326,12 @@ def stage_remote_files() -> None:
                 raise RuntimeError(f"Upload failed for {dst}: {uout}")
             time.sleep(5)
     snapshot_session_entry()
-    log("Uploaded hardened trainer, reward oracle, and boot script to `clinarc-35b`.")
+    log(f"Uploaded hardened trainer, freeze_guard, reward oracle, and boot script to `{SESSION_NAME}`.")
 
 
 def stream_persistent_keepalive() -> tuple[str, float]:
     """
-    Runs `colab --auth adc exec --timeout 0 -s clinarc-35b -f keepalive_35b.py` continuously.
+    Runs `colab exec --timeout 0 -s <session> -f keepalive_35b.py` continuously.
     Reconnects automatically on transient WebSocket drops without interrupting remote `boot_35b.sh`.
     """
     t0 = time.monotonic()
@@ -257,7 +339,7 @@ def stream_persistent_keepalive() -> tuple[str, float]:
     while True:
         elapsed_min = (time.monotonic() - t0) / 60.0
         proc = subprocess.Popen(
-            [COLAB, "--auth", "adc", "exec", "--timeout", "0", "-s", SESSION_NAME, "-f", str(KEEPALIVE_LOCAL)],
+            build_colab_argv(["exec", "--timeout", "0", "-s", SESSION_NAME, "-f", str(KEEPALIVE_LOCAL)]),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -284,22 +366,21 @@ def stream_persistent_keepalive() -> tuple[str, float]:
         if final_payload is not None:
             if final_payload.get("done"):
                 log(f"DETECTED CLINARC_35B_ALL_DONE! Eval={json.dumps(final_payload.get('eval'))}")
-                if "--retain-on-done" not in sys.argv:
+                if not RETAIN_ON_DONE:
                     stop_session_safe()
                 else:
-                    log("Retaining Colab session `clinarc-35b` per --retain-on-done.")
+                    log(f"Retaining Colab session `{SESSION_NAME}` per --retain-on-done.")
                 return "DONE", elapsed_min
             log(f"Remote trainer exited prematurely (exit_rc={final_payload.get('exit_rc')}) after {elapsed_min:.1f}m! Preserving GPU session for in-place recovery. Last 45 lines:")
             for cln in final_payload.get("crash_tail", []):
                 print(f"  [REMOTE_CRASH] {cln}", flush=True)
             colab_cmd(
                 ["exec", "--timeout", "30", "-s", SESSION_NAME],
-                input_text="import os, pathlib, signal, subprocess; pathlib.Path('/content/clinarc-35b/exit_code.txt').unlink(missing_ok=True); print('IN_PLACE_CLEANED')",
+                input_text="import pathlib; pathlib.Path('/content/clinarc-35b/exit_code.txt').unlink(missing_ok=True); print('IN_PLACE_CLEANED')",
                 timeout=45,
             )
             return "CRASHED", elapsed_min
 
-        # Transient WebSocket drop: restore session entry immediately before any external orphan sweep!
         restore_session_if_pruned()
         consecutive_ws_drops += 1
         log(f"Keepalive stream disconnected (rc={rc}, drop={consecutive_ws_drops}/5); verifying session & re-attaching in 4s...")
@@ -312,9 +393,36 @@ def stream_persistent_keepalive() -> tuple[str, float]:
         time.sleep(4)
 
 
-def main() -> None:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="High-Availability Colab Orchestrator for ClinArc Qwen4-35B-A3B")
+    parser.add_argument("--session", "-s", default=SESSION_NAME, help="Colab session name (default: clinarc-35b)")
+    parser.add_argument(
+        "--gpu-specs",
+        default=os.environ.get("CLINARC_35B_GPU_SPECS", "G4,H100,A100"),
+        help="Comma-separated GPU priority order: G4, H100, A100 (default: G4,H100,A100)",
+    )
+    parser.add_argument("--gpu-only", default=None, help="Restrict provisioning strictly to one GPU (e.g. G4)")
+    parser.add_argument("--auth", default=COLAB_AUTH, choices=["oauth2", "adc"], help="Colab CLI auth mode (default: oauth2)")
+    parser.add_argument("--retry-interval", type=int, default=RETRY_INTERVAL_SEC, help="Seconds between pool retries (default: 45)")
+    parser.add_argument("--retain-on-done", action="store_true", help="Keep Colab VM running after CLINARC_35B_ALL_DONE")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    global SESSION_NAME, ALLOWED_SPECS, COLAB_AUTH, RETRY_INTERVAL_SEC, RETAIN_ON_DONE
+    args = parse_args(argv)
+    SESSION_NAME = args.session
+    COLAB_AUTH = args.auth
+    RETRY_INTERVAL_SEC = max(5, args.retry_interval)
+    RETAIN_ON_DONE = bool(args.retain_on_done)
+    ALLOWED_SPECS = parse_gpu_specs(args.gpu_only or args.gpu_specs)
+
+    ensure_local_bundle()
     if TRAINER_LOCAL.exists():
         shutil.copy2(TRAINER_LOCAL, BASE_DIR / "train_enterprise_qwen4_35b_a3b.py")
+
+    pool_desc = ", ".join(" ".join(s) for s in ALLOWED_SPECS)
+    log(f"Starting orchestrator for session `{SESSION_NAME}` (auth={COLAB_AUTH}, pools=[{pool_desc}])")
 
     early_crashes = 0
     while True:
@@ -340,7 +448,8 @@ def main() -> None:
 
         outcome, elapsed_min = stream_persistent_keepalive()
         if outcome == "DONE":
-            ENV_LOCAL.unlink(missing_ok=True)
+            if ENV_LOCAL.exists() and ENV_LOCAL.parent == BASE_DIR:
+                ENV_LOCAL.unlink(missing_ok=True)
             log("CLINARC_35B_HA_ORCHESTRATOR_COMPLETE")
             return
 
@@ -353,7 +462,7 @@ def main() -> None:
         else:
             early_crashes = 0
 
-        log("Re-entering H100 / A100 --high-mem provisioning loop in 20s (will auto-resume from HF latest-checkpoint)...")
+        log(f"Re-entering [{pool_desc}] provisioning loop in 20s (will auto-resume from HF latest-checkpoint)...")
         time.sleep(20)
 
 

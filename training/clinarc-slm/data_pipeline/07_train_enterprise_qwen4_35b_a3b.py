@@ -631,6 +631,16 @@ def try_pull_remote_checkpoint_for_resume(
                 token=hf_token,
             )
         ) / "latest-checkpoint"
+        hb_path = dl_root / "training_heartbeat.json"
+        if hb_path.exists():
+            try:
+                hb = json.loads(hb_path.read_text(encoding="utf-8"))
+                hb_phase = str(hb.get("phase", "")).upper()
+                if hb_phase and hb_phase != "SFT":
+                    log(f"Remote latest-checkpoint is from phase={hb_phase} (not SFT); starting fresh SFT run instead of resuming.")
+                    return None
+            except Exception:
+                pass
         st = json.loads((dl_root / "trainer_state.json").read_text(encoding="utf-8"))
         step = int(st.get("global_step", 0))
         if step <= 0:
