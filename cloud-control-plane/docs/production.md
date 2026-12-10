@@ -3,7 +3,7 @@
 | Resource | Name                                                          | Jurisdiction |
 | -------- | ------------------------------------------------------------- | ------------ |
 | Worker   | `clinarc-control-plane`, custom domain `app.clinarc.io`       | —            |
-| D1       | `clinarc-control-uk` (`76743f3e-b00c-4ab4-998d-4b0851635a85`) | EU           |
+| D1       | `clinarc-control-eu` (`4623db80-6afb-4c6c-9eb6-479d30516922`) | EU           |
 | R2       | `clinarc-signed-rule-packs`                                   | EU           |
 
 These are the names in `wrangler.toml` and in the DPA and privacy-notice drafts. Staging (`clinarc-control-plane-staging`, `clinarc-staging`) is separate. The `clinarc.io` zone is active in this Cloudflare account; the website records still point at Hostinger.
@@ -36,4 +36,4 @@ Production sets `REQUIRE_PINNED_ED25519=1`, so lease and activation endpoints re
 
 ## Rollback
 
-`npx wrangler rollback --config .wrangler/clinarc-production.json` restores the previous Worker version. Before applying a new migration, record a D1 time-travel bookmark with `npx wrangler d1 time-travel info clinarc-control-uk --config .wrangler/clinarc-production.json`.
+`npx wrangler rollback --config .wrangler/clinarc-production.json` restores the previous Worker version. Before applying a new migration, record a D1 time-travel bookmark with `npx wrangler d1 time-travel info clinarc-control-eu --config .wrangler/clinarc-production.json`.

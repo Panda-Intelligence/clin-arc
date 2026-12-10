@@ -199,7 +199,7 @@ async function fetchBoundedJson(
   const timer = setTimeout(() => controller.abort(), 10000)
   try {
     const response = await fetcher(url, { ...init, redirect: 'error', signal: controller.signal })
-    if (!response.ok || !response.body) throw new Error('OIDC_PROVIDER_UNAVAILABLE')
+    if (!response.ok || !response.body) throw new Error(`OIDC_PROVIDER_UNAVAILABLE:${response.status}`)
     const reader = response.body.getReader()
     const chunks: Uint8Array[] = []
     let length = 0
@@ -521,7 +521,8 @@ export class AdminOidcService {
           'set-cookie': cookieHeader(SESSION_COOKIE, sessionToken, verified.expiresAtSec - nowSec)
         }
       })
-    } catch {
+    } catch (err) {
+      console.error('[admin-oidc] signin_failed:', err instanceof Error ? err.message : 'UNKNOWN_ERROR')
       return fail('signin_failed')
     }
   }

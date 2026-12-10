@@ -28,7 +28,9 @@ test('staging binds only the designated origin and isolated storage', () => {
 test('Production configuration targets the live resources and app.clinarc.io only', () => {
   const config = productionConfiguration()
   assert.equal(config.name, 'clinarc-control-plane')
-  assert.equal(config.d1_databases[0].database_name, 'clinarc-control-uk')
+  assert.ok(config.compatibility_flags.includes('nodejs_compat'))
+  assert.ok(config.compatibility_flags.includes('fetch_redirect_error'))
+  assert.equal(config.d1_databases[0].database_name, 'clinarc-control-eu')
   assert.equal(config.d1_databases[0].database_id, PRODUCTION_D1_ID)
   assert.equal(config.r2_buckets[0].bucket_name, 'clinarc-signed-rule-packs')
   assert.equal(config.r2_buckets[0].jurisdiction, 'eu')

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Deploys the ClinArc control plane to production: Worker clinarc-control-plane on
-# app.clinarc.io, D1 clinarc-control-uk, R2 clinarc-signed-rule-packs (EU). Run from
+# app.clinarc.io, D1 clinarc-control-eu, R2 clinarc-signed-rule-packs (EU). Run from
 # cloud-control-plane/ on an up-to-date clinarc/main:
 #
 #   sh scripts/deploy-production.sh
@@ -31,7 +31,7 @@ if ! has_secret ED25519_PRIVATE_KEY_PEM; then
   exit 1
 fi
 
-$WRANGLER d1 migrations apply clinarc-control-uk --remote --config "$CONFIG"
+$WRANGLER d1 migrations apply clinarc-control-eu --remote --config "$CONFIG"
 $WRANGLER deploy --config "$CONFIG"
 
 if ! has_secret CHECKOUT_CODE_SEAL_KEY; then
