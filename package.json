@@ -2,7 +2,7 @@
   "name": "clinarc",
   "productName": "ClinArc",
   "desktopName": "clinarc.desktop",
-  "version": "0.1.0",
+  "version": "0.2.0-beta.1",
   "private": true,
   "description": "ClinArc — catch Protocol, SoA & ICF contradictions locally.",
   "main": "./out/main/index.js",
