@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import {
+  PRODUCTION_D1_ID,
   productionConfiguration,
   stagingConfiguration
 } from '../scripts/prepare-staging-config.mts'
@@ -24,17 +25,16 @@ test('staging binds only the designated origin and isolated storage', () => {
   }
 })
 
-test('Production configuration uses production resources and keeps workers.dev only until the domain is bound', () => {
-  const id = '66bb634e-9bc5-4b4b-9a22-208a854bf3a2'
-  const config = productionConfiguration(id)
+test('Production configuration targets the live resources and app.clinarc.io only', () => {
+  const config = productionConfiguration()
   assert.equal(config.name, 'clinarc-control-plane')
-  assert.equal(config.d1_databases[0].database_name, 'clinarc-production')
-  assert.equal(config.r2_buckets[0].bucket_name, 'clinarc-signed-rules')
-  assert.equal(config.workers_dev, true)
+  assert.equal(config.d1_databases[0].database_name, 'clinarc-control-uk')
+  assert.equal(config.d1_databases[0].database_id, PRODUCTION_D1_ID)
+  assert.equal(config.r2_buckets[0].bucket_name, 'clinarc-signed-rule-packs')
+  assert.equal(config.r2_buckets[0].jurisdiction, 'eu')
+  assert.equal(config.workers_dev, false)
+  assert.deepEqual(config.routes, [{ pattern: 'app.clinarc.io', custom_domain: true }])
   assert.equal(config.vars.REQUIRE_PINNED_ED25519, '1')
+  assert.equal('ADMIN_PUBLIC_ORIGIN' in config.vars, false)
   assert.ok(config.assets.run_worker_first.includes('/pricing'))
-  const bound = productionConfiguration(id, true)
-  assert.equal(bound.workers_dev, false)
-  assert.deepEqual(bound.routes, [{ pattern: 'app.clinarc.io', custom_domain: true }])
-  assert.throws(() => productionConfiguration(undefined))
 })

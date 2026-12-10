@@ -13,7 +13,7 @@ interface StagingConfiguration {
   triggers: { crons: string[] }
   routes: { pattern: string; custom_domain: boolean }[]
   vars: {
-    ADMIN_PUBLIC_ORIGIN: string
+    ADMIN_PUBLIC_ORIGIN?: string
     ALLOW_LOCAL_PREVIEW_NO_AUTH: string
     REQUIRE_PINNED_ED25519?: '1'
   }
@@ -71,26 +71,27 @@ export function stagingConfiguration(
   }
 }
 
+/** The live production D1 database (`clinarc-control-uk`, EU). */
+export const PRODUCTION_D1_ID = '76743f3e-b00c-4ab4-998d-4b0851635a85'
+
 /**
- * Production differs from staging in names only, plus the workers.dev URL: it stays on until the
- * custom domain is bound, so the deployment can be smoke-tested before DNS points at Cloudflare.
+ * Production uses the resources named in wrangler.toml and in the DPA and privacy notice
+ * (`clinarc-control-uk`, `clinarc-signed-rule-packs`) and serves only app.clinarc.io.
+ * ADMIN_PUBLIC_ORIGIN is a Worker secret in production, so it is not repeated as a variable
+ * (Wrangler refuses a variable and a secret with the same name).
  */
 export function productionConfiguration(
-  databaseId: string | undefined,
-  bindDomain = false
+  databaseId: string = PRODUCTION_D1_ID
 ): StagingConfiguration {
-  if (!databaseId) {
-    throw new Error('Set CLINARC_PRODUCTION_D1_ID to the UUID of the production D1 database.')
-  }
-  const base = stagingConfiguration(databaseId, bindDomain)
+  const base = stagingConfiguration(databaseId, true)
   return {
     ...base,
     name: 'clinarc-control-plane',
-    workers_dev: !bindDomain,
+    workers_dev: false,
     // Leases must be signed with the key the desktop build pins, never an ephemeral one.
-    vars: { ...base.vars, REQUIRE_PINNED_ED25519: '1' },
-    d1_databases: [{ ...base.d1_databases[0], database_name: 'clinarc-production' }],
-    r2_buckets: [{ ...base.r2_buckets[0], bucket_name: 'clinarc-signed-rules' }]
+    vars: { ALLOW_LOCAL_PREVIEW_NO_AUTH: '0', REQUIRE_PINNED_ED25519: '1' },
+    d1_databases: [{ ...base.d1_databases[0], database_name: 'clinarc-control-uk' }],
+    r2_buckets: [{ ...base.r2_buckets[0], bucket_name: 'clinarc-signed-rule-packs' }]
   }
 }
 
@@ -98,7 +99,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const production = process.argv.includes('--production')
   const bindDomain = process.argv.includes('--bind-domain')
   const configuration = production
-    ? productionConfiguration(process.env.CLINARC_PRODUCTION_D1_ID, bindDomain)
+    ? productionConfiguration(process.env.CLINARC_PRODUCTION_D1_ID || undefined)
     : stagingConfiguration(process.env.CLINARC_STAGING_D1_ID, bindDomain)
   const dir = resolve(workerRoot, '.wrangler')
   mkdirSync(dir, { recursive: true })
