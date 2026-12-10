@@ -11,6 +11,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { ClinArcMainCoordinator } from '../../src/main/clinarc/ipc-handlers.ts'
+import { TesseractOcrEngine } from '../../src/main/clinarc/ocr/tesseract-engine.ts'
+import { sourceOcrRuntimePaths } from '../../src/main/clinarc/ocr/runtime-paths.ts'
 
 const HEADERS = { 'user-agent': 'clinarc-sample-report/0.1' }
 const NCT_RE = /^NCT\d{8}$/
@@ -20,11 +22,24 @@ function arg(name, fallback) {
   return i >= 0 ? process.argv[i + 1] : fallback
 }
 
-/** Picks the protocol and ICF documents; a combined document can serve both roles. */
+/**
+ * Picks the protocol and ICF documents; a combined document can serve both roles. Sponsors often
+ * post consent addenda next to the main consent form, so addenda and short forms are used only
+ * when nothing else is posted, and otherwise the largest document is taken.
+ */
 export function pickDocuments(largeDocs) {
-  const protocol = largeDocs.find((d) => d.hasProtocol)
-  const icf = largeDocs.find((d) => d.hasIcf)
-  return { protocol, icf }
+  const isPartial = (d) =>
+    /\b(?:addendum|addenda|short form|assent|summary of changes)\b/i.test(
+      `${d.label ?? ''} ${d.filename ?? ''}`
+    )
+  const best = (docs) => {
+    const main = docs.filter((d) => !isPartial(d))
+    return [...(main.length > 0 ? main : docs)].sort((a, b) => (b.size ?? 0) - (a.size ?? 0))[0]
+  }
+  return {
+    protocol: best(largeDocs.filter((d) => d.hasProtocol)),
+    icf: best(largeDocs.filter((d) => d.hasIcf))
+  }
 }
 
 export function documentUrl(nctId, filename) {
@@ -67,11 +82,16 @@ async function main() {
 
   const coordinator = new ClinArcMainCoordinator({
     sessionIndexDir: mkdtempSync(join(tmpdir(), 'clinarc-sample-')),
+    // Offline OCR reads scanned pages; --no-ocr skips it.
+    ocrEngine: process.argv.includes('--no-ocr')
+      ? undefined
+      : new TesseractOcrEngine(sourceOcrRuntimePaths(resolve(import.meta.dirname, '../..'))),
     rulePackPath: resolve(
       import.meta.dirname,
       '../../resources/clinarc-rules/core-consistency-v1.json'
     )
   })
+  await coordinator.prepareOcr({ sources })
   const snapshot = coordinator.runPreCheck({
     sessionId: nctId,
     outputDir: reportDir,

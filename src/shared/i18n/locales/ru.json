@@ -233,6 +233,7 @@
     "Rules updated to v{{version}}.": "Правила обновлены до v{{version}}.",
     "Run pre-check": "Запустить проверку",
     "Running pre-check…": "Идёт проверка…",
+    "Scanned pages are read on this computer. This can take a minute or two.": "Отсканированные страницы распознаются на этом компьютере. Это может занять минуту-другую.",
     "Save": "Сохранить",
     "Save revision": "Сохранить редакцию",
     "Saved revisions": "Сохранённые редакции",

@@ -43,9 +43,13 @@ function median(values: number[]): number {
 }
 
 function markOf(text: string): { mark: string; markers: string[] } | undefined {
-  const t = text.trim()
+  // OCR of a scanned grid often keeps a sliver of the cell border with the mark ("[x]", "|X|").
+  const t = text.trim().replace(/^[[|({]+(?=[Xx✓✔])|(?<=[Xx✓✔])[\]|)}]+$/g, '')
   const plain = t.match(MARK_RE)
   if (plain) return { mark: plain[1], markers: [] }
+  // OCR reads a bold X as "xX" or "XxX", and a smudge after it as punctuation ("X&", "x\"").
+  const ocrMark = t.match(/^([Xx])[Xx]{0,2}[^A-Za-z0-9\s]{0,2}$/)
+  if (ocrMark) return { mark: ocrMark[1], markers: [] }
   const m = t.match(MARK_WITH_SUFFIX_RE)
   return m ? { mark: m[1], markers: m[2].split(',') } : undefined
 }
@@ -189,7 +193,10 @@ function buildGrid(
   for (const line of [...lines].reverse()) {
     if (line.y <= markTop + tableFont * 0.45) continue
     if (line.y - lastY > lineHeight * 2.2) break
-    if (line.spans.some((s) => s.fontSize > tableFont * 1.2)) break
+    // A larger font marks a heading above the table. OCR font sizes are estimates from line
+    // heights, so a scanned header row needs more slack before it counts as a heading.
+    const headingRatio = line.spans.some((s) => s.fromOcr) ? 1.45 : 1.2
+    if (line.spans.some((s) => s.fontSize > tableFont * headingRatio)) break
     headerLines.push(line)
     lastY = line.y
   }

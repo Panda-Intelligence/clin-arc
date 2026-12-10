@@ -116,7 +116,11 @@ export function SourceSetup({
           <Play aria-hidden="true" />
           {running ? t('Running pre-check…') : t('Run pre-check')}
         </Button>
-        {disabledReason ? (
+        {running ? (
+          <p className="text-sm text-muted-foreground" role="status">
+            {t('Scanned pages are read on this computer. This can take a minute or two.')}
+          </p>
+        ) : disabledReason ? (
           <p className="text-sm text-muted-foreground">{disabledReason}</p>
         ) : !hasSource ? (
           <p className="text-sm text-muted-foreground">{t('Add at least one document.')}</p>

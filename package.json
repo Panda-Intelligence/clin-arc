@@ -12,8 +12,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "electron-vite dev",
-    "build": "npm run typecheck && electron-vite build",
+    "dev": "node scripts/build-ocr-runtime.mjs && electron-vite dev",
+    "build": "npm run typecheck && electron-vite build && node scripts/build-ocr-runtime.mjs",
     "start": "electron-vite preview",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
@@ -26,10 +26,10 @@
     "check": "npm run typecheck && npm run lint && npm test",
     "clinarc:audit-offline": "node scripts/clinarc-offline-and-package-audit.mjs",
     "clinarc:blind-eval": "node scripts/clinarc-run-blind-eval.mjs",
-    "pack:mac": "electron-vite build && electron-builder --mac --config electron-builder.yml",
-    "pack:win": "electron-vite build && electron-builder --win --config electron-builder.yml",
-    "pack:linux": "electron-vite build && electron-builder --linux --config electron-builder.yml",
-    "pack:dir": "electron-vite build && electron-builder --dir --config electron-builder.yml"
+    "pack:mac": "electron-vite build && node scripts/build-ocr-runtime.mjs && electron-builder --mac --config electron-builder.yml",
+    "pack:win": "electron-vite build && node scripts/build-ocr-runtime.mjs && electron-builder --win --config electron-builder.yml",
+    "pack:linux": "electron-vite build && node scripts/build-ocr-runtime.mjs && electron-builder --linux --config electron-builder.yml",
+    "pack:dir": "electron-vite build && node scripts/build-ocr-runtime.mjs && electron-builder --dir --config electron-builder.yml"
   },
   "devDependencies": {
     "@electron-toolkit/eslint-config-prettier": "^3.0.0",
@@ -48,6 +48,7 @@
     "electron": "^43.8.1",
     "electron-builder": "^26.0.12",
     "electron-vite": "^5.0.0",
+    "esbuild": "^0.25.12",
     "eslint": "^9.39.1",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.0.1",
@@ -74,5 +75,10 @@
     "esbuild@0.25.12": true,
     "esbuild@0.28.2": true
   },
-  "homepage": "https://clinarc.io"
+  "homepage": "https://clinarc.io",
+  "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
+    "jpeg-js": "^0.4.4",
+    "tesseract.js": "^7.0.0"
+  }
 }

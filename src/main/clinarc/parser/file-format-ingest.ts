@@ -9,7 +9,11 @@ import {
   type RawTablePageSlice
 } from './document-parser.ts'
 import { readZipArchiveEntries, unescapeXml } from './ooxml-zip.ts'
-import { parsePdfBufferWithLayout, type OfflineOcrPageProvider } from './pdf-flate-layout-parser.ts'
+import {
+  parsePdfBufferWithLayout,
+  type OcrPageText,
+  type OfflineOcrPageProvider
+} from './pdf-flate-layout-parser.ts'
 
 // Real multi-format clinical file adapter (.docx, .xlsx, .csv/.tsv, .md/.txt, .pdf)
 // Produces both structured Fact IR (with PDF [xMin,yMin,xMax,yMax] bboxes & cross-page tables)
@@ -256,6 +260,8 @@ export function ingestClinicalFileWithPreview(options: {
   versionId: string
   filePath: string
   ocrProvider?: OfflineOcrPageProvider
+  /** Text recognised on the PDF's scanned pages by offline OCR, by page number. */
+  ocrPages?: ReadonlyMap<number, OcrPageText>
   extraSynonyms?: Readonly<Record<string, readonly string[]>>
 }): {
   readonly ir: DocumentFactIrBundle
@@ -277,7 +283,10 @@ export function ingestClinicalFileWithPreview(options: {
     const parsed = parseXlsxBuffer(rawBuf)
     tables = parsed.tables
   } else if (ext === '.pdf') {
-    const parsed = parsePdfBufferWithLayout(rawBuf, { ocrProvider: options.ocrProvider })
+    const parsed = parsePdfBufferWithLayout(rawBuf, {
+      ocrProvider: options.ocrProvider,
+      ocrPages: options.ocrPages
+    })
     sections = parsed.sections
     tables = parsed.tables
   } else {

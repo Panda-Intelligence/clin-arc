@@ -31,6 +31,10 @@ files:
   - '!node_modules/**'
 
 extraResources:
+  # Offline OCR runtime (worker bundle, tesseract.js WASM core, English data); see
+  # scripts/build-ocr-runtime.mjs.
+  - from: out/ocr
+    to: ocr
   - from: resources/clinarc-rules/core-consistency-v1.json
     to: clinarc-rules/core-consistency-v1.json
   - from: LICENSE

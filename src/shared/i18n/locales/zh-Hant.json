@@ -227,6 +227,7 @@
     "Rules updated to v{{version}}.": "規則已更新至 v{{version}}。",
     "Run pre-check": "執行預審",
     "Running pre-check…": "正在預審…",
+    "Scanned pages are read on this computer. This can take a minute or two.": "掃描頁面會在這台電腦上辨識，可能需要一、兩分鐘。",
     "Save": "儲存",
     "Save revision": "儲存版本",
     "Saved revisions": "已儲存的版本",
