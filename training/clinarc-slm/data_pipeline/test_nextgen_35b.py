@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Unit tests for ClinArc Next-Gen v2 35B training data, rewards, red-team gate, and HA orchestrator."""
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import unittest
+
+SLM_ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SLM_ROOT / "data_pipeline"))
+sys.path.insert(0, str(SLM_ROOT / "orchestration"))
+
+import clinarc_nextgen_data_and_rewards as ng
+import orchestrator_35b_ha as orch
+
+
+class TestLicenseLedgerEnforcement(unittest.TestCase):
+    def test_real_ledger_drops_track_a_and_keeps_cleared_tracks(self) -> None:
+        policy = ng.load_license_ledger_policy()
+        self.assertFalse(policy["tracks"]["A"])
+        self.assertTrue(policy["tracks"]["C"])
+        self.assertTrue(policy["tracks"]["D"])
+        self.assertTrue(policy["tracks"]["M2"])
+        self.assertTrue(policy["tracks"]["M3"])
+
+        rows = [
+            {"studyId": "NCT04567890", "task": "CONFLICT"},
+            {"studyId": "PMC10987654", "task": "CONFLICT"},
+            {"studyId": "ISRCTN12345678", "task": "CLEAN_NEGATIVE"},
+            {"studyId": "TRIALPANORAMA-42", "task": "TRACK_M2"},
+            {"studyId": "MEDQA-101", "task": "TRACK_M3"},
+            {"studyId": "BIOMED-CS-001", "task": "BIOMED"},
+        ]
+        kept, stats = ng.filter_rows_by_license_ledger(rows, policy, strict=True)
+        kept_ids = [r["studyId"] for r in kept]
+        self.assertNotIn("NCT04567890", kept_ids)
+        self.assertEqual(stats.get("dropped_A"), 1)
+        self.assertEqual(len(kept), 5)
+
+
+class TestNextGenBiomedAndScopeData(unittest.TestCase):
+    def test_examples_align_with_production_contract_and_no_repeated_filler(self) -> None:
+        inv = ng.load_biomedical_invariants()
+        examples = ng.build_nextgen_biomed_and_scope_examples(
+            invariants=inv,
+            seed=20261210,
+            count_per_category=8,
+            real_background_snippets=[
+                "Section 4.1 Study Design: Randomized, double-blind, placebo-controlled Phase 3 study.",
+                "Section 7.2 PK Sampling: Pre-dose trough plasma samples collected on Cycle 1 Day 1 and Cycle 2 Day 1.",
+            ],
+        )
+        self.assertGreaterEqual(len(examples), 40)
+        for ex in examples:
+            msgs = ex["messages"]
+            self.assertEqual(len(msgs), 3)
+            user_text = msgs[1]["content"]
+            asst_obj = json.loads(msgs[2]["content"])
+            self.assertIn("status", asst_obj)
+            self.assertIn("ruleId", asst_obj)
+            self.assertIn("[LEFT_EXCERPT]", user_text)
+            self.assertIn("[RIGHT_EXCERPT]", user_text)
+            # Ensure no artificial repeated boilerplate padding like 10x identical filler paragraphs
+            self.assertLess(user_text.count("Standard GCP compliance boilerplate"), 2)
+
+
+class TestAntiRewardHackingScorer(unittest.TestCase):
+    def test_penalizes_wrong_rule_id_and_swapped_quotes(self) -> None:
+        src = "[LEFT_EXCERPT]\nSerum creatinine <= 1.5 mg/dL required.\n[RIGHT_EXCERPT]\nSerum creatinine <= 2.5 mg/dL permitted."
+        good = json.dumps({
+            "ruleId": "CA-ELIGIBILITY-005",
+            "status": "CONFLICT",
+            "leftQuote": "Serum creatinine <= 1.5 mg/dL required.",
+            "rightQuote": "Serum creatinine <= 2.5 mg/dL permitted.",
+            "rationale": "Threshold mismatch between protocol sections.",
+        })
+        wrong_rule = json.dumps({
+            "ruleId": "CA-TIMING-002",
+            "status": "CONFLICT",
+            "leftQuote": "Serum creatinine <= 1.5 mg/dL required.",
+            "rightQuote": "Serum creatinine <= 2.5 mg/dL permitted.",
+            "rationale": "Wrong rule ID.",
+        })
+        swapped_quotes = json.dumps({
+            "ruleId": "CA-ELIGIBILITY-005",
+            "status": "CONFLICT",
+            "leftQuote": "Serum creatinine <= 2.5 mg/dL permitted.",
+            "rightQuote": "Serum creatinine <= 1.5 mg/dL required.",
+            "rationale": "Swapped side quotes.",
+        })
+        s_good = ng.score_nextgen_enterprise_completion(good, src, "TRISTATE", "CONFLICT", expected_rule_id="CA-ELIGIBILITY-005")
+        s_wrong_rule = ng.score_nextgen_enterprise_completion(wrong_rule, src, "TRISTATE", "CONFLICT", expected_rule_id="CA-ELIGIBILITY-005")
+        s_swapped = ng.score_nextgen_enterprise_completion(swapped_quotes, src, "TRISTATE", "CONFLICT", expected_rule_id="CA-ELIGIBILITY-005")
+        self.assertGreater(s_good, 6.0)
+        self.assertLess(s_wrong_rule, s_good - 2.0)
+        self.assertLess(s_swapped, s_good - 4.0)
+
+    def test_hard_commonsense_fp_and_degraded_penalties(self) -> None:
+        src = "[LEFT_EXCERPT]\nCohort enrolls exclusively cisgender males.\n[RIGHT_EXCERPT]\nFemales of childbearing potential require monthly pregnancy testing."
+        fp_pred = json.dumps({
+            "ruleId": "CA-ELIGIBILITY-005",
+            "status": "CONFLICT",
+            "leftQuote": "Cohort enrolls exclusively cisgender males.",
+            "rightQuote": "Females of childbearing potential require monthly pregnancy testing.",
+            "rationale": "False positive.",
+        })
+        score_fp = ng.score_nextgen_enterprise_completion(
+            fp_pred, src, "TRISTATE", "NO_CONFLICT", expected_rule_id="CA-ELIGIBILITY-005", commonsense_sensitive=True
+        )
+        self.assertLessEqual(score_fp, -5.0)
+
+        deg_pred = json.dumps({
+            "ruleId": "CA-SAFETY-009",
+            "status": "CONFLICT",
+            "leftQuote": "Cohort enrolls exclusively cisgender males.",
+            "rightQuote": "Females of childbearing potential require monthly pregnancy testing.",
+        })
+        score_deg = ng.score_nextgen_enterprise_completion(
+            deg_pred, src, "TRISTATE", "INSUFFICIENT_EVIDENCE", is_degraded=True
+        )
+        self.assertLessEqual(score_deg, -5.0)
+
+    def test_usdm_and_omop_exact_value_verification(self) -> None:
+        expected_usdm = {
+            "usdmVersion": "4.0.0",
+            "studyTitle": "Real Study",
+            "arms": [{"name": "Drug A"}],
+            "encounters": [{"label": "D1", "isoTiming": "P0D", "windowLowerDays": -3}],
+            "eligibility": [{"value": 18, "operator": ">="}],
+        }
+        fake_usdm = json.dumps({
+            "usdmVersion": "4.0.0",
+            "studyTitle": "Hallucinated Study",
+            "arms": [{"name": "Drug A"}],
+            "encounters": [{"label": "D1", "isoTiming": "P0D", "windowLowerDays": -99}],
+            "eligibility": [{"value": 65, "operator": "<"}],
+        })
+        self.assertGreater(
+            ng.score_nextgen_enterprise_completion(json.dumps(expected_usdm), "src", "USDM_V4", "USDM_V4", expected_json=expected_usdm),
+            5.0,
+        )
+        self.assertLess(
+            ng.score_nextgen_enterprise_completion(fake_usdm, "src", "USDM_V4", "USDM_V4", expected_json=expected_usdm),
+            0.0,
+        )
+
+
+class TestHardGrpoFilterAndRedTeamGate(unittest.TestCase):
+    def test_filter_hard_grpo_prioritizes_boundary_over_trivial(self) -> None:
+        cands = [{"id": f"c{i}"} for i in range(6)]
+        pass_rates = [1.0, 0.5, 1.0, 0.0, 0.25, 1.0]
+        selected = ng.filter_hard_grpo_candidates(cands, pass_rates=pass_rates, target_count=3)
+        self.assertEqual([c["id"] for c in selected], ["c1", "c4", "c3"])
+
+    def test_redteam_gate_passes_perfect_and_blocks_commonsense_fp_or_base_regression(self) -> None:
+        cases = ng.build_independent_redteam_eval_set()
+        self.assertGreaterEqual(len(cases), 16)
+        perfect_preds = [
+            json.dumps({
+                "ruleId": c["expected_rule_id"],
+                "status": c["expected_status"],
+                "leftQuote": c["left_excerpt"][:48],
+                "rightQuote": c["right_excerpt"][:48],
+                "rationale": "Verified.",
+            })
+            for c in cases
+        ]
+        ft_rep = ng.evaluate_redteam_predictions(cases, perfect_preds, latencies_sec=[0.8] * len(cases))
+        self.assertIsNotNone(ft_rep["clean_false_positive_rate"])
+        self.assertEqual(ft_rep["clean_false_positive_rate"], 0.0)
+        self.assertEqual(ft_rep["commonsense_violation_rate"], 0.0)
+        passed, failures = ng.check_promotion_gate(ft_rep, base_redteam_report=ft_rep)
+        self.assertTrue(passed, failures)
+
+        # Flip one commonsense_clean case to CONFLICT -> must fail gate
+        bad_preds = list(perfect_preds)
+        for idx, c in enumerate(cases):
+            if c["category"] == "commonsense_clean":
+                bad_preds[idx] = json.dumps({
+                    "ruleId": c["expected_rule_id"],
+                    "status": "CONFLICT",
+                    "leftQuote": c["left_excerpt"][:48],
+                    "rightQuote": c["right_excerpt"][:48],
+                })
+                break
+        bad_rep = ng.evaluate_redteam_predictions(cases, bad_preds)
+        passed_bad, failures_bad = ng.check_promotion_gate(bad_rep, base_redteam_report=ft_rep)
+        self.assertFalse(passed_bad)
+        self.assertTrue(len(failures_bad) >= 1)
+
+
+class TestOrchestratorNextGenControls(unittest.TestCase):
+    def test_parse_gpu_specs_and_cli_flags(self) -> None:
+        specs = orch.parse_gpu_specs("G4,H100,A100")
+        self.assertEqual(specs, [["--gpu", "G4"], ["--gpu", "H100"], ["--gpu", "A100", "--high-mem"]])
+        self.assertTrue(orch.is_allowed_hardware_line("clinarc-35b | Hardware: A100 | Shape: High-RAM"))
+        self.assertFalse(orch.is_allowed_hardware_line("clinarc-35b | Hardware: A100 | Shape: Standard"))
+
+        args = orch.parse_args(["--gpu-specs", "G4,H100,A100", "--retain-on-done", "--queue-nextgen-v2", "--silence-timeout", "90"])
+        self.assertTrue(args.retain_on_done)
+        self.assertTrue(args.queue_nextgen_v2)
+        self.assertEqual(args.mode, "v1")
+        self.assertEqual(args.silence_timeout, 90.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

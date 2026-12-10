@@ -140,6 +140,27 @@ _EMERGENCY_SHUTDOWN_SIGNAL: int | None = None
 _PAR_TOK: Any = None
 _PAR_MAX_LEN: int = 4096
 
+import sys
+_DATA_PIPELINE_DIR = pathlib.Path(__file__).resolve().parent
+if str(_DATA_PIPELINE_DIR) not in sys.path:
+    sys.path.insert(0, str(_DATA_PIPELINE_DIR))
+try:
+    from clinarc_nextgen_data_and_rewards import (
+        build_independent_redteam_eval_set,
+        build_nextgen_biomed_and_scope_examples,
+        check_promotion_gate,
+        evaluate_redteam_predictions,
+        filter_hard_grpo_candidates,
+        filter_rows_by_license_ledger,
+        load_biomedical_invariants,
+        load_cleared_hf_biomed_supplements,
+        load_license_ledger_policy,
+        score_nextgen_enterprise_completion,
+    )
+    _HAS_NEXTGEN_V2 = True
+except ImportError:
+    _HAS_NEXTGEN_V2 = False
+
 
 def _handle_termination_signal(signum: int, _frame: Any) -> None:
     global _EMERGENCY_SHUTDOWN_SIGNAL
@@ -466,11 +487,13 @@ class AsyncCheckpointBackupManager:
         repo_id: str,
         staging_root: pathlib.Path,
         milestone_steps: int = 500,
+        run_tag: str | None = None,
     ) -> None:
         self.api = api
         self.repo_id = repo_id
         self.staging_root = staging_root
         self.milestone_steps = milestone_steps
+        self.run_tag = run_tag.strip() if run_tag else None
         self.staging_root.mkdir(parents=True, exist_ok=True)
         self.executor = cf.ThreadPoolExecutor(max_workers=1, thread_name_prefix="clinarc-ckpt-sync")
         self.futures: list[cf.Future[None]] = []
@@ -560,39 +583,60 @@ class AsyncCheckpointBackupManager:
         stage_dir = self.staging_root / f"{phase.lower()}-step-{step:05d}-{int(time.time())}"
         self._stage_directory(ckpt_dir, stage_dir, full_state=is_milestone)
 
+        latest_path = (
+            f"checkpoints/{self.run_tag}/{phase.lower()}-latest"
+            if self.run_tag
+            else "latest-checkpoint"
+        )
+        best_path = (
+            f"checkpoints/{self.run_tag}/best-loss-checkpoint"
+            if self.run_tag
+            else "best-loss-checkpoint"
+        )
+        milestone_path = (
+            f"checkpoints/{self.run_tag}/milestones/{phase.lower()}-step-{step:05d}"
+            if self.run_tag
+            else f"milestones/{phase.lower()}-step-{step:05d}"
+        )
+        r2_tag = (
+            f"{self.run_tag}-{phase.lower()}-step-{step:05d}"
+            if self.run_tag
+            else f"{phase.lower()}-step-{step:05d}"
+        )
+
         def _bg_upload() -> None:
             try:
                 self.api.upload_folder(
                     folder_path=str(stage_dir),
-                    path_in_repo="latest-checkpoint",
+                    path_in_repo=latest_path,
                     repo_id=self.repo_id,
                     repo_type="model",
                     commit_message=f"[{phase}] Async sync step {step} ({heartbeat['elapsed_hours']}h, full={is_milestone})",
                 )
-                log(f"[Backup HF] Synced step {step} -> {self.repo_id}/latest-checkpoint (full_state={is_milestone})")
+                log(f"[Backup HF] Synced step {step} -> {self.repo_id}/{latest_path} (full_state={is_milestone})")
 
                 if is_new_best:
                     best_stage = self.staging_root / f"best-{step:05d}"
                     self._stage_directory(stage_dir, best_stage, full_state=False)
                     self.api.upload_folder(
                         folder_path=str(best_stage),
-                        path_in_repo="best-loss-checkpoint",
+                        path_in_repo=best_path,
                         repo_id=self.repo_id,
                         repo_type="model",
                         commit_message=f"[{phase}] New best loss {loss:.4f} at step {step}",
                     )
                     shutil.rmtree(best_stage, ignore_errors=True)
-                    log(f"[Backup HF] Updated best-loss-checkpoint (loss={loss:.4f} @ step {step})")
+                    log(f"[Backup HF] Updated {best_path} (loss={loss:.4f} @ step {step})")
 
                 if is_milestone:
                     self.api.upload_folder(
                         folder_path=str(stage_dir),
-                        path_in_repo=f"milestones/{phase.lower()}-step-{step:05d}",
+                        path_in_repo=milestone_path,
                         repo_id=self.repo_id,
                         repo_type="model",
                         commit_message=f"[{phase}] Milestone archive step {step}",
                     )
-                    self._mirror_to_r2_if_configured(stage_dir, f"{phase.lower()}-step-{step:05d}")
+                    self._mirror_to_r2_if_configured(stage_dir, r2_tag)
             except Exception as exc:
                 log(f"[Backup Async] Non-fatal upload warning at step {step}: {exc}")
             finally:
@@ -613,31 +657,34 @@ def try_pull_remote_checkpoint_for_resume(
     model_out_repo: str,
     hf_token: str,
     sft_out: pathlib.Path,
+    remote_subpath: str = "latest-checkpoint",
+    expected_phase: str = "SFT",
 ) -> str | None:
     try:
         from huggingface_hub import snapshot_download
 
+        sub = remote_subpath.strip("/")
         info = api.model_info(model_out_repo)
         siblings = {s.rfilename for s in (info.siblings or [])}
-        if "latest-checkpoint/trainer_state.json" not in siblings or "latest-checkpoint/optimizer.pt" not in siblings:
+        if f"{sub}/trainer_state.json" not in siblings or f"{sub}/optimizer.pt" not in siblings:
             return None
 
         dl_root = pathlib.Path(
             snapshot_download(
                 repo_id=model_out_repo,
                 repo_type="model",
-                allow_patterns=["latest-checkpoint/*"],
+                allow_patterns=[f"{sub}/*"],
                 local_dir=str(sft_out / "_remote_resume"),
                 token=hf_token,
             )
-        ) / "latest-checkpoint"
+        ) / sub
         hb_path = dl_root / "training_heartbeat.json"
         if hb_path.exists():
             try:
                 hb = json.loads(hb_path.read_text(encoding="utf-8"))
                 hb_phase = str(hb.get("phase", "")).upper()
-                if hb_phase and hb_phase != "SFT":
-                    log(f"Remote latest-checkpoint is from phase={hb_phase} (not SFT); starting fresh SFT run instead of resuming.")
+                if hb_phase and hb_phase != expected_phase.upper():
+                    log(f"Remote {sub} is from phase={hb_phase} (not {expected_phase}); starting fresh run instead of resuming.")
                     return None
             except Exception:
                 pass
@@ -649,7 +696,7 @@ def try_pull_remote_checkpoint_for_resume(
         if target_ckpt.exists():
             shutil.rmtree(target_ckpt)
         shutil.move(str(dl_root), str(target_ckpt))
-        log(f"Pulled remote resumable checkpoint-{step} from {model_out_repo}/latest-checkpoint!")
+        log(f"Pulled remote resumable checkpoint-{step} from {model_out_repo}/{sub}!")
         return str(target_ckpt)
     except Exception as exc:
         log(f"No remote full-state checkpoint to pull ({exc}).")
@@ -1393,6 +1440,401 @@ def run_enterprise_5pillar_eval(model: Any, tok: Any) -> dict[str, Any]:
     }
 
 
+
+def prepare_nextgen_v2_splits_on_disk(
+    dataset_repo: str,
+    base_model: str,
+    hf_token: str,
+    work_dir: pathlib.Path,
+    max_train_rows: int,
+    max_seq_length: int,
+    grpo_rows: int,
+    strict_license_ledger: bool = True,
+) -> tuple[pathlib.Path, pathlib.Path, list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """
+    Next-Gen v2 cleared training split builder:
+      1. Enforces `docs/clinarc/license-ledger.json` (`canTrain == PERMITTED`), filtering out Track A `NCT*` rows when strict.
+      2. Merges cleared Track C/D/M1 core rows with Track M2 (TrialPanorama Apache-2.0) and Track M3 (MedQA/PubMedQA MIT) anti-forgetting data.
+      3. Injects ontology-backed biomedical commonsense, scope disambiguation, production [LEFT_EXCERPT]/[RIGHT_EXCERPT] contracts,
+         and realistic multi-section long-context examples (zero repeated filler).
+      4. Emits dedicated train + real validation JSONL splits, rich GRPO pool (with expected_rule_id & expected_json), and cleared blind holdout.
+    """
+    if not _HAS_NEXTGEN_V2:
+        raise RuntimeError("clinarc_nextgen_data_and_rewards.py is required for --nextgen-v2 mode.")
+
+    from datasets import load_dataset
+    from transformers import AutoTokenizer
+
+    ledger_policy = load_license_ledger_policy()
+    invariants = load_biomedical_invariants()
+    log(
+        f"[NextGen v2] Loaded license ledger ({ledger_policy.get('ledger_path')}, "
+        f"strict={strict_license_ledger}) | tracks={ledger_policy.get('tracks')}"
+    )
+
+    train_jsonl = work_dir / "sft_v2_tokenized_train.jsonl"
+    val_jsonl = work_dir / "sft_v2_tokenized_val.jsonl"
+    grpo_json = work_dir / "grpo_v2_pool.json"
+    blind_json = work_dir / "blind_v2_eval_rows.json"
+    manifest_json = work_dir / "nextgen_v2_data_manifest.json"
+
+    if train_jsonl.exists() and val_jsonl.exists() and grpo_json.exists() and blind_json.exists() and manifest_json.exists():
+        log(f"[NextGen v2] Reusing cached tokenized splits in {work_dir}")
+        return (
+            train_jsonl,
+            val_jsonl,
+            json.loads(grpo_json.read_text(encoding="utf-8")),
+            json.loads(blind_json.read_text(encoding="utf-8")),
+            json.loads(manifest_json.read_text(encoding="utf-8")),
+        )
+
+    tok = AutoTokenizer.from_pretrained(base_model, token=hf_token, trust_remote_code=True)
+    raw_ds = load_dataset(dataset_repo, token=hf_token)
+
+    raw_train = list(raw_ds["train"])
+    raw_val = list(raw_ds["val"]) if "val" in raw_ds else []
+    raw_blind = list(raw_ds["blind_test"]) if "blind_test" in raw_ds else []
+
+    cleared_train, train_ledger_stats = filter_rows_by_license_ledger(raw_train, ledger_policy, strict=strict_license_ledger)
+    cleared_val, val_ledger_stats = filter_rows_by_license_ledger(raw_val, ledger_policy, strict=strict_license_ledger)
+    cleared_blind, blind_ledger_stats = filter_rows_by_license_ledger(raw_blind, ledger_policy, strict=strict_license_ledger)
+    log(
+        f"[NextGen v2] Ledger filter on {dataset_repo}: "
+        f"train {len(raw_train)}->{len(cleared_train)} ({train_ledger_stats}), "
+        f"val {len(raw_val)}->{len(cleared_val)}, blind {len(raw_blind)}->{len(cleared_blind)}"
+    )
+
+    # Anti-forgetting cleared Track M2 (TrialPanorama) & Track M3 (MedQA/PubMedQA MIT)
+    m23_train, m23_val, m23_stats = load_cleared_hf_biomed_supplements(
+        ledger_policy=ledger_policy,
+        hf_token=hf_token,
+        max_trialpanorama=2400,
+        max_medqa=1600,
+        max_pubmedqa=1400,
+        seed=20261210,
+    )
+    log(f"[NextGen v2] Loaded cleared HF biomed supplements: train={len(m23_train)}, val={len(m23_val)}, stats={m23_stats}")
+
+    # Harvest authentic cleared clinical excerpts for realistic multi-section long-context synthesis
+    real_bg_snippets: list[str] = []
+    for row in (m23_train[:400] + cleared_train[:400]):
+        msgs = row.get("messages") or []
+        if len(msgs) >= 2:
+            u = str(msgs[1].get("content") or "").strip()
+            if 240 <= len(u) <= 2200:
+                real_bg_snippets.append(u[:1400])
+        if len(real_bg_snippets) >= 200:
+            break
+
+    # Ontology-backed biomedical commonsense + scope disambiguation + production contract + realistic long-context
+    biomed_all = build_nextgen_biomed_and_scope_examples(
+        invariants=invariants,
+        seed=20261210,
+        count_per_category=260,
+        real_background_snippets=real_bg_snippets or None,
+    )
+    rng = random.Random(20261210)
+    rng.shuffle(biomed_all)
+    n_biomed_val = max(60, len(biomed_all) // 10)
+    biomed_val = biomed_all[:n_biomed_val]
+    biomed_train = biomed_all[n_biomed_val:]
+
+    # Combine cleared core + M2/M3 anti-forgetting + Next-Gen biomed/scope curriculum
+    core_budget = max(4000, max_train_rows - len(m23_train) - len(biomed_train))
+    sampled_core = stratified_sample_sft(cleared_train, core_budget, seed=20261210) if cleared_train else []
+    combined_train = sampled_core + m23_train + biomed_train
+    rng.shuffle(combined_train)
+
+    combined_val = (cleared_val[:400] if cleared_val else []) + m23_val[:120] + biomed_val[:120]
+    rng.shuffle(combined_val)
+    if len(combined_val) < 64:
+        # Guarantee a real non-empty validation split
+        take = min(128, max(32, len(combined_train) // 20))
+        combined_val = combined_train[:take]
+        combined_train = combined_train[take:]
+
+    def _encode_rows_to_jsonl(rows: list[dict[str, Any]], out_path: pathlib.Path, label: str) -> int:
+        n_workers = min(8, max(2, (os.cpu_count() or 4) // 2))
+        chunk_size = max(64, len(rows) // (n_workers * 4) + 1)
+        chunks = [rows[i : i + chunk_size] for i in range(0, len(rows), chunk_size)]
+        kept_count = 0
+        skipped_count = 0
+        with out_path.open("w", encoding="utf-8") as fh:
+            if len(rows) < 256:
+                for row in rows:
+                    msgs = row["messages"]
+                    full_ids = encode_chat_ids(tok, msgs, add_generation_prompt=False)
+                    prompt_ids = encode_chat_ids(tok, msgs[:-1], add_generation_prompt=True)
+                    if len(full_ids) > max_seq_length or len(prompt_ids) >= len(full_ids):
+                        skipped_count += 1
+                        continue
+                    labels = [-100] * len(prompt_ids) + full_ids[len(prompt_ids) :]
+                    fh.write(
+                        json.dumps(
+                            {
+                                "input_ids": full_ids,
+                                "attention_mask": [1] * len(full_ids),
+                                "labels": labels,
+                            }
+                        )
+                        + "\n"
+                    )
+                    kept_count += 1
+            else:
+                with mp.Pool(
+                    processes=n_workers,
+                    initializer=_init_par_tok,
+                    initargs=(base_model, hf_token, max_seq_length),
+                ) as pool:
+                    for lines_out, sk in pool.imap_unordered(_par_encode_chunk, chunks):
+                        skipped_count += sk
+                        for ln in lines_out:
+                            fh.write(ln)
+                        kept_count += len(lines_out)
+        log(f"[NextGen v2] Tokenized {label}: kept={kept_count}, skipped={skipped_count} -> {out_path.name}")
+        return kept_count
+
+    n_train_tok = _encode_rows_to_jsonl(combined_train, train_jsonl, "train")
+    n_val_tok = _encode_rows_to_jsonl(combined_val, val_jsonl, "val")
+
+    # Build rich GRPO pool with expected_rule_id and expected_json for anti-reward-hacking scoring
+    grpo_candidates: list[dict[str, Any]] = []
+    biomed_grpo_src = build_nextgen_biomed_and_scope_examples(
+        invariants=invariants,
+        seed=20269999,
+        count_per_category=45,
+        real_background_snippets=real_bg_snippets or None,
+    )
+    for ex in biomed_grpo_src:
+        msgs = ex["messages"]
+        try:
+            tgt = json.loads(msgs[2]["content"])
+        except Exception:
+            continue
+        tname = str(ex.get("task", ""))
+        mode = "USDM_V4" if "USDM" in tname else ("OMOP_CDM" if "OMOP" in tname else "TRISTATE")
+        grpo_candidates.append(
+            {
+                "prompt": render_chat_text(tok, msgs[:2], add_generation_prompt=True),
+                "source_text": msgs[1]["content"],
+                "mode": mode,
+                "expected_status": str(tgt.get("status", mode)),
+                "expected_rule_id": str(tgt.get("ruleId") or ""),
+                "expected_json": json.dumps(tgt, ensure_ascii=False),
+                "is_degraded": str(tgt.get("status", "")) == "PARSE_DEGRADED",
+                "commonsense_sensitive": bool(ex.get("commonsense_sensitive", "COMMONSENSE" in tname or "SCOPE" in tname)),
+            }
+        )
+
+    for row in cleared_train:
+        if len(grpo_candidates) >= grpo_rows * 3:
+            break
+        if row.get("task") in {"CONFLICT", "CLEAN_NEGATIVE", "AMBIGUOUS", "PARSE_DEGRADED"}:
+            msgs = row["messages"]
+            if len(encode_chat_ids(tok, msgs[:2], add_generation_prompt=True)) > min(3584, max_seq_length - 512):
+                continue
+            try:
+                tgt = json.loads(msgs[2]["content"])
+            except Exception:
+                continue
+            grpo_candidates.append(
+                {
+                    "prompt": render_chat_text(tok, msgs[:2], add_generation_prompt=True),
+                    "source_text": msgs[1]["content"],
+                    "mode": "TRISTATE",
+                    "expected_status": str(tgt.get("status", "CLEAN")),
+                    "expected_rule_id": str(tgt.get("ruleId") or ""),
+                    "expected_json": json.dumps(tgt, ensure_ascii=False),
+                    "is_degraded": row.get("task") == "PARSE_DEGRADED",
+                    "commonsense_sensitive": False,
+                }
+            )
+
+    rng.shuffle(grpo_candidates)
+    grpo_pool = grpo_candidates[: max(grpo_rows * 2, 320)]
+    grpo_json.write_text(json.dumps(grpo_pool), encoding="utf-8")
+
+    blind_out = cleared_blind if cleared_blind else [
+        {"task": ex.get("task", "BIOMED"), "messages": ex["messages"]} for ex in biomed_val[:80]
+    ]
+    blind_json.write_text(json.dumps(blind_out[:120]), encoding="utf-8")
+
+    manifest = {
+        "schema": "clinarc-nextgen-v2-data-manifest",
+        "dataset_repo": dataset_repo,
+        "strict_license_ledger": strict_license_ledger,
+        "ledger_sha256": ledger_policy.get("ledger_sha256"),
+        "ledger_tracks": ledger_policy.get("tracks"),
+        "invariants_version": invariants.get("invariantsVersion"),
+        "train_ledger_stats": train_ledger_stats,
+        "val_ledger_stats": val_ledger_stats,
+        "blind_ledger_stats": blind_ledger_stats,
+        "m23_stats": m23_stats,
+        "tokenized_train_rows": n_train_tok,
+        "tokenized_val_rows": n_val_tok,
+        "grpo_candidate_rows": len(grpo_pool),
+        "blind_eval_rows": len(blind_out[:120]),
+    }
+    manifest_json.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return train_jsonl, val_jsonl, grpo_pool, blind_out[:120], manifest
+
+
+def _parse_expected_json_arg(val: Any) -> dict[str, Any] | None:
+    if isinstance(val, dict):
+        return val
+    if isinstance(val, str) and val.strip():
+        try:
+            obj = json.loads(val)
+            return obj if isinstance(obj, dict) else None
+        except Exception:
+            return None
+    return None
+
+
+def nextgen_enterprise_reward(
+    completions,
+    source_text,
+    mode,
+    expected_status,
+    is_degraded,
+    expected_rule_id=None,
+    expected_json=None,
+    commonsense_sensitive=None,
+    **kwargs,
+):
+    """Anti-reward-hacking GRPO reward wrapper for Next-Gen v2."""
+    rewards: list[float] = []
+    n = len(completions)
+    rule_ids = expected_rule_id if expected_rule_id is not None else [None] * n
+    exp_jsons = expected_json if expected_json is not None else [None] * n
+    cs_flags = commonsense_sensitive if commonsense_sensitive is not None else [False] * n
+    for comp, src, md, exp, deg, rid, ej, cs in zip(
+        completions, source_text, mode, expected_status, is_degraded, rule_ids, exp_jsons, cs_flags
+    ):
+        text = comp if isinstance(comp, str) else (comp[0]["content"] if isinstance(comp, list) and comp else str(comp))
+        score = score_nextgen_enterprise_completion(
+            completion=text,
+            source_text=src,
+            mode=md,
+            expected_status=exp,
+            is_degraded=bool(deg),
+            expected_rule_id=rid or None,
+            expected_json=_parse_expected_json_arg(ej),
+            commonsense_sensitive=bool(cs),
+        )
+        rewards.append(float(score))
+    return rewards
+
+
+def prefilter_hard_grpo_with_sft_model(
+    model: Any,
+    tok: Any,
+    grpo_candidates: list[dict[str, Any]],
+    max_keep: int = 240,
+    max_scan: int = 320,
+) -> list[dict[str, Any]]:
+    """
+    Runs fast 1-pass greedy inference with the post-SFT model to filter out trivial 100%-pass
+    GRPO candidates (preventing 80% zero-variance GRPO steps).
+    """
+    import torch
+
+    if not grpo_candidates or not _HAS_NEXTGEN_V2:
+        return grpo_candidates[:max_keep]
+
+    scan_rows = grpo_candidates[:max_scan]
+    pass_rates: list[float] = []
+    model.eval()
+    device = next(model.parameters()).device
+    for row in scan_rows:
+        inputs = tok(row["prompt"], return_tensors="pt", truncation=True, max_length=4096).to(device)
+        with torch.no_grad():
+            out = model.generate(
+                **inputs,
+                max_new_tokens=256,
+                do_sample=False,
+                pad_token_id=tok.eos_token_id,
+            )
+        gen = tok.decode(out[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True)
+        sc = score_nextgen_enterprise_completion(
+            completion=gen,
+            source_text=row["source_text"],
+            mode=row.get("mode", "TRISTATE"),
+            expected_status=row.get("expected_status", "CLEAN"),
+            is_degraded=bool(row.get("is_degraded", False)),
+            expected_rule_id=row.get("expected_rule_id") or None,
+            expected_json=_parse_expected_json_arg(row.get("expected_json")),
+            commonsense_sensitive=bool(row.get("commonsense_sensitive", False)),
+        )
+        # Convert reward score into a [0, 1] pass-rate estimate (trivial high-pass >= 0.95)
+        pass_rates.append(1.0 if sc >= 4.8 else (0.5 if sc >= 1.5 else 0.0))
+    model.train()
+
+    filtered = filter_hard_grpo_candidates(
+        candidates=scan_rows,
+        pass_rates=pass_rates,
+        target_count=max_keep,
+    )
+    n_trivial = sum(1 for pr in pass_rates if pr >= 0.95)
+    log(
+        f"[NextGen v2] GRPO hard-example pre-filter: scanned={len(scan_rows)}, "
+        f"trivial_dropped={n_trivial}, kept={len(filtered)}"
+    )
+    return filtered
+
+
+def run_independent_redteam_eval(
+    model: Any,
+    tok: Any,
+    run_base_ab: bool = True,
+) -> dict[str, Any]:
+    """
+    Evaluates the fine-tuned model (and optionally the base model via `disable_adapter()` for A/B)
+    on the independent Next-Gen v2 red-team holdout benchmark.
+    """
+    import torch
+
+    cases = build_independent_redteam_eval_set()
+    device = next(model.parameters()).device
+
+    def _predict_all() -> tuple[list[str], list[float]]:
+        preds: list[str] = []
+        latencies: list[float] = []
+        model.eval()
+        for case in cases:
+            prompt_str = render_chat_text(tok, case["messages"], add_generation_prompt=True)
+            inputs = tok(prompt_str, return_tensors="pt", truncation=True, max_length=4096).to(device)
+            t0 = time.monotonic()
+            with torch.no_grad():
+                out = model.generate(
+                    **inputs,
+                    max_new_tokens=320,
+                    do_sample=False,
+                    pad_token_id=tok.eos_token_id,
+                )
+            latencies.append(time.monotonic() - t0)
+            preds.append(tok.decode(out[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True))
+        return preds, latencies
+
+    ft_preds, ft_lats = _predict_all()
+    ft_metrics = evaluate_redteam_predictions(cases, ft_preds, latencies_sec=ft_lats)
+    base_metrics = None
+    if run_base_ab and hasattr(model, "disable_adapter"):
+        try:
+            with model.disable_adapter():
+                base_preds, base_lats = _predict_all()
+                base_metrics = evaluate_redteam_predictions(cases, base_preds, latencies_sec=base_lats)
+        except Exception as ab_exc:
+            log(f"[NextGen v2] Base-vs-FT A/B skipped ({ab_exc})")
+
+    passed, failures = check_promotion_gate(ft_metrics, base_metrics)
+    return {
+        "finetuned": ft_metrics,
+        "base_ab": base_metrics,
+        "promotion_gate": {"passed": passed, "failures": failures},
+    }
+
+
 def write_enterprise_model_card(
     out_dir: pathlib.Path,
     base_model: str,
@@ -1474,7 +1916,14 @@ def main() -> None:
     parser.add_argument("--enable-v9-5pillar", action="store_true", default=True, help="Enable Phase 1B 5-Pillar Enterprise curriculum & GRPO")
     parser.add_argument("--no-v9-5pillar", dest="enable_v9_5pillar", action="store_false")
     parser.add_argument("--v9-sft-steps", type=int, default=450, help="Steps reserved inside max-sft-steps for 5-Pillar Phase 1B")
-    parser.add_argument("--self-test", action="store_true", help="Run offline 5-pillar synthesis & reward oracle self-tests")
+    parser.add_argument("--nextgen-v2", action="store_true", help="Enable Next-Gen v2 cleared-data recipe, real val eval, hard-example GRPO, and red-team promotion gate")
+    parser.add_argument("--strict-license-ledger", action="store_true", default=True, help="Drop non-PERMITTED tracks per docs/clinarc/license-ledger.json in --nextgen-v2")
+    parser.add_argument("--no-strict-license-ledger", dest="strict_license_ledger", action="store_false")
+    parser.add_argument("--run-tag", type=str, default=None, help="Isolate remote HF checkpoint slots under checkpoints/<run-tag>/<phase>-latest")
+    parser.add_argument("--eval-steps", type=int, default=150, help="Validation evaluation interval during SFT in --nextgen-v2")
+    parser.add_argument("--run-base-ab", action="store_true", default=True, help="Run Base vs Fine-Tuned A/B red-team benchmark in --nextgen-v2")
+    parser.add_argument("--no-base-ab", dest="run_base_ab", action="store_false")
+    parser.add_argument("--self-test", action="store_true", help="Run offline 5-pillar + Next-Gen v2 synthesis & reward oracle self-tests")
     args = parser.parse_args()
 
     if args.self_test:
@@ -1496,6 +1945,26 @@ def main() -> None:
             ["TRISTATE"], ["CONFLICT"], [False],
         )
         assert r_syn_bad[0] < 3.0, r_syn_bad  # penalized for synonym rewrite!
+        if _HAS_NEXTGEN_V2:
+            pol = load_license_ledger_policy()
+            inv = load_biomedical_invariants()
+            kept, st = filter_rows_by_license_ledger(
+                [{"studyId": "NCT01234567"}, {"studyId": "PMC987654"}, {"studyId": "ISRCTN55555"}],
+                pol,
+                strict=True,
+            )
+            assert st.get("dropped_A", 0) == 1 and len(kept) == 2, (kept, st)
+            v2_ex = build_nextgen_biomed_and_scope_examples(invariants=inv, count_per_category=4)
+            assert len(v2_ex) >= 20, len(v2_ex)
+            cases = build_independent_redteam_eval_set()
+            assert len(cases) >= 16, len(cases)
+            r_fp = nextgen_enterprise_reward(
+                ['{"status":"CONFLICT","ruleId":"CA-ELIGIBILITY-001","leftQuote":"Biological males","rightQuote":"pregnancy test","rationale":"conflict"}'],
+                ["[LEFT_EXCERPT]\nBiological males\n[RIGHT_EXCERPT]\npregnancy test"],
+                ["TRISTATE"], ["CLEAN"], [False], ["CA-ELIGIBILITY-001"], [None], [True],
+            )
+            assert r_fp[0] <= -4.0, r_fp
+            print("ENTERPRISE_35B_NEXTGEN_V2_SELF_TESTS_PASSED")
         print("ENTERPRISE_35B_V9_ALL_5_PILLARS_SELF_TESTS_PASSED")
         return
 
@@ -1523,6 +1992,19 @@ def main() -> None:
         f"NGRAM_EMBEDDING_CPU_OFFLOAD={os.environ.get('NGRAM_EMBEDDING_CPU_OFFLOAD')}"
     )
 
+    if args.nextgen_v2:
+        if args.model_out_repo == "PandacatAI/clinarc-slm-35b-a3b-v1":
+            args.model_out_repo = "PandacatAI/clinarc-slm-35b-a3b-v2"
+        if args.dataset_repo == "PandacatAI/clinarc-training-full":
+            args.dataset_repo = "PandacatAI/clinarc-training-cleared"
+        if not args.run_tag:
+            args.run_tag = "v2-cleared"
+        log(
+            f"[NextGen v2] Active: model_out_repo={args.model_out_repo}, "
+            f"dataset_repo={args.dataset_repo}, run_tag={args.run_tag}, "
+            f"strict_license_ledger={args.strict_license_ledger}, max_seq_length={args.max_seq_length}"
+        )
+
     api = HfApi(token=hf_token)
     api.create_repo(repo_id=args.model_out_repo, repo_type="model", private=True, exist_ok=True)
     active_dataset_repo = resolve_dataset_repo(api, args.dataset_repo, args.fallback_dataset_repo)
@@ -1532,20 +2014,35 @@ def main() -> None:
         repo_id=args.model_out_repo,
         staging_root=args.work_dir / "_async_staging",
         milestone_steps=args.milestone_steps,
+        run_tag=args.run_tag,
     )
 
     active_base = args.base_model
-    sft_jsonl, grpo_pool, blind_rows = prepare_tokenized_splits_on_disk(
-        api=api,
-        model_out_repo=args.model_out_repo,
-        dataset_repo=active_dataset_repo,
-        base_model=active_base,
-        hf_token=hf_token,
-        work_dir=args.work_dir,
-        max_train_rows=args.max_train_rows,
-        max_seq_length=args.max_seq_length,
-        grpo_rows=args.grpo_rows,
-    )
+    val_jsonl: pathlib.Path | None = None
+    v2_data_manifest: dict[str, Any] | None = None
+    if args.nextgen_v2:
+        sft_jsonl, val_jsonl, grpo_pool, blind_rows, v2_data_manifest = prepare_nextgen_v2_splits_on_disk(
+            dataset_repo=active_dataset_repo,
+            base_model=active_base,
+            hf_token=hf_token,
+            work_dir=args.work_dir,
+            max_train_rows=args.max_train_rows,
+            max_seq_length=args.max_seq_length,
+            grpo_rows=args.grpo_rows,
+            strict_license_ledger=args.strict_license_ledger,
+        )
+    else:
+        sft_jsonl, grpo_pool, blind_rows = prepare_tokenized_splits_on_disk(
+            api=api,
+            model_out_repo=args.model_out_repo,
+            dataset_repo=active_dataset_repo,
+            base_model=active_base,
+            hf_token=hf_token,
+            work_dir=args.work_dir,
+            max_train_rows=args.max_train_rows,
+            max_seq_length=args.max_seq_length,
+            grpo_rows=args.grpo_rows,
+        )
 
     try:
         model, tok, backend = load_qwen4_lora_model(
@@ -1648,39 +2145,43 @@ def main() -> None:
             return control
 
     sft_ds = load_dataset("json", data_files=str(sft_jsonl), split="train")
+    val_ds = load_dataset("json", data_files=str(val_jsonl), split="train") if (val_jsonl is not None and val_jsonl.exists()) else None
     sft_out = args.work_dir / "sft"
     sft_out.mkdir(parents=True, exist_ok=True)
     sft_allowed = set(inspect.signature(SFTConfig.__init__).parameters.keys())
-    sft_kwargs = {
-        k: v
-        for k, v in {
-            "output_dir": str(sft_out),
-            "max_length": args.max_seq_length,
-            "packing": False,
-            "dataloader_num_workers": 4,
-            "dataloader_pin_memory": True,
-            "per_device_train_batch_size": args.per_device_batch_size,
-            "gradient_accumulation_steps": args.grad_accum,
-            "num_train_epochs": args.sft_epochs,
-            "max_steps": (max(400, args.max_sft_steps - args.v9_sft_steps) if (args.enable_v9_5pillar and args.max_sft_steps >= 1000) else args.max_sft_steps),
-            "learning_rate": args.learning_rate,
-            "lr_scheduler_type": "cosine",
-            "warmup_ratio": 0.04,
-            "bf16": torch.cuda.is_bf16_supported(),
-            "fp16": not torch.cuda.is_bf16_supported(),
-            "logging_steps": 10,
-            "save_steps": args.save_steps,
-            "save_total_limit": 3,
-            "optim": "adamw_8bit",
-            "report_to": "none",
-        }.items()
-        if k in sft_allowed
+    sft_candidate_kwargs = {
+        "output_dir": str(sft_out),
+        "max_length": args.max_seq_length,
+        "packing": False,
+        "dataloader_num_workers": 4,
+        "dataloader_pin_memory": True,
+        "per_device_train_batch_size": args.per_device_batch_size,
+        "per_device_eval_batch_size": 1,
+        "gradient_accumulation_steps": args.grad_accum,
+        "num_train_epochs": args.sft_epochs,
+        "max_steps": (max(400, args.max_sft_steps - args.v9_sft_steps) if (args.enable_v9_5pillar and args.max_sft_steps >= 1000) else args.max_sft_steps),
+        "learning_rate": args.learning_rate,
+        "lr_scheduler_type": "cosine",
+        "warmup_ratio": 0.04,
+        "bf16": torch.cuda.is_bf16_supported(),
+        "fp16": not torch.cuda.is_bf16_supported(),
+        "logging_steps": 10,
+        "save_steps": args.save_steps,
+        "save_total_limit": 3,
+        "optim": "adamw_8bit",
+        "report_to": "none",
     }
+    if val_ds is not None and len(val_ds) > 0:
+        eval_strat_key = "eval_strategy" if "eval_strategy" in sft_allowed else "evaluation_strategy"
+        sft_candidate_kwargs[eval_strat_key] = "steps"
+        sft_candidate_kwargs["eval_steps"] = max(25, int(args.eval_steps))
+    sft_kwargs = {k: v for k, v in sft_candidate_kwargs.items() if k in sft_allowed}
 
     sft_trainer = SFTTrainer(
         model=model,
         processing_class=tok,
         train_dataset=sft_ds,
+        eval_dataset=val_ds,
         data_collator=DataCollatorForSeq2Seq(tokenizer=tok, padding=True, label_pad_token_id=-100),
         args=SFTConfig(**sft_kwargs),
         callbacks=[WallClockAndTimedBackupCallback("SFT", args.sft_budget_hours)],
@@ -1693,7 +2194,10 @@ def main() -> None:
             resume_ckpt = str(ckpts[-1])
             log(f"Resuming SFT from local {resume_ckpt}...")
         else:
-            resume_ckpt = try_pull_remote_checkpoint_for_resume(api, args.model_out_repo, hf_token, sft_out)
+            remote_sub = f"checkpoints/{args.run_tag}/sft-latest" if args.run_tag else "latest-checkpoint"
+            resume_ckpt = try_pull_remote_checkpoint_for_resume(
+                api, args.model_out_repo, hf_token, sft_out, remote_subpath=remote_sub, expected_phase="SFT"
+            )
 
     phase1a_budget = max(1.0, args.sft_budget_hours - 1.5) if args.enable_v9_5pillar else args.sft_budget_hours
     sft_trainer.callback_handler.callbacks = [
@@ -1725,6 +2229,9 @@ def main() -> None:
         sft_v9_out = args.work_dir / "sft_v9"
         sft_v9_out.mkdir(parents=True, exist_ok=True)
         v9_sft_kwargs = dict(sft_kwargs)
+        v9_sft_kwargs.pop("eval_strategy", None)
+        v9_sft_kwargs.pop("evaluation_strategy", None)
+        v9_sft_kwargs.pop("eval_steps", None)
         v9_sft_kwargs["output_dir"] = str(sft_v9_out)
         v9_sft_kwargs["max_steps"] = v9_steps
         v9_sft_kwargs["learning_rate"] = min(args.learning_rate, 6.0e-5)
@@ -1755,11 +2262,18 @@ def main() -> None:
                     "source_text": msgs[1]["content"],
                     "mode": md,
                     "expected_status": tgt.get("status", md),
+                    "expected_rule_id": str(tgt.get("ruleId") or ""),
+                    "expected_json": json.dumps(tgt, ensure_ascii=False),
                     "is_degraded": False,
+                    "commonsense_sensitive": False,
                 }
             )
-        grpo_pool = (v9_grpo_rows[:80] + grpo_pool[: max(0, args.grpo_rows - 80)])
-        random.Random(20261209).shuffle(grpo_pool)
+        if args.nextgen_v2:
+            grpo_pool = v9_grpo_rows[:60] + grpo_pool
+            random.Random(20261209).shuffle(grpo_pool)
+        else:
+            grpo_pool = (v9_grpo_rows[:80] + grpo_pool[: max(0, args.grpo_rows - 80)])
+            random.Random(20261209).shuffle(grpo_pool)
         log(f"Enriched Enterprise GRPO pool: {len(grpo_pool)} rows (including {min(80, len(v9_grpo_rows))} 5-Pillar tasks).")
 
     if _EMERGENCY_SHUTDOWN_SIGNAL is not None:
@@ -1770,19 +2284,28 @@ def main() -> None:
     elapsed_after_sft = (time.monotonic() - job_start) / 3600.0
     remaining_for_grpo = args.total_budget_hours - elapsed_after_sft
     if not args.skip_grpo and grpo_pool and remaining_for_grpo >= 0.8:
-        log(f"Starting Stage 2 Verifiable GRPO ({len(grpo_pool)} rows, remaining budget={remaining_for_grpo:.2f}h)...")
+        active_grpo_pool = (
+            prefilter_hard_grpo_with_sft_model(model, tok, grpo_pool, max_keep=args.grpo_rows)
+            if args.nextgen_v2
+            else grpo_pool
+        )
+        active_reward_fn = nextgen_enterprise_reward if args.nextgen_v2 else enterprise_reward
+        log(
+            f"Starting Stage 2 Verifiable GRPO ({len(active_grpo_pool)} rows, "
+            f"reward={'nextgen_v2' if args.nextgen_v2 else 'v1'}, remaining budget={remaining_for_grpo:.2f}h)..."
+        )
         g_allowed = set(inspect.signature(GRPOConfig.__init__).parameters.keys())
         g_kwargs = {
             k: v
             for k, v in {
                 "output_dir": str(args.work_dir / "grpo"),
-                "num_generations": 4,
+                "num_generations": 6 if args.nextgen_v2 else 4,
                 "per_device_train_batch_size": 1,
                 "gradient_accumulation_steps": 4,
                 "max_completion_length": 384,
-                "temperature": 1.2,
+                "temperature": 1.15 if args.nextgen_v2 else 1.2,
                 "top_p": 0.95,
-                "beta": 0.01,
+                "beta": 0.02 if args.nextgen_v2 else 0.01,
                 "learning_rate": 5.0e-6,
                 "num_train_epochs": 1,
                 "bf16": torch.cuda.is_bf16_supported(),
@@ -1797,8 +2320,8 @@ def main() -> None:
             GRPOTrainer(
                 model=model,
                 processing_class=tok,
-                reward_funcs=[enterprise_reward],
-                train_dataset=Dataset.from_list(grpo_pool),
+                reward_funcs=[active_reward_fn],
+                train_dataset=Dataset.from_list(active_grpo_pool),
                 args=GRPOConfig(**g_kwargs),
                 callbacks=[WallClockAndTimedBackupCallback("GRPO", args.total_budget_hours)],
             ).train()
@@ -1809,14 +2332,24 @@ def main() -> None:
 
     backup_mgr.flush(timeout_sec=300.0)
 
-    log("Running 2026 blind_test + 5-Pillar Enterprise production gate evaluation...")
+    log("Running 2026 blind_test + Enterprise production gate evaluation...")
     eval_report = run_blind_eval(model, tok, blind_rows, max_eval_rows=80)
     if args.enable_v9_5pillar and _EMERGENCY_SHUTDOWN_SIGNAL is None:
         eval_report["five_pillar_enterprise_eval"] = run_enterprise_5pillar_eval(model, tok)
+    promotion_passed = True
+    if args.nextgen_v2 and _EMERGENCY_SHUTDOWN_SIGNAL is None:
+        log("[NextGen v2] Running independent red-team holdout + Base A/B promotion gate...")
+        redteam_report = run_independent_redteam_eval(model, tok, run_base_ab=args.run_base_ab)
+        eval_report["independent_redteam_eval"] = redteam_report
+        eval_report["nextgen_v2_data_manifest"] = v2_data_manifest
+        promotion_passed = bool(redteam_report.get("promotion_gate", {}).get("passed", False))
+        log(f"[NextGen v2] Promotion gate passed={promotion_passed}: {json.dumps(redteam_report.get('promotion_gate'))}")
+
     eval_report["total_wall_hours"] = round((time.monotonic() - job_start) / 3600.0, 3)
     eval_report["gpu"] = gpu_name
     eval_report["base_model"] = active_base
     eval_report["backend"] = backend
+    eval_report["run_tag"] = args.run_tag or "v1"
 
     final_dir = args.work_dir / "final_adapter"
     final_dir.mkdir(parents=True, exist_ok=True)
@@ -1827,13 +2360,27 @@ def main() -> None:
     (args.work_dir / "enterprise_35b_eval.json").write_text(json.dumps(eval_report, indent=2) + "\n", encoding="utf-8")
     write_enterprise_model_card(final_dir, active_base, active_dataset_repo, backend, eval_report)
 
-    api.upload_folder(
-        folder_path=str(final_dir),
-        repo_id=args.model_out_repo,
-        repo_type="model",
-        commit_message=f"Publish ClinArc Enterprise {active_base} v1 ({eval_report['total_wall_hours']}h)",
-    )
-    log(f"CLINARC_35B_ALL_DONE -> {args.model_out_repo} | eval={json.dumps(eval_report)}")
+    if args.nextgen_v2 and not promotion_passed:
+        candidate_path = f"candidates/{args.run_tag or 'v2'}-gate-failed"
+        api.upload_folder(
+            folder_path=str(final_dir),
+            path_in_repo=candidate_path,
+            repo_id=args.model_out_repo,
+            repo_type="model",
+            commit_message=f"Archive NextGen v2 candidate (gate failed) {active_base} ({eval_report['total_wall_hours']}h)",
+        )
+        log(
+            f"CLINARC_35B_ALL_DONE -> {args.model_out_repo}/{candidate_path} "
+            f"(promotion_gate=FAILED; root untouched) | eval={json.dumps(eval_report)}"
+        )
+    else:
+        api.upload_folder(
+            folder_path=str(final_dir),
+            repo_id=args.model_out_repo,
+            repo_type="model",
+            commit_message=f"Publish ClinArc Enterprise {active_base} {args.run_tag or 'v1'} ({eval_report['total_wall_hours']}h)",
+        )
+        log(f"CLINARC_35B_ALL_DONE -> {args.model_out_repo} | eval={json.dumps(eval_report)}")
 
 
 if __name__ == "__main__":

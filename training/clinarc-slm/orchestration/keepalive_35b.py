@@ -86,8 +86,11 @@ while True:
 
     if done or not alive:
         exit_rc = exit_file.read_text().strip() if exit_file.exists() else None
-        eval_p = work / "run/enterprise_35b_eval.json"
-        eval_obj = json.loads(eval_p.read_text()) if eval_p.exists() else None
+        eval_candidates = [
+            p for p in (work / "run_v2/enterprise_35b_eval.json", work / "run/enterprise_35b_eval.json") if p.exists()
+        ]
+        eval_p = max(eval_candidates, key=lambda p: p.stat().st_mtime) if eval_candidates else None
+        eval_obj = json.loads(eval_p.read_text()) if eval_p is not None else None
         print(
             "HB_FINAL_JSON:"
             + json.dumps(

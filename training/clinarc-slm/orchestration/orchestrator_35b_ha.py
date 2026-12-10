@@ -19,9 +19,11 @@ import argparse
 import json
 import os
 import pathlib
+import queue
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 SLM_ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -32,6 +34,9 @@ COLAB_AUTH = os.environ.get("CLINARC_COLAB_AUTH", "oauth2")
 BASE_DIR = pathlib.Path(os.environ.get("CLINARC_ORCH_DIR", "/tmp/clinarc-v2"))
 ENV_LOCAL = BASE_DIR / ".dev.vars.35b"
 TRAINER_LOCAL = BASE_DIR / "07_train_enterprise_qwen4_35b_a3b.py"
+NEXTGEN_MODULE_LOCAL = BASE_DIR / "clinarc_nextgen_data_and_rewards.py"
+LEDGER_LOCAL = BASE_DIR / "license-ledger.json"
+INVARIANTS_LOCAL = BASE_DIR / "biomedical-invariants-v1.json"
 ORACLE_LOCAL = BASE_DIR / "clinarc_reward_oracle.py"
 KEEPALIVE_LOCAL = BASE_DIR / "keepalive_35b.py"
 FREEZE_GUARD_LOCAL = BASE_DIR / "freeze_guard.py"
@@ -40,6 +45,7 @@ SESS_BACKUP = BASE_DIR / "clinarc_35b_session_backup.json"
 SESSION_NAME = os.environ.get("CLINARC_35B_SESSION", "clinarc-35b")
 RETRY_INTERVAL_SEC = 45
 RETAIN_ON_DONE = False
+SILENCE_WATCHDOG_SEC = 90.0
 
 NAMED_GPU_SPECS: dict[str, list[str]] = {
     "G4": ["--gpu", "G4"],
@@ -119,6 +125,76 @@ echo "[boot_35b] Trainer exited with code ${RC}"
 exit "${RC}"
 """
 
+REMOTE_BOOT_V2_SH = r"""#!/usr/bin/env bash
+set -euo pipefail
+cd /content/clinarc-35b
+rm -f /content/clinarc-35b/exit_code.txt
+
+if [[ -f /content/clinarc-35b/.dev.vars ]]; then
+  set -a
+  source /content/clinarc-35b/.dev.vars
+  set +a
+  rm -f /content/clinarc-35b/.dev.vars
+fi
+
+if [[ -n "${R2_ACCOUNT_ID:-}" && -z "${R2_ENDPOINT:-}" ]]; then
+  export R2_ENDPOINT="https://${R2_ACCOUNT_ID}.eu.r2.cloudflarestorage.com"
+fi
+
+if ! python3 -c "import xgrammar, zstandard, fla, trl, peft, transformers.models.qwen4_moe" >/dev/null 2>&1; then
+  echo "[boot_35b_v2] Installing Qwen4 + flash-linear-attention + fast-boot dependencies..."
+  python3 -m pip -q install -U flash-linear-attention xgrammar zstandard hf_transfer peft trl datasets accelerate bitsandbytes huggingface_hub
+else
+  echo "[boot_35b_v2] Fast-boot: all Qwen4 + flash-linear-attention packages already installed!"
+fi
+
+python3 - <<'PY'
+import os, subprocess, sys
+try:
+    from transformers import AutoConfig
+    AutoConfig.from_pretrained("Qwen/Qwen4-35B-A3B", token=os.environ.get("HF_TOKEN"), trust_remote_code=True)
+    print("[boot_35b_v2] Stock transformers recognizes Qwen4 config.", flush=True)
+except Exception as exc:
+    print(f"[boot_35b_v2] Upgrading transformers from main for Qwen4 ({exc})...", flush=True)
+    subprocess.run([sys.executable, "-m", "pip", "-q", "install", "-U", "git+https://github.com/huggingface/transformers.git"], check=True)
+PY
+
+MODEL_ARGS=$(python3 - <<'PY'
+import torch
+major, minor = torch.cuda.get_device_capability(0)
+vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+if (major >= 9 or (major == 8 and minor >= 9)) and vram_gb >= 72.0:
+    print("--base-model Qwen/Qwen4-35B-A3B-FP8 --no-4bit")
+elif vram_gb >= 72.0:
+    print("--base-model Qwen/Qwen4-35B-A3B --no-4bit")
+else:
+    print("--base-model Qwen/Qwen4-35B-A3B --load-in-4bit")
+PY
+)
+echo "[boot_35b_v2] Selected model args: ${MODEL_ARGS}"
+
+set +e
+python3 -u /content/clinarc-35b/data_pipeline/07_train_enterprise_qwen4_35b_a3b.py \
+  --work-dir /content/clinarc-35b/run_v2 \
+  ${MODEL_ARGS} \
+  --nextgen-v2 \
+  --strict-license-ledger \
+  --run-tag v2-cleared \
+  --max-seq-length 8192 \
+  --resume \
+  --max-sft-steps 2000 \
+  --sft-budget-hours 6.5 \
+  --total-budget-hours 8.5 \
+  --save-steps 100 \
+  --eval-steps 150 \
+  --milestone-steps 500 \
+  --backup-interval-minutes 20
+RC=$?
+echo "${RC}" > /content/clinarc-35b/exit_code.txt
+echo "[boot_35b_v2] Next-Gen v2 trainer exited with code ${RC}"
+exit "${RC}"
+"""
+
 
 def log(msg: str) -> None:
     ts = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -174,6 +250,9 @@ def ensure_local_bundle() -> None:
     BASE_DIR.mkdir(parents=True, exist_ok=True)
     repo_copies = [
         (SLM_ROOT / "data_pipeline" / "07_train_enterprise_qwen4_35b_a3b.py", TRAINER_LOCAL),
+        (SLM_ROOT / "data_pipeline" / "clinarc_nextgen_data_and_rewards.py", NEXTGEN_MODULE_LOCAL),
+        (REPO_ROOT / "docs" / "clinarc" / "license-ledger.json", LEDGER_LOCAL),
+        (REPO_ROOT / "resources" / "clinarc-rules" / "biomedical-invariants-v1.json", INVARIANTS_LOCAL),
         (SLM_ROOT / "verifiers" / "clinarc_reward_oracle.py", ORACLE_LOCAL),
         (SLM_ROOT / "orchestration" / "keepalive_35b.py", KEEPALIVE_LOCAL),
         (SLM_ROOT / "freeze_guard.py", FREEZE_GUARD_LOCAL),
@@ -285,7 +364,18 @@ def provision_high_mem_gpu() -> str:
         time.sleep(RETRY_INTERVAL_SEC)
 
 
-def stage_remote_files() -> None:
+def _upload_list_with_retry(uploads: list[tuple[str, str]]) -> None:
+    for src, dst in uploads:
+        for attempt in range(3):
+            urc, uout = colab_cmd(["upload", "-s", SESSION_NAME, src, dst], timeout=120)
+            if urc == 0:
+                break
+            if attempt == 2:
+                raise RuntimeError(f"Upload failed for {dst}: {uout}")
+            time.sleep(5)
+
+
+def stage_remote_files(mode: str = "v1") -> None:
     ensure_local_bundle()
     assert ENV_LOCAL.exists(), f"Missing {ENV_LOCAL}"
     assert TRAINER_LOCAL.exists(), f"Missing {TRAINER_LOCAL}"
@@ -294,8 +384,13 @@ def stage_remote_files() -> None:
     assert FREEZE_GUARD_LOCAL.exists(), f"Missing {FREEZE_GUARD_LOCAL}"
 
     boot_local = BASE_DIR / "boot_35b.sh"
-    boot_local.write_text(REMOTE_BOOT_SH, encoding="utf-8")
+    boot_script = REMOTE_BOOT_V2_SH if mode == "nextgen-v2" else REMOTE_BOOT_SH
+    boot_local.write_text(boot_script, encoding="utf-8")
     boot_local.chmod(0o700)
+
+    boot_v2_local = BASE_DIR / "boot_35b_v2.sh"
+    boot_v2_local.write_text(REMOTE_BOOT_V2_SH, encoding="utf-8")
+    boot_v2_local.chmod(0o700)
 
     rc, out = colab_cmd(
         ["exec", "--timeout", "45", "-s", SESSION_NAME],
@@ -316,23 +411,84 @@ def stage_remote_files() -> None:
         (str(TRAINER_LOCAL), "/content/clinarc-35b/data_pipeline/07_train_enterprise_qwen4_35b_a3b.py"),
         (str(ORACLE_LOCAL), "/content/clinarc-35b/verifiers/clinarc_reward_oracle.py"),
         (str(boot_local), "/content/clinarc-35b/boot_35b.sh"),
+        (str(boot_v2_local), "/content/clinarc-35b/boot_35b_v2.sh"),
     ]
-    for src, dst in uploads:
-        for attempt in range(3):
-            urc, uout = colab_cmd(["upload", "-s", SESSION_NAME, src, dst], timeout=120)
-            if urc == 0:
-                break
-            if attempt == 2:
-                raise RuntimeError(f"Upload failed for {dst}: {uout}")
-            time.sleep(5)
+    if NEXTGEN_MODULE_LOCAL.exists():
+        uploads.append((str(NEXTGEN_MODULE_LOCAL), "/content/clinarc-35b/data_pipeline/clinarc_nextgen_data_and_rewards.py"))
+    if LEDGER_LOCAL.exists():
+        uploads.append((str(LEDGER_LOCAL), "/content/clinarc-35b/license-ledger.json"))
+    if INVARIANTS_LOCAL.exists():
+        uploads.append((str(INVARIANTS_LOCAL), "/content/clinarc-35b/biomedical-invariants-v1.json"))
+
+    _upload_list_with_retry(uploads)
     snapshot_session_entry()
-    log(f"Uploaded hardened trainer, freeze_guard, reward oracle, and boot script to `{SESSION_NAME}`.")
+    log(f"Uploaded hardened trainer (mode={mode}), Next-Gen v2 modules, ledger, invariants, and boot script to `{SESSION_NAME}`.")
 
 
-def stream_persistent_keepalive() -> tuple[str, float]:
+def prestage_nextgen_v2_safely() -> None:
     """
-    Runs `colab exec --timeout 0 -s <session> -f keepalive_35b.py` continuously.
-    Reconnects automatically on transient WebSocket drops without interrupting remote `boot_35b.sh`.
+    Non-disruptively pre-stages Next-Gen v2 artifacts onto a LIVE Colab VM that is currently running v1,
+    WITHOUT touching in-flight `boot_35b.sh`, `train_35b.log`, `trainer.pid`, or the active trainer script.
+    """
+    ensure_local_bundle()
+    boot_v2_local = BASE_DIR / "boot_35b_v2.sh"
+    boot_v2_local.write_text(REMOTE_BOOT_V2_SH, encoding="utf-8")
+    boot_v2_local.chmod(0o700)
+
+    uploads: list[tuple[str, str]] = [
+        (str(TRAINER_LOCAL), "/content/clinarc-35b/data_pipeline/07_train_enterprise_qwen4_35b_a3b.py.nextgen"),
+        (str(boot_v2_local), "/content/clinarc-35b/boot_35b_v2.sh"),
+    ]
+    if NEXTGEN_MODULE_LOCAL.exists():
+        uploads.append((str(NEXTGEN_MODULE_LOCAL), "/content/clinarc-35b/data_pipeline/clinarc_nextgen_data_and_rewards.py"))
+    if LEDGER_LOCAL.exists():
+        uploads.append((str(LEDGER_LOCAL), "/content/clinarc-35b/license-ledger.json"))
+    if INVARIANTS_LOCAL.exists():
+        uploads.append((str(INVARIANTS_LOCAL), "/content/clinarc-35b/biomedical-invariants-v1.json"))
+    if ENV_LOCAL.exists():
+        uploads.append((str(ENV_LOCAL), "/content/clinarc-35b/.dev.vars.nextgen"))
+
+    _upload_list_with_retry(uploads)
+    log(f"Pre-staged Next-Gen v2 artifacts onto live `{SESSION_NAME}` (zero interruption to active v1 run).")
+
+
+def handoff_v1_to_nextgen_v2_in_place() -> None:
+    """
+    Atomically promotes pre-staged Next-Gen v2 files on the SAME live Colab VM after v1 completes,
+    reusing cached Qwen4 weights and installed packages without ever stopping the VM.
+    """
+    handoff_py = (
+        "import os, pathlib, shutil\n"
+        "w = pathlib.Path('/content/clinarc-35b')\n"
+        "log_f = w / 'train_35b.log'\n"
+        "if log_f.exists():\n"
+        "    shutil.move(str(log_f), str(w / 'train_35b_v1.log'))\n"
+        "ng_trainer = w / 'data_pipeline/07_train_enterprise_qwen4_35b_a3b.py.nextgen'\n"
+        "if ng_trainer.exists():\n"
+        "    shutil.move(str(ng_trainer), str(w / 'data_pipeline/07_train_enterprise_qwen4_35b_a3b.py'))\n"
+        "boot_v2 = w / 'boot_35b_v2.sh'\n"
+        "if boot_v2.exists():\n"
+        "    shutil.copy2(str(boot_v2), str(w / 'boot_35b.sh'))\n"
+        "    os.chmod(w / 'boot_35b.sh', 0o700)\n"
+        "env_ng = w / '.dev.vars.nextgen'\n"
+        "if env_ng.exists():\n"
+        "    shutil.move(str(env_ng), str(w / '.dev.vars'))\n"
+        "    os.chmod(w / '.dev.vars', 0o600)\n"
+        "(w / 'exit_code.txt').unlink(missing_ok=True)\n"
+        "(w / 'trainer.pid').unlink(missing_ok=True)\n"
+        "print('HANDOFF_V2_READY')\n"
+    )
+    rc, out = colab_cmd(["exec", "--timeout", "45", "-s", SESSION_NAME], input_text=handoff_py, timeout=60)
+    if rc != 0 or "HANDOFF_V2_READY" not in out:
+        raise RuntimeError(f"In-place v2 handoff script failed (rc={rc}): {out}")
+    log(f"SEAMLESS HANDOFF READY on live `{SESSION_NAME}`: archived v1 log and promoted Next-Gen v2 in-place!")
+
+
+def stream_persistent_keepalive(stop_on_done: bool = True) -> tuple[str, float]:
+    """
+    Runs `colab exec --timeout 0 -s <session> -f keepalive_35b.py` continuously with a silence watchdog.
+    Reconnects automatically on transient WebSocket drops or silent hangs (>SILENCE_WATCHDOG_SEC)
+    without ever interrupting remote `boot_35b.sh` or stopping the Colab VM.
     """
     t0 = time.monotonic()
     consecutive_ws_drops = 0
@@ -346,8 +502,46 @@ def stream_persistent_keepalive() -> tuple[str, float]:
             bufsize=1,
         )
         final_payload = None
+        watchdog_tripped = False
         assert proc.stdout is not None
-        for raw_ln in proc.stdout:
+        line_q: queue.Queue[str | None] = queue.Queue()
+
+        def _reader(stream=proc.stdout, q=line_q) -> None:
+            try:
+                for raw in stream:
+                    q.put(raw)
+            finally:
+                q.put(None)
+
+        t_reader = threading.Thread(target=_reader, daemon=True)
+        t_reader.start()
+        last_output_mono = time.monotonic()
+
+        while True:
+            try:
+                raw_ln = line_q.get(timeout=15.0)
+            except queue.Empty:
+                silent_for = time.monotonic() - last_output_mono
+                if silent_for >= SILENCE_WATCHDOG_SEC:
+                    watchdog_tripped = True
+                    log(
+                        f"[WATCHDOG] No keepalive stdout for {silent_for:.0f}s (>= {SILENCE_WATCHDOG_SEC:.0f}s); "
+                        f"terminating wedged local colab exec PID={proc.pid} and re-attaching (remote VM untouched)..."
+                    )
+                    try:
+                        proc.terminate()
+                        proc.wait(timeout=5)
+                    except Exception:
+                        try:
+                            proc.kill()
+                        except Exception:
+                            pass
+                    break
+                continue
+
+            if raw_ln is None:
+                break
+            last_output_mono = time.monotonic()
             ln = raw_ln.rstrip("\r\n")
             if not ln or ln.startswith("[colab] A new version") or ln.startswith("[colab] Run 'colab") or ln.startswith("[colab] To silence"):
                 continue
@@ -363,13 +557,14 @@ def stream_persistent_keepalive() -> tuple[str, float]:
         rc = proc.wait()
         elapsed_min = (time.monotonic() - t0) / 60.0
 
-        if final_payload is not None:
+        if final_payload is not None and not watchdog_tripped:
             if final_payload.get("done"):
                 log(f"DETECTED CLINARC_35B_ALL_DONE! Eval={json.dumps(final_payload.get('eval'))}")
-                if not RETAIN_ON_DONE:
+                if stop_on_done and not RETAIN_ON_DONE:
                     stop_session_safe()
                 else:
-                    log(f"Retaining Colab session `{SESSION_NAME}` per --retain-on-done.")
+                    reason = "seamless handoff queued" if not stop_on_done else "--retain-on-done"
+                    log(f"Retaining live Colab session `{SESSION_NAME}` ({reason}).")
                 return "DONE", elapsed_min
             log(f"Remote trainer exited prematurely (exit_rc={final_payload.get('exit_rc')}) after {elapsed_min:.1f}m! Preserving GPU session for in-place recovery. Last 45 lines:")
             for cln in final_payload.get("crash_tail", []):
@@ -404,27 +599,42 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--gpu-only", default=None, help="Restrict provisioning strictly to one GPU (e.g. G4)")
     parser.add_argument("--auth", default=COLAB_AUTH, choices=["oauth2", "adc"], help="Colab CLI auth mode (default: oauth2)")
     parser.add_argument("--retry-interval", type=int, default=RETRY_INTERVAL_SEC, help="Seconds between pool retries (default: 45)")
-    parser.add_argument("--retain-on-done", action="store_true", help="Keep Colab VM running after CLINARC_35B_ALL_DONE")
+    parser.add_argument("--silence-timeout", type=float, default=SILENCE_WATCHDOG_SEC, help="Watchdog silence threshold in seconds before local colab exec reconnect (default: 90)")
+    parser.add_argument("--mode", default="v1", choices=["v1", "nextgen-v2"], help="Active training boot profile (default: v1)")
+    parser.add_argument(
+        "--queue-nextgen-v2",
+        action="store_true",
+        help="Wait for active v1 run to finish on the SAME live VM, then seamlessly hand off to Next-Gen v2 without stopping the VM",
+    )
+    parser.add_argument("--retain-on-done", action="store_true", help="Keep Colab VM running after final CLINARC_35B_ALL_DONE")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> None:
-    global SESSION_NAME, ALLOWED_SPECS, COLAB_AUTH, RETRY_INTERVAL_SEC, RETAIN_ON_DONE
+    global SESSION_NAME, ALLOWED_SPECS, COLAB_AUTH, RETRY_INTERVAL_SEC, RETAIN_ON_DONE, SILENCE_WATCHDOG_SEC
     args = parse_args(argv)
     SESSION_NAME = args.session
     COLAB_AUTH = args.auth
     RETRY_INTERVAL_SEC = max(5, args.retry_interval)
+    SILENCE_WATCHDOG_SEC = max(30.0, float(args.silence_timeout))
     RETAIN_ON_DONE = bool(args.retain_on_done)
     ALLOWED_SPECS = parse_gpu_specs(args.gpu_only or args.gpu_specs)
+    active_mode = args.mode
+    queue_nextgen_v2 = bool(args.queue_nextgen_v2) and active_mode == "v1"
 
     ensure_local_bundle()
     if TRAINER_LOCAL.exists():
         shutil.copy2(TRAINER_LOCAL, BASE_DIR / "train_enterprise_qwen4_35b_a3b.py")
 
     pool_desc = ", ".join(" ".join(s) for s in ALLOWED_SPECS)
-    log(f"Starting orchestrator for session `{SESSION_NAME}` (auth={COLAB_AUTH}, pools=[{pool_desc}])")
+    log(
+        f"Starting orchestrator for session `{SESSION_NAME}` "
+        f"(auth={COLAB_AUTH}, pools=[{pool_desc}], mode={active_mode}, "
+        f"queue_nextgen_v2={queue_nextgen_v2}, watchdog={SILENCE_WATCHDOG_SEC:.0f}s, retain={RETAIN_ON_DONE})"
+    )
 
     early_crashes = 0
+    v2_prestaged = False
     while True:
         spec_used = provision_high_mem_gpu()
         already_running = False
@@ -437,20 +647,38 @@ def main(argv: list[str] | None = None) -> None:
             if "ALIVE_PID:" in out_chk:
                 log(f"Existing session already has active trainer ({out_chk.splitlines()[-1]}); attaching persistent stream.")
                 already_running = True
+                if queue_nextgen_v2 and not v2_prestaged:
+                    try:
+                        prestage_nextgen_v2_safely()
+                        v2_prestaged = True
+                    except Exception as pre_exc:
+                        log(f"Non-fatal Next-Gen v2 pre-stage warning ({pre_exc}); will retry at handoff.")
 
         if not already_running:
             try:
-                stage_remote_files()
+                stage_remote_files(mode=active_mode)
             except Exception as deploy_exc:
                 log(f"Deploy/stage error on `{spec_used}` ({deploy_exc}); preserving GPU session and retrying stage in-place in 15s...")
                 time.sleep(15)
                 continue
 
-        outcome, elapsed_min = stream_persistent_keepalive()
+        outcome, elapsed_min = stream_persistent_keepalive(stop_on_done=not queue_nextgen_v2)
         if outcome == "DONE":
-            if ENV_LOCAL.exists() and ENV_LOCAL.parent == BASE_DIR:
+            if queue_nextgen_v2:
+                log("v1 reached CLINARC_35B_ALL_DONE! Initiating zero-downtime in-place handoff to Next-Gen v2 on live VM...")
+                try:
+                    handoff_v1_to_nextgen_v2_in_place()
+                except Exception as ho_exc:
+                    log(f"In-place handoff helper reported ({ho_exc}); forcing full stage_remote_files(mode='nextgen-v2')...")
+                active_mode = "nextgen-v2"
+                queue_nextgen_v2 = False
+                early_crashes = 0
+                time.sleep(3)
+                continue
+
+            if ENV_LOCAL.exists() and ENV_LOCAL.parent == BASE_DIR and not RETAIN_ON_DONE:
                 ENV_LOCAL.unlink(missing_ok=True)
-            log("CLINARC_35B_HA_ORCHESTRATOR_COMPLETE")
+            log(f"CLINARC_35B_HA_ORCHESTRATOR_COMPLETE (final_mode={active_mode})")
             return
 
         if outcome == "CRASHED" and elapsed_min < 15.0:
