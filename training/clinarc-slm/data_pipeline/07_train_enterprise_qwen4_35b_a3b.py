@@ -387,6 +387,7 @@ def prepare_tokenized_splits_on_disk(
     if prepacked is not None:
         return prepacked
 
+    import multiprocessing as mp
     from datasets import load_dataset
     from transformers import AutoTokenizer
 
@@ -1492,8 +1493,8 @@ def prepare_nextgen_v2_splits_on_disk(
     raw_ds = load_dataset(dataset_repo, token=hf_token)
 
     raw_train = list(raw_ds["train"])
-    raw_val = list(raw_ds["val"]) if "val" in raw_ds else []
-    raw_blind = list(raw_ds["blind_test"]) if "blind_test" in raw_ds else []
+    raw_val = list(raw_ds["val"]) if "val" in raw_ds else (list(raw_ds["validation"]) if "validation" in raw_ds else [])
+    raw_blind = list(raw_ds["blind_test"]) if "blind_test" in raw_ds else (list(raw_ds["test"]) if "test" in raw_ds else [])
 
     cleared_train, train_ledger_stats = filter_rows_by_license_ledger(raw_train, ledger_policy, strict=strict_license_ledger)
     cleared_val, val_ledger_stats = filter_rows_by_license_ledger(raw_val, ledger_policy, strict=strict_license_ledger)
