@@ -1,8 +1,15 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { NativeSelect, Textarea } from '@/components/ui/field'
 import { actionLabel, decisionLabel, formatDuration, reasonLabel } from '@/lib/labels'
+import {
+  isPlainShortcut,
+  isSubmitShortcut,
+  submitShortcutAria,
+  submitShortcutLabel
+} from '@/lib/shortcuts'
 import {
   CLINARC_REVIEW_REASON_CODES,
   type ClinArcDispositionAction,
@@ -52,6 +59,47 @@ export function FindingDecision({
         : noteRequired && note.trim().length < 5
           ? t('Add a note of at least 5 characters.')
           : null
+  const canSubmit = action !== null && missing === null && !readOnly && !submitting
+  const reasonRef = useRef<HTMLSelectElement | null>(null)
+  const focusReasonNext = useRef(false)
+
+  const choose = (next: ClinArcDispositionAction, fromKeyboard = false): void => {
+    setAction(next)
+    setReasonCode('')
+    // A keyboard choice that needs a reason moves focus on to the reason, so the whole decision
+    // can be made without the mouse.
+    focusReasonNext.current = fromKeyboard && needsNote(next)
+  }
+
+  const submit = (): void => {
+    if (!canSubmit || !action) return
+    onSubmit({ action, reasonCode: reasonCode || undefined, rationale: note.trim() })
+  }
+
+  useEffect(() => {
+    if (!focusReasonNext.current) return
+    focusReasonNext.current = false
+    reasonRef.current?.focus()
+  }, [action])
+
+  // 1–4 choose a decision; Cmd/Ctrl+Enter records it, also from inside the note.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (isSubmitShortcut(event)) {
+        if (!canSubmit) return
+        event.preventDefault()
+        submit()
+        return
+      }
+      if (readOnly || !isPlainShortcut(event)) return
+      const index = ['1', '2', '3', '4'].indexOf(event.key)
+      if (index === -1) return
+      event.preventDefault()
+      choose(ACTIONS[index], true)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  })
 
   return (
     <section
@@ -79,23 +127,35 @@ export function FindingDecision({
         </div>
       ) : null}
 
-      <div role="radiogroup" aria-label={t('Decision')} className="grid grid-cols-2 gap-1.5">
-        {ACTIONS.map((a) => (
+      <div
+        role="radiogroup"
+        aria-label={t('Decision')}
+        className="group/decisions grid grid-cols-2 gap-1.5"
+      >
+        {ACTIONS.map((a, i) => (
           <Button
             key={a}
             type="button"
             size="sm"
             role="radio"
             aria-checked={action === a}
+            aria-keyshortcuts={String(i + 1)}
+            title={`${actionLabel(t, a)} · ${i + 1}`}
             variant={action === a ? 'default' : 'secondary'}
-            className="justify-start"
+            className="group/choice justify-between"
             disabled={readOnly}
-            onClick={() => {
-              setAction(a)
-              setReasonCode('')
-            }}
+            onClick={() => choose(a)}
           >
             {actionLabel(t, a)}
+            <kbd
+              aria-hidden="true"
+              className={cn(
+                'font-mono text-[10px] opacity-0 transition-opacity group-hover/decisions:opacity-60 motion-reduce:transition-none',
+                action === a && 'opacity-60'
+              )}
+            >
+              {i + 1}
+            </kbd>
           </Button>
         ))}
       </div>
@@ -103,6 +163,7 @@ export function FindingDecision({
       {action ? (
         <div className="grid gap-2">
           <NativeSelect
+            ref={reasonRef}
             aria-label={reasonRequired ? t('Reason (required)') : t('Reason (optional)')}
             value={reasonCode}
             disabled={readOnly}
@@ -130,11 +191,10 @@ export function FindingDecision({
           <div className="flex items-center gap-3">
             <Button
               type="button"
-              disabled={readOnly || submitting || missing !== null}
-              onClick={() =>
-                action &&
-                onSubmit({ action, reasonCode: reasonCode || undefined, rationale: note.trim() })
-              }
+              disabled={!canSubmit}
+              aria-keyshortcuts={submitShortcutAria()}
+              title={submitShortcutLabel()}
+              onClick={submit}
             >
               {finding.disposition ? t('Replace decision') : t('Record decision')}
             </Button>

@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, ListFilter, LocateFixed } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -55,6 +55,15 @@ export function FindingsPanel({
     (key) => filters[key] !== DEFAULT_FILTERS[key]
   )
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const listRef = useRef<HTMLUListElement | null>(null)
+  const filterToggleRef = useRef<HTMLButtonElement | null>(null)
+
+  // Keep the selected finding in view when it changes from the keyboard or after a decision.
+  useEffect(() => {
+    listRef.current
+      ?.querySelector<HTMLElement>('[aria-pressed="true"]')
+      ?.scrollIntoView?.({ block: 'nearest' })
+  }, [selectedId])
   const showFilters = filtersOpen || filtersActive
   const selectClass = 'h-7 border-transparent bg-card text-xs'
 
@@ -78,7 +87,7 @@ export function FindingsPanel({
               type="button"
               role="tab"
               aria-selected={tab === key}
-              title={label}
+              title={key === 'findings' ? `${label} · J / K` : label}
               onClick={() => setTab(key)}
               className={cn(tabClass(tab === key), key === 'coverage' && 'min-w-0 shrink')}
             >
@@ -95,6 +104,7 @@ export function FindingsPanel({
             title={t('Filters')}
             aria-expanded={showFilters}
             aria-controls={`${idBase}-filters`}
+            ref={filterToggleRef}
             onClick={() => setFiltersOpen((open) => !open)}
             className="relative shrink-0"
           >
@@ -131,7 +141,16 @@ export function FindingsPanel({
               </span>
             </div>
             {showFilters ? (
-              <div id={`${idBase}-filters`} className="grid grid-cols-2 gap-1.5">
+              <div
+                id={`${idBase}-filters`}
+                className="grid grid-cols-2 gap-1.5"
+                onKeyDown={(e) => {
+                  if (e.key !== 'Escape' || filtersActive) return
+                  e.preventDefault()
+                  setFiltersOpen(false)
+                  filterToggleRef.current?.focus()
+                }}
+              >
                 <NativeSelect
                   aria-label={t('Filter by result')}
                   className={selectClass}
@@ -197,6 +216,7 @@ export function FindingsPanel({
           </div>
 
           <ul
+            ref={listRef}
             aria-labelledby={`${idBase}-list`}
             className="scroll-quiet min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-3"
           >

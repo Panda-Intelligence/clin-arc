@@ -7,6 +7,7 @@ import { describeError, type UserFacingError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { entitlementLabel, stateLabel, type DocRole } from '@/lib/labels'
 import { useReviewTimer } from '@/lib/review-timer'
+import { isPlainShortcut } from '@/lib/shortcuts'
 import type {
   ClinArcFindingAnchor,
   ClinArcLicenseAndRuleStatus,
@@ -105,15 +106,35 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
     snapshot && selected ? `${snapshot.sessionId}:${selected.findingId}` : null
   )
 
-  const selectFinding = (
-    finding: ClinArcWorkbenchFinding | null,
-    target?: ClinArcFindingAnchor
-  ): void => {
-    setSelectedId(finding?.findingId ?? null)
-    const nextAnchor = target ?? finding?.anchors?.[0] ?? null
-    setAnchor(nextAnchor)
-    if (nextAnchor) setActiveRole(nextAnchor.documentRole)
-  }
+  const selectFinding = useCallback(
+    (finding: ClinArcWorkbenchFinding | null, target?: ClinArcFindingAnchor): void => {
+      setSelectedId(finding?.findingId ?? null)
+      const nextAnchor = target ?? finding?.anchors?.[0] ?? null
+      setAnchor(nextAnchor)
+      if (nextAnchor) setActiveRole(nextAnchor.documentRole)
+    },
+    []
+  )
+
+  // J / K step through the findings in their current filtered order.
+  useEffect(() => {
+    if (!snapshot || showStudyDesign) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const key = event.key.toLowerCase()
+      if ((key !== 'j' && key !== 'k') || !isPlainShortcut(event)) return
+      const order = filterFindings(snapshot.findings, filters)
+      if (order.length === 0) return
+      const index = order.findIndex((f) => f.findingId === selectedId)
+      const next =
+        index === -1
+          ? order[0]
+          : order[key === 'j' ? Math.min(index + 1, order.length - 1) : Math.max(index - 1, 0)]
+      event.preventDefault()
+      if (next.findingId !== selectedId) selectFinding(next)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [snapshot, filters, selectedId, showStudyDesign, selectFinding])
 
   const openSnapshot = (next: ClinArcPreCheckSnapshot): void => {
     setSnapshot(next)
