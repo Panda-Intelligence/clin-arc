@@ -10,8 +10,8 @@ Because ClinArc executes clinical document parsing, consistency evaluation, huma
 2. **Integrated Network Policy (`ClinArcNetworkEgressGuard`)**: The integrated seat/rule client validates outbound destinations and rejects sensitive payload patterns. OpenTelemetry content capture defaults to `0`; the current implementation does not establish an immutable setting across every inherited runtime configuration. Full installed-desktop and child-process network isolation remains a W12B acceptance requirement and must be verified before stronger contractual assurances are adopted.
 3. **Authenticated Local Evidence Encryption**: Exported evidence bundles (`ClinArc_Evidence_Bundle.enc.json`) use `scrypt` (`N=16384, r=8, p=1`) passphrase key derivation with `AES-256-GCM` authenticated encryption and an append-only `SHA-256` hash-chained review event log.
 4. **Cryptographic Supply-Chain & Lease Signing**: All offline 72-hour seat leases and rule-pack updates (`core-consistency-*.json`) are signed with pinned `Ed25519` keys and verified prior to execution on the desktop client.
-5. **Subprocessor Schedule (UK/EEA Pinned)**:
-   - **Cloudflare, Inc. (UK/EU Jurisdiction Binding)**: Hosts isolated D1 control-plane metadata (`clinarc-control-uk`) and R2 signed rule-pack artifacts (`clinarc-signed-rule-packs`).
+5. **Subprocessor Schedule (EU / UK Pinned)**:
+   - **Cloudflare, Inc. (EU Jurisdiction Binding)**: Hosts isolated D1 control-plane metadata (`clinarc-control-eu`) and R2 signed rule-pack artifacts (`clinarc-signed-rule-packs`).
    - **Stripe Payments UK Ltd**: Processes B2B subscription payments and VAT invoicing.
 
 ## Administrator Authentication and Sessions

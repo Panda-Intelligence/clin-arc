@@ -121,7 +121,7 @@ export interface ControlPlaneAdminOverview {
   readonly generatedAtSec: number
   readonly isolationBoundary: {
     readonly productName: 'ClinArc'
-    readonly jurisdiction: 'eu-uk'
+    readonly jurisdiction: 'eu'
     readonly storageMode: 'cloudflare-d1-r2' | 'cloudflare-d1' | 'in-memory'
     readonly signingKeyMode: 'pinned-secret' | 'ephemeral-dev'
     readonly d1Database: string
@@ -888,10 +888,10 @@ export class MinimalControlPlaneService {
       generatedAtSec: nowSec,
       isolationBoundary: {
         productName: 'ClinArc',
-        jurisdiction: 'eu-uk',
+        jurisdiction: 'eu',
         storageMode: 'in-memory',
         signingKeyMode: this.#signingKeyMode,
-        d1Database: 'clinarc-control-uk',
+        d1Database: 'clinarc-control-eu',
         r2Bucket: 'clinarc-signed-rule-packs',
         documentBodyIngressAllowed: false,
         slmCloudInferenceAllowed: false,

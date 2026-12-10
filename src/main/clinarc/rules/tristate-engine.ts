@@ -10,6 +10,12 @@ import type {
 } from '../../../shared/clinarc/rule-dsl.ts'
 import { NoopDisambiguator } from '../../../shared/clinarc/rule-dsl.ts'
 import { canonicalizeClinicalKey } from '../parser/clinical-synonyms.ts'
+import {
+  classifyBloodDrawPurpose,
+  classifyClinicalThresholdContext,
+  classifySampleSizeContext,
+  normalizeLabThresholdUnit
+} from './biomedical-invariants.ts'
 
 export interface RuleFactAnchor {
   readonly documentId: string
@@ -110,17 +116,9 @@ interface EligibilityInterval {
 
 function eligibilityInterval(fact: RuleFactItem, key: string): EligibilityInterval | undefined {
   if (!Number.isFinite(fact.threshold)) return undefined
-  const rawUnit = fact.thresholdUnit?.trim().toLowerCase().replace(/\s+/g, '')
-  let unit = rawUnit
-  let value = fact.threshold!
-  if (key === 'age') {
-    if (rawUnit && /^(?:years?|yrs?)$/.test(rawUnit)) unit = 'years'
-    else if (rawUnit && /^(?:months?|mos?)$/.test(rawUnit)) {
-      unit = 'years'
-      value /= 12
-    }
-  }
-  if (!unit && key === 'ecog') unit = 'score'
+  const normalized = normalizeLabThresholdUnit(fact.threshold!, fact.thresholdUnit, key)
+  const value = normalized?.value ?? fact.threshold!
+  const unit = normalized?.canonicalUnit ?? (key === 'ecog' ? 'score' : undefined)
   if (!unit) return undefined
   return {
     lower: fact.operator === '<' || fact.operator === '<=' ? -Infinity : value,
@@ -186,6 +184,27 @@ export function evaluateConsistencyBundle(
 
   const normKey = (rawKey: string): string =>
     canonicalizeClinicalKey(rawKey, packInfo.pack.synonyms)
+
+  const resolveEffectiveSoa = (): RuleEvaluationDocument | undefined => {
+    const explicit = docs.find((d) => d.role === 'SOA')
+    if (explicit) return explicit
+    const proto = docs.find((d) => d.role === 'PROTOCOL')
+    if (!proto) return undefined
+    const embeddedFacts = proto.facts.filter((f) => Boolean(f.evidence.tableId && f.visitLabel))
+    if (embeddedFacts.length === 0) return undefined
+    return {
+      documentId: `${proto.documentId}#embedded-soa`,
+      role: 'SOA',
+      parseStatus: embeddedFacts.some((f) => f.parseStatus === 'PARSE_FAILED')
+        ? 'PARSE_FAILED'
+        : embeddedFacts.some((f) => f.parseStatus === 'PARSE_DEGRADED')
+          ? 'PARSE_DEGRADED'
+          : 'PARSED_CLEAN',
+      facts: embeddedFacts,
+      sha256: proto.sha256,
+      versionId: proto.versionId
+    }
+  }
 
   for (const rule of packInfo.pack.rules) {
     if (rule.comparator === 'PARSE_INTEGRITY_CHECK') {
@@ -322,7 +341,7 @@ export function evaluateConsistencyBundle(
     }
 
     if (rule.comparator === 'ICF_INVASIVE_DISCLOSURE') {
-      const soa = docs.find((d) => d.role === 'SOA')
+      const soa = resolveEffectiveSoa()
       const icf = docs.find((d) => d.role === 'ICF')
       if (!soa || !icf) continue
       if (icf.parseStatus !== 'PARSED_CLEAN') {
@@ -384,9 +403,14 @@ export function evaluateConsistencyBundle(
       const proto = docs.find((d) => d.role === 'PROTOCOL')
       if (!proto) continue
       const byKey = new Map<string, RuleFactItem[]>()
-      for (const f of proto.facts.filter(
-        (x) => x.threshold !== undefined && x.operator !== undefined
-      )) {
+      for (const f of proto.facts.filter((x) => {
+        if (x.threshold === undefined || x.operator === undefined) return false
+        const ctx = classifyClinicalThresholdContext(
+          x.evidence.verbatimQuote,
+          x.evidence.sectionHeading
+        )
+        return ctx !== 'PROGNOSTIC_SCORE' && ctx !== 'DOSE_MODIFICATION' && ctx !== 'RETREATMENT'
+      })) {
         const k = normKey(f.key)
         const list = byKey.get(k) ?? []
         list.push(f)
@@ -554,7 +578,7 @@ export function evaluateConsistencyBundle(
     // Rule 7: ICF_VISIT_BURDEN_CONSISTENCY (CA-ICF-BURDEN-007)
     if (rule.comparator === 'ICF_VISIT_BURDEN_MATCH') {
       const proto = docs.find((d) => d.role === 'PROTOCOL')
-      const soa = docs.find((d) => d.role === 'SOA')
+      const soa = resolveEffectiveSoa()
       const icf = docs.find((d) => d.role === 'ICF')
       if (!icf || (!soa && !proto)) continue
 
@@ -570,19 +594,19 @@ export function evaluateConsistencyBundle(
         explicitRefVisitFact?.totalVisits ??
         (distinctSoaVisits.size >= 2 ? distinctSoaVisits.size : undefined)
 
-      const refBloodFact =
-        soa?.facts.find((f) => f.bloodVolumeMl !== undefined) ??
-        proto?.facts.find((f) => f.bloodVolumeMl !== undefined)
-
+      const refBloodFacts = [
+        ...(soa?.facts.filter((f) => f.bloodVolumeMl !== undefined) ?? []),
+        ...(proto?.facts.filter((f) => f.bloodVolumeMl !== undefined) ?? [])
+      ]
+      const icfBloodFacts = icf.facts.filter((f) => f.bloodVolumeMl !== undefined)
       const icfVisitFact = icf.facts.find((f) => f.totalVisits !== undefined)
-      const icfBloodFact = icf.facts.find((f) => f.bloodVolumeMl !== undefined)
 
       if (
         icf.parseStatus !== 'PARSED_CLEAN' &&
-        (refVisitCount !== undefined || refBloodFact !== undefined)
+        (refVisitCount !== undefined || refBloodFacts.length > 0)
       ) {
         const refEv =
-          explicitRefVisitFact?.evidence ?? refBloodFact?.evidence ?? soa?.facts[0]?.evidence
+          explicitRefVisitFact?.evidence ?? refBloodFacts[0]?.evidence ?? soa?.facts[0]?.evidence
         if (refEv) {
           findings.push(
             buildFinding(
@@ -629,33 +653,60 @@ export function evaluateConsistencyBundle(
         )
       }
 
-      if (
-        icfBloodFact?.bloodVolumeMl !== undefined &&
-        refBloodFact?.bloodVolumeMl !== undefined &&
-        Math.abs(icfBloodFact.bloodVolumeMl - refBloodFact.bloodVolumeMl) > 0.01
-      ) {
-        // Volumes per visit, per population (paediatric, PK subset) or per part are not the
-        // study total; only two stated totals are compared as a conflict.
-        const bothTotals = [icfBloodFact, refBloodFact].every(
+      // Pair blood-draw volumes strictly by clinical purpose (PK vs PK, Routine Lab vs Routine Lab, etc.)
+      const comparedPurposes = new Set<string>()
+      for (const refBloodFact of refBloodFacts) {
+        const purpose = classifyBloodDrawPurpose(
+          refBloodFact.evidence.verbatimQuote,
+          refBloodFact.evidence.sectionHeading
+        )
+        if (comparedPurposes.has(purpose)) continue
+        const matchingIcfBlood = icfBloodFacts.find(
           (f) =>
-            STATED_TOTAL.test(f.evidence.verbatimQuote) &&
-            !SUBSET_SCOPE.test(f.evidence.verbatimQuote)
+            classifyBloodDrawPurpose(f.evidence.verbatimQuote, f.evidence.sectionHeading) ===
+            purpose
         )
-        findings.push(
-          buildFinding(
-            nextId(),
-            rule,
-            packInfo.sha256,
-            bothTotals ? 'CONFLICT' : 'NEEDS_HUMAN_VERIFICATION',
-            'PARSED_CLEAN',
-            `Cumulative blood volume mismatch: Protocol/SoA specifies ${refBloodFact.bloodVolumeMl} mL, whereas ICF states ${icfBloodFact.bloodVolumeMl} mL.`,
-            'Participant-facing blood draw volume in ICF differs from Protocol/SoA calculation.',
-            [refBloodFact.evidence, icfBloodFact.evidence]
+        if (!matchingIcfBlood) continue
+        comparedPurposes.add(purpose)
+        if (Math.abs(matchingIcfBlood.bloodVolumeMl! - refBloodFact.bloodVolumeMl!) > 0.01) {
+          const label =
+            purpose === 'PK'
+              ? 'PK blood sample volume'
+              : purpose === 'BIOMARKER'
+                ? 'Biomarker blood sample volume'
+                : purpose === 'ROUTINE_LAB'
+                  ? 'Routine laboratory blood volume'
+                  : 'Cumulative blood volume'
+          // For cumulative totals, volumes per visit, per population (paediatric, PK subset) or
+          // per part are not the study total; only two stated totals are compared as a conflict.
+          const isDefiniteConflict =
+            purpose !== 'CUMULATIVE_TOTAL' ||
+            [matchingIcfBlood, refBloodFact].every(
+              (f) =>
+                STATED_TOTAL.test(f.evidence.verbatimQuote) &&
+                !SUBSET_SCOPE.test(f.evidence.verbatimQuote)
+            )
+          findings.push(
+            buildFinding(
+              nextId(),
+              rule,
+              packInfo.sha256,
+              isDefiniteConflict ? 'CONFLICT' : 'NEEDS_HUMAN_VERIFICATION',
+              'PARSED_CLEAN',
+              `${label} mismatch: Protocol/SoA specifies ${refBloodFact.bloodVolumeMl} mL, whereas ICF states ${matchingIcfBlood.bloodVolumeMl} mL.`,
+              `Participant-facing ${label.toLowerCase()} in ICF differs from Protocol/SoA.`,
+              [refBloodFact.evidence, matchingIcfBlood.evidence]
+            )
           )
-        )
+        }
       }
 
-      if (!icfVisitFact && !icfBloodFact && icf.facts.length > 0 && distinctSoaVisits.size >= 4) {
+      if (
+        !icfVisitFact &&
+        icfBloodFacts.length === 0 &&
+        icf.facts.length > 0 &&
+        distinctSoaVisits.size >= 4
+      ) {
         const firstSoaEv = soa?.facts[0]?.evidence
         const firstIcfEv = icf.facts[0]?.evidence
         if (firstSoaEv && firstIcfEv) {
@@ -683,10 +734,20 @@ export function evaluateConsistencyBundle(
       const candidateFacts = docs
         .filter((d) => d.role === 'PROTOCOL' || d.role === 'ICF')
         .flatMap((d) =>
-          d.facts.filter(
-            (f) =>
-              f.sampleSizeN !== undefined || f.armRatio !== undefined || f.armCount !== undefined
-          )
+          d.facts.filter((f) => {
+            if (
+              f.sampleSizeN === undefined &&
+              f.armRatio === undefined &&
+              f.armCount === undefined
+            ) {
+              return false
+            }
+            const ctx = classifySampleSizeContext(
+              f.evidence.verbatimQuote,
+              f.evidence.sectionHeading
+            )
+            return ctx === 'TOTAL_ENROLLMENT'
+          })
         )
 
       // Real protocols state many participant numbers (parts, cohorts, power calculations,

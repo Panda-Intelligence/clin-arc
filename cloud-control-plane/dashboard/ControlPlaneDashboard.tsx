@@ -577,7 +577,7 @@ export function ControlPlaneDashboard({
               <Text as="h1" variant="heading2">
                 ClinArc control plane
               </Text>
-              <Badge variant="info">EU / UK isolated</Badge>
+              <Badge variant="info">EU isolated</Badge>
               {overview ? (
                 <Badge
                   variant={
@@ -865,7 +865,7 @@ export function ControlPlaneDashboard({
                     Isolation and schema guard posture
                   </Text>
                   <Text variant="secondary">
-                    Cloudflare D1 and R2 bindings pinned to EU/UK jurisdiction with strict 5-key
+                    Cloudflare D1 and R2 bindings pinned to EU jurisdiction with strict 5-key
                     ingress validation.
                   </Text>
                 </div>

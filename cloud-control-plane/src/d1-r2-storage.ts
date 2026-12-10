@@ -977,10 +977,10 @@ export class CloudflareD1AndR2Store {
       generatedAtSec: options.nowSec,
       isolationBoundary: {
         productName: 'ClinArc',
-        jurisdiction: 'eu-uk',
+        jurisdiction: 'eu',
         storageMode: this.#bucket ? 'cloudflare-d1-r2' : 'cloudflare-d1',
         signingKeyMode: options.signingKeyMode,
-        d1Database: 'clinarc-control-uk',
+        d1Database: 'clinarc-control-eu',
         r2Bucket: 'clinarc-signed-rule-packs',
         documentBodyIngressAllowed: false,
         slmCloudInferenceAllowed: false,

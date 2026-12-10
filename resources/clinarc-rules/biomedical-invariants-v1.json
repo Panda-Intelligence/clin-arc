@@ -1,0 +1,144 @@
+{
+  "schemaVersion": "1.0.0",
+  "invariantsVersion": "1.0.0",
+  "generatedAtIso": "2026-12-08",
+  "sources": [
+    {
+      "source": "OBO Foundry UBERON / MONDO Baseline",
+      "license": "CC BY 4.0",
+      "mode": "curated-baseline"
+    },
+    {
+      "source": "NCI CTCAE v6.0 (2025) Lab Grading Baseline",
+      "license": "U.S. Federal Public Domain",
+      "mode": "curated-baseline"
+    },
+    {
+      "source": "OpenFDA SPL Section 8.1-8.3 Reproductive Risk Schema",
+      "license": "CC0 1.0 / Public Domain",
+      "mode": "curated-baseline"
+    }
+  ],
+  "reproductiveInvariants": {
+    "biologicalMalesCannotBePregnant": true,
+    "biologicalMalesCannotLactate": true,
+    "maleContraceptionSemanticDomain": "PATERNAL_PARTNER_EXPOSURE",
+    "nonWocbpSurgicalExemptions": [
+      "bilateral_oophorectomy",
+      "bilateral_salpingo_oophorectomy",
+      "hysterectomy",
+      "bilateral_tubal_ligation"
+    ],
+    "maleExclusiveAnatomy": [
+      "epididymis",
+      "prostate",
+      "scrotum",
+      "seminal vesicle",
+      "testis",
+      "vas deferens"
+    ],
+    "femaleExclusiveAnatomy": [
+      "cervix",
+      "endometrium",
+      "fallopian tube",
+      "ovary",
+      "placenta",
+      "uterus"
+    ]
+  },
+  "ctcaeLabGradingThresholds": {
+    "platelets_per_uL": {
+      "canonicalUnit": "/uL",
+      "grade1": {
+        "lt": 150000,
+        "gte": 75000
+      },
+      "grade2": {
+        "lt": 75000,
+        "gte": 50000
+      },
+      "grade3": {
+        "lt": 50000,
+        "gte": 25000
+      },
+      "grade4": {
+        "lt": 25000
+      }
+    },
+    "anc_per_uL": {
+      "canonicalUnit": "/uL",
+      "grade1": {
+        "lt": 1500,
+        "gte": 1000
+      },
+      "grade2": {
+        "lt": 1000,
+        "gte": 500
+      },
+      "grade3": {
+        "lt": 500,
+        "gte": 100
+      },
+      "grade4": {
+        "lt": 100
+      }
+    },
+    "hemoglobin_g_per_dL": {
+      "canonicalUnit": "g/dL",
+      "grade1": {
+        "lt": 12,
+        "gte": 10
+      },
+      "grade2": {
+        "lt": 10,
+        "gte": 8
+      },
+      "grade3": {
+        "lt": 8
+      }
+    }
+  },
+  "unitEquivalences": {
+    "cellularCountToPerUl": {
+      "/ul": 1,
+      "/µl": 1,
+      "/mm3": 1,
+      "/mm³": 1,
+      "k/ul": 1000,
+      "k/µl": 1000,
+      "10^9/l": 1000,
+      "x10^9/l": 1000,
+      "×10^9/l": 1000
+    },
+    "massConcToGPerDl": {
+      "g/dl": 1,
+      "g/l": 0.1
+    },
+    "usLayVolumeToMl": {
+      "teaspoon": 5,
+      "tablespoon": 15,
+      "fluid_ounce": 30
+    }
+  },
+  "nonEligibilityContextMarkers": {
+    "prognosticScores": [
+      "IPI",
+      "FLIPI",
+      "CHA2DS2-VASc",
+      "Child-Pugh",
+      "MELD"
+    ],
+    "doseModification": [
+      "CTCAE",
+      "Grade 3",
+      "Grade 4",
+      "Hold treatment",
+      "reduce dose"
+    ],
+    "priorStudyBackground": [
+      "has also been conducted",
+      "previously conducted",
+      "prior Phase"
+    ]
+  }
+}

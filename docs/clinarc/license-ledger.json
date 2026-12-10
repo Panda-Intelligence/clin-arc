@@ -69,6 +69,72 @@
       "signingRequirementsAndEvidence": "CDISC corporate membership / commercial redistribution terms required before bundling proprietary CDISC CT tables."
     },
     {
+      "source": "OBO Foundry Core Biomedical Ontologies (UBERON / MONDO / HPO / MAxO)",
+      "rightsHolder": "OBO Foundry / Monarch Initiative Contributors (CC BY 4.0)",
+      "version": "OBO-2026-Q4",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PERMITTED",
+      "canTrain": "PERMITTED",
+      "canRedistribute": "PERMITTED",
+      "signingRequirementsAndEvidence": "Released under CC BY 4.0 per obofoundry.org, permitting commercial compilation into deterministic anatomical/disease/phenotype invariants and SLM training with attribution."
+    },
+    {
+      "source": "NCI CTCAE v6.0 (2025) & v5.0 Adverse Event Grading Criteria",
+      "rightsHolder": "U.S. National Cancer Institute (NCI/CTEP)",
+      "version": "CTCAE-v6.0-2025",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PERMITTED",
+      "canTrain": "PERMITTED",
+      "canRedistribute": "PERMITTED",
+      "signingRequirementsAndEvidence": "U.S. Federal public domain toxicity grading thresholds (Grade 1-5) for clinical labs and AEs; MedDRA proprietary codes excluded from commercial redistribution."
+    },
+    {
+      "source": "TrialPanorama Clinical Trial Dataset & Database (Apache-2.0)",
+      "rightsHolder": "TrialPanorama Contributors (Hugging Face: TrialPanorama/Dataset)",
+      "version": "TrialPanorama-2025",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PERMITTED",
+      "canTrain": "PERMITTED",
+      "canRedistribute": "PERMITTED",
+      "signingRequirementsAndEvidence": "Released under Apache-2.0 on Hugging Face; aggregates structured global clinical trial metadata and ontology-linked design reasoning pairs."
+    },
+    {
+      "source": "MedQA (USMLE / MCMLE / TWMLE) & PubMedQA (MIT License)",
+      "rightsHolder": "Di Jin et al. (MedQA) / Qiao Jin et al. (PubMedQA)",
+      "version": "MIT-Open-Medical-QA",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PERMITTED",
+      "canTrain": "PERMITTED",
+      "canRedistribute": "PERMITTED",
+      "signingRequirementsAndEvidence": "Released under MIT License; official test splits strictly held out from SFT/GRPO training to prevent evaluation leakage."
+    },
+    {
+      "source": "NLI4CT / SemEval-2024 Task 2 Clinical Trial NLI",
+      "rightsHolder": "SemEval-2024 Task 2 Organizers (ACL Anthology CC BY 4.0)",
+      "version": "SemEval-2024-Task2",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PROHIBITED",
+      "canTrain": "PENDING_COUNSEL_REVIEW",
+      "canRedistribute": "PROHIBITED",
+      "signingRequirementsAndEvidence": "ACL paper and benchmark are CC BY 4.0; cleared immediately for internal counterfactual NLI evaluation while upstream clinical trial report text provenance is verified for commercial weight training."
+    },
+    {
+      "source": "BioASQ Challenge Biomedical QA",
+      "rightsHolder": "BioASQ Consortium",
+      "version": "BioASQ-2026",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PROHIBITED",
+      "canTrain": "PROHIBITED",
+      "canRedistribute": "PROHIBITED",
+      "signingRequirementsAndEvidence": "BioASQ license restricts free use to non-commercial research and education; commercial training prohibited without written permission."
+    },
+    {
       "source": "Medidata Rave ALS & Veeva Vault CDMS Proprietary Specs",
       "rightsHolder": "Dassault Systèmes Medidata / Veeva Systems",
       "version": "Rave-ALS-Draft / Veeva-24R3",
