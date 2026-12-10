@@ -244,7 +244,7 @@ def merge_lora_into_bf16_shards(
             k.startswith("model.visual.") or k.startswith("visual.") for k in shard_key_set
         )
         if not has_fp8_in_shard and not shard_lora_hits and not has_visual_to_drop and shard_key_set:
-            dst_shard = merged_dir / shard_name
+            dst_shard = out_dir / shard_name
             if dst_shard.exists() or dst_shard.is_symlink():
                 dst_shard.unlink()
             dst_shard.symlink_to(shard_path.resolve())

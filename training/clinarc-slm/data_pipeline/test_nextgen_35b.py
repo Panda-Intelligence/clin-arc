@@ -529,9 +529,26 @@ class TestOrchestratorNextGenControls(unittest.TestCase):
             adapter_dir.mkdir()
 
             base_w = torch.randn(16, 16, dtype=torch.bfloat16)
+            ple_w = torch.randn(8, 8, dtype=torch.bfloat16)
             save_file(
                 {"model.language_model.layers.0.mlp.shared_expert.gate_proj.weight": base_w},
-                str(base_dir / "model.safetensors"),
+                str(base_dir / "model-00001-of-00002.safetensors"),
+            )
+            save_file(
+                {"model.language_model.ngram_embedding.weight": ple_w},
+                str(base_dir / "model-00002-of-00002.safetensors"),
+            )
+            (base_dir / "model.safetensors.index.json").write_text(
+                json.dumps(
+                    {
+                        "metadata": {"total_size": 0},
+                        "weight_map": {
+                            "model.language_model.layers.0.mlp.shared_expert.gate_proj.weight": "model-00001-of-00002.safetensors",
+                            "model.language_model.ngram_embedding.weight": "model-00002-of-00002.safetensors",
+                        },
+                    }
+                ),
+                encoding="utf-8",
             )
             (base_dir / "config.json").write_text(json.dumps({"architectures": ["Qwen4MoeForConditionalGeneration"]}), encoding="utf-8")
 
@@ -551,7 +568,8 @@ class TestOrchestratorNextGenControls(unittest.TestCase):
 
             stats = mod.merge_lora_into_bf16_shards(base_dir, adapter_dir, merged_dir)
             self.assertEqual(stats["lora_pairs_merged"], 1)
-            merged_t = load_file(str(merged_dir / "model.safetensors"))[
+            self.assertTrue((merged_dir / "model-00002-of-00002.safetensors").is_symlink())
+            merged_t = load_file(str(merged_dir / "model-00001-of-00002.safetensors"))[
                 "model.language_model.layers.0.mlp.shared_expert.gate_proj.weight"
             ]
             expected = (base_w.float() + (lora_b.float() @ lora_a.float()) * 2.0).to(torch.bfloat16)
