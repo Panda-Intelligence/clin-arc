@@ -84,7 +84,7 @@ export function renderPricingPage(env: CommerceEnv, notice?: string): string {
   const enterprise = `<section class="card" aria-labelledby="plan-enterprise"><h2 id="plan-enterprise" style="margin:0">Enterprise / CRO</h2><div class="price">from £25,000 <small>per year</small></div><p class="muted" style="margin:0">Site licence, SSO, validation document pack, deployment support. Paid pilots from £4,000, credited in full against an annual contract.</p><a class="button" href="mailto:support@clinarc.io?subject=ClinArc%20Enterprise">Talk to us</a></section>`
   return page(
     'ClinArc pricing',
-    `<h1>ClinArc pricing</h1><p class="lead">Cross-check Protocol, Schedule of Activities and ICF on your own computer. Prices exclude VAT where applicable. Founding-customer codes can be entered at checkout.</p>${notice ? `<div class="notice" role="status">${escapeHtml(notice)}</div>` : ''}<div class="grid">${cards.join('')}${enterprise}</div>`
+    `<h1>ClinArc pricing</h1><p class="lead">Catch Protocol, SoA &amp; ICF contradictions locally. Your documents never leave your computer. Prices exclude VAT where applicable. Founding-customer codes can be entered at checkout.</p>${notice ? `<div class="notice" role="status">${escapeHtml(notice)}</div>` : ''}<div class="grid">${cards.join('')}${enterprise}</div>`
   )
 }
 

@@ -192,8 +192,8 @@ export function parseClinicalDocumentToFactIr(
       )
       const proseTimepoint = visitProseMatch
         ? parseTimepointExpression(
-            `${visitProseMatch[1]} (${visitProseMatch[2]})`,
             visitProseMatch[1].trim(),
+            `${visitProseMatch[1]} (${visitProseMatch[2]})`,
             []
           )
         : undefined

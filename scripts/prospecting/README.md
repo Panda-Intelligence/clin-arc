@@ -49,3 +49,11 @@ The run covered 20 industry Phase 2–3 trials with a public Protocol and ICF. T
 - **Schedules:** all 8 rules ran on 15 of the 20. The other 5 have a schedule of activities that is a scanned image (4) or text drawn with a font that has no character mapping (1); ClinArc reports these pages as needing OCR rather than as clean.
 - **Findings:** 0 `CONFLICT` and 32 `NEEDS_HUMAN_VERIFICATION`. Each one checked in the source PDF so far was explained by a part, cohort, population or period the rule could not see, and none has been confirmed as a real inconsistency.
 - **What this means for outreach:** published protocols are final documents, so they rarely contain the cross-document errors ClinArc looks for. A sample report from a public trial shows what ClinArc reads (the reconstructed schedule, bound footnotes, the checks it ran) but will usually not show a real error. Do not present its leads as errors. Draft documents are where errors live, so ask prospects for a draft (under NDA) or a redacted past amendment.
+
+## Demo report on a fictional study
+
+```bash
+node scripts/prospecting/demo-report.mjs --out ../clinarc-demo
+```
+
+Runs ClinArc on the fictional ARC-DEMO-01 study in `docs/clinarc/demo-study/`, which has six planted inconsistencies. This is the report to attach to first messages. See [the outreach kit](../../docs/clinarc/outreach-kit.md).
