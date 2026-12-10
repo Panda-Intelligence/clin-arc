@@ -330,6 +330,240 @@ class TestOrchestratorNextGenControls(unittest.TestCase):
             self.assertEqual(found[0], c450)
             self.assertEqual(found[1], 450)
 
+    def test_v3_pharma_supply_zero_overlap_replay_and_composite_reward(self) -> None:
+        from clinarc_nextgen_data_and_rewards import score_nextgen_enterprise_completion
+        from clinarc_v3_pharma_supply_data import (
+            build_replay_augmented_grpo_pool,
+            build_v3_independent_redteam_eval_set,
+            build_v3_pharma_supply_examples,
+            evaluate_v3_three_domain_redteam,
+            make_v3_composite_reward_fn,
+            partition_sft_grpo_zero_overlap,
+            score_v3_three_domain_completion,
+        )
+
+        examples = build_v3_pharma_supply_examples(count_per_pillar=16, fetch_live_openfda=False)
+        self.assertGreaterEqual(len(examples), 60)
+        sft_part, grpo_part, stats = partition_sft_grpo_zero_overlap(examples, grpo_fraction=0.30)
+        self.assertEqual(stats["family_overlap"], 0)
+        self.assertGreater(stats["sft_rows"], 0)
+        self.assertGreater(stats["grpo_rows"], 0)
+
+        anchors = [{"mode": "TRISTATE", "source_text": "a", "expected_status": "CLEAN"} for _ in range(30)]
+        mixed = build_replay_augmented_grpo_pool(grpo_part, anchors, replay_ratio=0.15, max_total=20)
+        self.assertEqual(len(mixed), 20)
+        n_anchors = sum(1 for r in mixed if r["mode"] == "TRISTATE")
+        self.assertEqual(n_anchors, 3)
+
+        # Positive grounded v3 completion vs premature <think> leak
+        sample = grpo_part[0]
+        good = score_v3_three_domain_completion(
+            completion=sample["response"],
+            source_text=sample["source_text"],
+            mode=sample["mode"],
+            expected_status=sample["expected_status"],
+            expected_numeric=sample.get("expected_numeric"),
+            expected_numeric_key=sample.get("expected_numeric_key"),
+            expected_root_cause=sample.get("expected_root_cause"),
+            rubric_dropout_prob=0.0,
+        )
+        self.assertTrue(good["exact_match"])
+        self.assertGreaterEqual(good["reward"], 4.0)
+
+        leaked = score_v3_three_domain_completion(
+            completion="<think>unfinished reasoning without closing tag",
+            source_text=sample["source_text"],
+            mode=sample["mode"],
+            expected_status=sample["expected_status"],
+            rubric_dropout_prob=0.0,
+        )
+        self.assertLessEqual(leaked["reward"], -3.0)
+
+        # Composite reward handles both v3 rows and v2 fallback rows cleanly
+        comp_fn = make_v3_composite_reward_fn(
+            fallback_v2_scorer=score_nextgen_enterprise_completion,
+            rubric_dropout_prob=0.0,
+        )
+        rewards = comp_fn(
+            completions=[
+                sample["response"],
+                '{"status":"CONFLICT","ruleId":"CA-ELIGIBILITY-001","leftQuote":"Biological males","rightQuote":"pregnancy test","rationale":"conflict"}',
+            ],
+            source_text=[
+                sample["source_text"],
+                "[LEFT_EXCERPT]\nBiological males\n[RIGHT_EXCERPT]\npregnancy test",
+            ],
+            mode=[sample["mode"], "TRISTATE"],
+            expected_status=[sample["expected_status"], "CLEAN"],
+            expected_rule_id=[sample.get("rule_id", ""), "CA-ELIGIBILITY-001"],
+            expected_numeric=[sample.get("expected_numeric"), None],
+            expected_numeric_key=[sample.get("expected_numeric_key"), None],
+            expected_root_cause=[sample.get("expected_root_cause"), None],
+            commonsense_sensitive=[False, True],
+        )
+        self.assertGreaterEqual(rewards[0], 4.0)
+        self.assertLessEqual(rewards[1], -4.0)
+
+        # Independent three-domain red-team holdout structure
+        rt_cases = build_v3_independent_redteam_eval_set()
+        self.assertEqual(len(rt_cases), 8)
+        bad_report = evaluate_v3_three_domain_redteam(["not json"] * len(rt_cases), cases=rt_cases)
+        self.assertEqual(bad_report["exact_accuracy"], 0.0)
+        self.assertGreater(bad_report["overclaim_errors"], 0)
+
+    def test_v3_lora_target_selection_and_gspo_config(self) -> None:
+        import importlib.util
+        import torch
+
+        spec = importlib.util.spec_from_file_location(
+            "trainer_07_mod_v3",
+            pathlib.Path(__file__).resolve().parent / "07_train_enterprise_qwen4_35b_a3b.py",
+        )
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        class FakeQwen4MoeBlock(torch.nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.self_attn = torch.nn.ModuleDict(
+                    {
+                        "q_proj": torch.nn.Linear(4, 4),
+                        "k_proj": torch.nn.Linear(4, 4),
+                        "v_proj": torch.nn.Linear(4, 4),
+                        "o_proj": torch.nn.Linear(4, 4),
+                    }
+                )
+                self.mlp = torch.nn.ModuleDict(
+                    {
+                        "gate": torch.nn.Linear(4, 4),  # MoE router: MUST remain frozen
+                        "shared_expert": torch.nn.ModuleDict(
+                            {
+                                "gate_proj": torch.nn.Linear(4, 4),
+                                "up_proj": torch.nn.Linear(4, 4),
+                                "down_proj": torch.nn.Linear(4, 4),
+                            }
+                        ),
+                        "experts": torch.nn.ModuleDict(
+                            {
+                                "0": torch.nn.ModuleDict(
+                                    {
+                                        "gate_proj": torch.nn.Linear(4, 4),
+                                    }
+                                )
+                            }
+                        ),
+                    }
+                )
+                self.visual = torch.nn.ModuleDict({"q_proj": torch.nn.Linear(4, 4)})
+
+        fake = FakeQwen4MoeBlock()
+        v2_targets = mod._select_qwen4_lora_targets(fake, include_shared_expert=False)
+        self.assertEqual(v2_targets, ["k_proj", "o_proj", "q_proj", "v_proj"])
+        v3_targets = mod._select_qwen4_lora_targets(fake, include_shared_expert=True)
+        self.assertIn("shared_expert.gate_proj", v3_targets)
+        self.assertIn("shared_expert.up_proj", v3_targets)
+        self.assertIn("shared_expert.down_proj", v3_targets)
+        self.assertNotIn("gate", v3_targets)
+        self.assertNotIn("gate_proj", v3_targets)
+
+        gspo_kw = mod.build_gspo_config_kwargs(
+            output_dir="/tmp/gspo",
+            allowed_params={
+                "output_dir",
+                "num_generations",
+                "importance_sampling_level",
+                "epsilon",
+                "epsilon_high",
+                "beta",
+                "scale_rewards",
+            },
+            use_gspo=True,
+            nextgen_v2=True,
+            bf16_supported=True,
+            save_steps=100,
+        )
+        self.assertEqual(gspo_kw["importance_sampling_level"], "sequence")
+        self.assertEqual(gspo_kw["epsilon"], 0.2)
+        self.assertEqual(gspo_kw["epsilon_high"], 0.28)
+        self.assertEqual(gspo_kw["beta"], 0.03)
+        self.assertTrue(gspo_kw["scale_rewards"])
+
+    def test_gguf_exporter_fp8_dequant_and_shared_expert_lora_merge(self) -> None:
+        import importlib.util
+        import json
+        import tempfile
+        import torch
+        from safetensors.torch import load_file, save_file
+
+        spec = importlib.util.spec_from_file_location(
+            "gguf_export_mod",
+            pathlib.Path(__file__).resolve().parent / "10_export_qwen4_35b_gguf.py",
+        )
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        # Verify PEFT key normalization works for both attention and shared_expert adapters
+        self.assertEqual(
+            mod.normalize_peft_base_key("base_model.model.model.language_model.layers.0.mlp.shared_expert.gate_proj.lora_A.weight"),
+            ("model.language_model.layers.0.mlp.shared_expert.gate_proj.weight", "A"),
+        )
+
+        # Verify block FP8 dequantization + LoRA merge round-trip
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            base_dir = root / "base"
+            adapter_dir = root / "adapter"
+            merged_dir = root / "merged"
+            base_dir.mkdir()
+            adapter_dir.mkdir()
+
+            base_w = torch.randn(16, 16, dtype=torch.bfloat16)
+            save_file(
+                {"model.language_model.layers.0.mlp.shared_expert.gate_proj.weight": base_w},
+                str(base_dir / "model.safetensors"),
+            )
+            (base_dir / "config.json").write_text(json.dumps({"architectures": ["Qwen4MoeForConditionalGeneration"]}), encoding="utf-8")
+
+            lora_a = torch.randn(4, 16, dtype=torch.bfloat16)
+            lora_b = torch.randn(16, 4, dtype=torch.bfloat16)
+            save_file(
+                {
+                    "base_model.model.model.language_model.layers.0.mlp.shared_expert.gate_proj.lora_A.weight": lora_a,
+                    "base_model.model.model.language_model.layers.0.mlp.shared_expert.gate_proj.lora_B.weight": lora_b,
+                },
+                str(adapter_dir / "adapter_model.safetensors"),
+            )
+            (adapter_dir / "adapter_config.json").write_text(
+                json.dumps({"r": 4, "lora_alpha": 8}),
+                encoding="utf-8",
+            )
+
+            stats = mod.merge_lora_into_bf16_shards(base_dir, adapter_dir, merged_dir)
+            self.assertEqual(stats["lora_pairs_merged"], 1)
+            merged_t = load_file(str(merged_dir / "model.safetensors"))[
+                "model.language_model.layers.0.mlp.shared_expert.gate_proj.weight"
+            ]
+            expected = (base_w.float() + (lora_b.float() @ lora_a.float()) * 2.0).to(torch.bfloat16)
+            self.assertTrue(torch.allclose(merged_t.float(), expected.float(), atol=2e-2))
+
+    def test_orchestrator_supports_nextgen_v3_mode(self) -> None:
+        import importlib.util
+
+        orch_path = pathlib.Path(__file__).resolve().parents[1] / "orchestration" / "orchestrator_35b_ha.py"
+        spec = importlib.util.spec_from_file_location("orch_35b_mod", orch_path)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        parsed = mod.parse_args(["--mode", "nextgen-v3", "--gpu-only", "G4", "--retain-on-done"])
+        self.assertEqual(parsed.mode, "nextgen-v3")
+        self.assertEqual(parsed.gpu_only, "G4")
+        self.assertTrue(parsed.retain_on_done)
+        self.assertIn("--nextgen-v3", mod.REMOTE_BOOT_V3_SH)
+        self.assertIn("v3-pharma-trial-supply", mod.REMOTE_BOOT_V3_SH)
+
 
 if __name__ == "__main__":
     unittest.main()

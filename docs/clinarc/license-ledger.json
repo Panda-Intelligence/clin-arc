@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "updatedAt": "2026-12-04",
+  "updatedAt": "2026-12-11",
   "entries": [
     {
       "source": "ClinicalTrials.gov API v2 Study Metadata & Public Protocol PDFs",
@@ -144,6 +144,61 @@
       "canTrain": "PROHIBITED",
       "canRedistribute": "PROHIBITED",
       "signingRequirementsAndEvidence": "Vendor partner sandbox agreement required for Tier-3 round-trip verification; ClinArc ships generic CSV/Excel Draft Specification by default."
+    },
+    {
+      "source": "openFDA Drug Shortages & Enforcement/Recall Reports (RES — CC0 / Public Domain)",
+      "rightsHolder": "U.S. Food and Drug Administration (FDA)",
+      "version": "openFDA-Supply-2026-Q4",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PERMITTED",
+      "canTrain": "PERMITTED",
+      "canRedistribute": "PERMITTED",
+      "signingRequirementsAndEvidence": "CC0 1.0 Universal / U.S. Federal public domain per open.fda.gov terms; covers official Class I-III drug recall enforcement actions, root causes, and drug shortage timelines."
+    },
+    {
+      "source": "U.S. FDA Form 483 Inspection Observations, Warning Letters & Adopted ICH Guidances (E6(R3) / Q7-Q12)",
+      "rightsHolder": "U.S. Food and Drug Administration (FDA — Federal Public Domain)",
+      "version": "FDA-GMP-BIMO-2026-Q4",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PERMITTED",
+      "canTrain": "PERMITTED",
+      "canRedistribute": "PERMITTED",
+      "signingRequirementsAndEvidence": "U.S. Federal Government works (17 U.S.C. 105) published on fda.gov; used for cGMP/BIMO deviation triage, batch-release audit, and regulatory citation grounding (PII/site names normalized)."
+    },
+    {
+      "source": "Phase 2-3 ClinicalTrials.gov to Drugs@FDA Approval Linkage (CC BY 4.0)",
+      "rightsHolder": "Open Data Note Contributors (CC BY 4.0, DOI 10.21203/rs.3.rs-11447954/v1)",
+      "version": "CTgov-DrugsAtFDA-2026-10",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PERMITTED",
+      "canTrain": "PERMITTED",
+      "canRedistribute": "PERMITTED",
+      "signingRequirementsAndEvidence": "Released under CC BY 4.0 linking 45,988 completed Phase 2-3 interventional drug trials to FDA Drugs@FDA approval outcomes; attribution retained."
+    },
+    {
+      "source": "TrialBench Packaged Datasets (Unspecified Data License / Upstream DrugBank)",
+      "rightsHolder": "TrialBench Authors & Upstream Rights Holders",
+      "version": "TrialBench-2025",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PROHIBITED",
+      "canTrain": "PROHIBITED",
+      "canRedistribute": "PROHIBITED",
+      "signingRequirementsAndEvidence": "Paper is CC BY-NC-ND 4.0 and packaged dataset files lack a standalone permissive commercial license (incorporating upstream DrugBank terms); excluded from commercial training."
+    },
+    {
+      "source": "EMA Policy 0070 Published Clinical Study Reports (CSRs)",
+      "rightsHolder": "European Medicines Agency (EMA) / Marketing Authorization Holders",
+      "version": "EMA-Policy-0070-2026",
+      "canDownload": "PERMITTED",
+      "canProcess": "PERMITTED",
+      "canUploadThirdParty": "PROHIBITED",
+      "canTrain": "PROHIBITED",
+      "canRedistribute": "PROHIBITED",
+      "signingRequirementsAndEvidence": "EMA Policy 0070 Terms of Use strictly restrict access to academic and non-commercial research; commercial model training prohibited."
     }
   ],
   "fixturePartitions": {

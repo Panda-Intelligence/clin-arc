@@ -35,6 +35,8 @@ BASE_DIR = pathlib.Path(os.environ.get("CLINARC_ORCH_DIR", "/tmp/clinarc-v2"))
 ENV_LOCAL = BASE_DIR / ".dev.vars.35b"
 TRAINER_LOCAL = BASE_DIR / "07_train_enterprise_qwen4_35b_a3b.py"
 NEXTGEN_MODULE_LOCAL = BASE_DIR / "clinarc_nextgen_data_and_rewards.py"
+V3_MODULE_LOCAL = BASE_DIR / "clinarc_v3_pharma_supply_data.py"
+GGUF_EXPORT_LOCAL = BASE_DIR / "10_export_qwen4_35b_gguf.py"
 LEDGER_LOCAL = BASE_DIR / "license-ledger.json"
 INVARIANTS_LOCAL = BASE_DIR / "biomedical-invariants-v1.json"
 ORACLE_LOCAL = BASE_DIR / "clinarc_reward_oracle.py"
@@ -195,6 +197,78 @@ echo "[boot_35b_v2] Next-Gen v2 trainer exited with code ${RC}"
 exit "${RC}"
 """
 
+REMOTE_BOOT_V3_SH = r"""#!/usr/bin/env bash
+set -euo pipefail
+cd /content/clinarc-35b
+rm -f /content/clinarc-35b/exit_code.txt
+
+if [[ -f /content/clinarc-35b/.dev.vars ]]; then
+  set -a
+  source /content/clinarc-35b/.dev.vars
+  set +a
+  rm -f /content/clinarc-35b/.dev.vars
+fi
+
+if [[ -n "${R2_ACCOUNT_ID:-}" && -z "${R2_ENDPOINT:-}" ]]; then
+  export R2_ENDPOINT="https://${R2_ACCOUNT_ID}.eu.r2.cloudflarestorage.com"
+fi
+
+if ! python3 -c "import xgrammar, zstandard, fla, trl, peft, transformers.models.qwen4_moe" >/dev/null 2>&1; then
+  echo "[boot_35b_v3] Installing Qwen4 + flash-linear-attention + fast-boot dependencies..."
+  python3 -m pip -q install -U flash-linear-attention xgrammar zstandard hf_transfer peft trl datasets accelerate bitsandbytes huggingface_hub
+else
+  echo "[boot_35b_v3] Fast-boot: all Qwen4 + flash-linear-attention packages already installed!"
+fi
+
+python3 - <<'PY'
+import os, subprocess, sys
+try:
+    from transformers import AutoConfig
+    AutoConfig.from_pretrained("Qwen/Qwen4-35B-A3B", token=os.environ.get("HF_TOKEN"), trust_remote_code=True)
+    print("[boot_35b_v3] Stock transformers recognizes Qwen4 config.", flush=True)
+except Exception as exc:
+    print(f"[boot_35b_v3] Upgrading transformers from main for Qwen4 ({exc})...", flush=True)
+    subprocess.run([sys.executable, "-m", "pip", "-q", "install", "-U", "git+https://github.com/huggingface/transformers.git"], check=True)
+PY
+
+MODEL_ARGS=$(python3 - <<'PY'
+import torch
+major, minor = torch.cuda.get_device_capability(0)
+vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+if (major >= 9 or (major == 8 and minor >= 9)) and vram_gb >= 72.0:
+    print("--base-model Qwen/Qwen4-35B-A3B-FP8 --no-4bit")
+elif vram_gb >= 72.0:
+    print("--base-model Qwen/Qwen4-35B-A3B --no-4bit")
+else:
+    print("--base-model Qwen/Qwen4-35B-A3B --load-in-4bit")
+PY
+)
+echo "[boot_35b_v3] Selected model args: ${MODEL_ARGS}"
+
+set +e
+python3 -u /content/clinarc-35b/data_pipeline/07_train_enterprise_qwen4_35b_a3b.py \
+  --work-dir /content/clinarc-35b/run_v3 \
+  ${MODEL_ARGS} \
+  --nextgen-v3 \
+  --strict-license-ledger \
+  --run-tag v3-pharma-trial-supply \
+  --max-seq-length 8192 \
+  --resume \
+  --max-sft-steps 1600 \
+  --v9-sft-steps 400 \
+  --sft-epochs 1.35 \
+  --sft-budget-hours 5.5 \
+  --total-budget-hours 8.5 \
+  --save-steps 100 \
+  --eval-steps 150 \
+  --milestone-steps 500 \
+  --backup-interval-minutes 20
+RC=$?
+echo "${RC}" > /content/clinarc-35b/exit_code.txt
+echo "[boot_35b_v3] Next-Gen v3 trainer exited with code ${RC}"
+exit "${RC}"
+"""
+
 
 def log(msg: str) -> None:
     ts = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -251,6 +325,8 @@ def ensure_local_bundle() -> None:
     repo_copies = [
         (SLM_ROOT / "data_pipeline" / "07_train_enterprise_qwen4_35b_a3b.py", TRAINER_LOCAL),
         (SLM_ROOT / "data_pipeline" / "clinarc_nextgen_data_and_rewards.py", NEXTGEN_MODULE_LOCAL),
+        (SLM_ROOT / "data_pipeline" / "clinarc_v3_pharma_supply_data.py", V3_MODULE_LOCAL),
+        (SLM_ROOT / "data_pipeline" / "10_export_qwen4_35b_gguf.py", GGUF_EXPORT_LOCAL),
         (REPO_ROOT / "docs" / "clinarc" / "license-ledger.json", LEDGER_LOCAL),
         (REPO_ROOT / "resources" / "clinarc-rules" / "biomedical-invariants-v1.json", INVARIANTS_LOCAL),
         (SLM_ROOT / "verifiers" / "clinarc_reward_oracle.py", ORACLE_LOCAL),
@@ -410,13 +486,21 @@ def stage_remote_files(mode: str = "v1") -> None:
     assert FREEZE_GUARD_LOCAL.exists(), f"Missing {FREEZE_GUARD_LOCAL}"
 
     boot_local = BASE_DIR / "boot_35b.sh"
-    boot_script = REMOTE_BOOT_V2_SH if mode == "nextgen-v2" else REMOTE_BOOT_SH
+    boot_script = (
+        REMOTE_BOOT_V3_SH
+        if mode == "nextgen-v3"
+        else (REMOTE_BOOT_V2_SH if mode == "nextgen-v2" else REMOTE_BOOT_SH)
+    )
     boot_local.write_text(boot_script, encoding="utf-8")
     boot_local.chmod(0o700)
 
     boot_v2_local = BASE_DIR / "boot_35b_v2.sh"
     boot_v2_local.write_text(REMOTE_BOOT_V2_SH, encoding="utf-8")
     boot_v2_local.chmod(0o700)
+
+    boot_v3_local = BASE_DIR / "boot_35b_v3.sh"
+    boot_v3_local.write_text(REMOTE_BOOT_V3_SH, encoding="utf-8")
+    boot_v3_local.chmod(0o700)
 
     rc, out = colab_cmd(
         ["exec", "--timeout", "45", "-s", SESSION_NAME],
@@ -438,9 +522,14 @@ def stage_remote_files(mode: str = "v1") -> None:
         (str(ORACLE_LOCAL), "/content/clinarc-35b/verifiers/clinarc_reward_oracle.py"),
         (str(boot_local), "/content/clinarc-35b/boot_35b.sh"),
         (str(boot_v2_local), "/content/clinarc-35b/boot_35b_v2.sh"),
+        (str(boot_v3_local), "/content/clinarc-35b/boot_35b_v3.sh"),
     ]
     if NEXTGEN_MODULE_LOCAL.exists():
         uploads.append((str(NEXTGEN_MODULE_LOCAL), "/content/clinarc-35b/data_pipeline/clinarc_nextgen_data_and_rewards.py"))
+    if V3_MODULE_LOCAL.exists():
+        uploads.append((str(V3_MODULE_LOCAL), "/content/clinarc-35b/data_pipeline/clinarc_v3_pharma_supply_data.py"))
+    if GGUF_EXPORT_LOCAL.exists():
+        uploads.append((str(GGUF_EXPORT_LOCAL), "/content/clinarc-35b/data_pipeline/10_export_qwen4_35b_gguf.py"))
     if LEDGER_LOCAL.exists():
         uploads.append((str(LEDGER_LOCAL), "/content/clinarc-35b/license-ledger.json"))
     if INVARIANTS_LOCAL.exists():
@@ -448,7 +537,7 @@ def stage_remote_files(mode: str = "v1") -> None:
 
     _upload_list_with_retry(uploads)
     snapshot_session_entry()
-    log(f"Uploaded hardened trainer (mode={mode}), Next-Gen v2 modules, ledger, invariants, and boot script to `{SESSION_NAME}`.")
+    log(f"Uploaded hardened trainer (mode={mode}), Next-Gen v2/v3 modules, GGUF exporter, ledger, invariants, and boot script to `{SESSION_NAME}`.")
 
 
 def prestage_nextgen_v2_safely() -> None:
@@ -643,7 +732,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--auth", default=COLAB_AUTH, choices=["oauth2", "adc"], help="Colab CLI auth mode (default: oauth2)")
     parser.add_argument("--retry-interval", type=int, default=RETRY_INTERVAL_SEC, help="Seconds between pool retries (default: 45)")
     parser.add_argument("--silence-timeout", type=float, default=SILENCE_WATCHDOG_SEC, help="Watchdog silence threshold in seconds before local colab exec reconnect (default: 90)")
-    parser.add_argument("--mode", default="v1", choices=["v1", "nextgen-v2"], help="Active training boot profile (default: v1)")
+    parser.add_argument("--mode", default="v1", choices=["v1", "nextgen-v2", "nextgen-v3"], help="Active training boot profile (default: v1)")
     parser.add_argument(
         "--queue-nextgen-v2",
         action="store_true",

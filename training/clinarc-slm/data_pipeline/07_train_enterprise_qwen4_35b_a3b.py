@@ -123,6 +123,11 @@ QWEN4_ATTENTION_TARGETS = [
     "in_proj_ba",
     "out_proj",
 ]
+QWEN4_SHARED_EXPERT_TARGETS = (
+    "shared_expert.gate_proj",
+    "shared_expert.up_proj",
+    "shared_expert.down_proj",
+)
 FROZEN_MODULE_KEYWORDS = ("visual", "vision", "engram", "ple_embedding", "ngram", "mtp", "experts")
 LIGHTWEIGHT_ADAPTER_PATTERNS = (
     "adapter_model.safetensors",
@@ -161,6 +166,21 @@ try:
     _HAS_NEXTGEN_V2 = True
 except ImportError:
     _HAS_NEXTGEN_V2 = False
+
+try:
+    from clinarc_v3_pharma_supply_data import (
+        V3_SUPPLY_SYSTEM_PROMPT,
+        build_replay_augmented_grpo_pool,
+        build_v3_independent_redteam_eval_set,
+        build_v3_pharma_supply_examples,
+        evaluate_v3_three_domain_redteam,
+        make_v3_composite_reward_fn,
+        partition_sft_grpo_zero_overlap,
+        score_v3_three_domain_completion,
+    )
+    _HAS_NEXTGEN_V3 = True
+except ImportError:
+    _HAS_NEXTGEN_V3 = False
 
 
 def _handle_termination_signal(signum: int, _frame: Any) -> None:
@@ -776,6 +796,78 @@ def _build_qwen4_single_gpu_device_map(
         return "auto"
 
 
+def _select_qwen4_lora_targets(model: Any, include_shared_expert: bool = False) -> list[str]:
+    """
+    Selects PEFT LoRA target module suffixes for Qwen4-35B-A3B while strictly excluding
+    frozen vision/PLE-ngram/MTP blocks, MoE routers (`mlp.gate`), and FP8 routed `experts`.
+    When `include_shared_expert=True` (Next-Gen v3, DES-MoE / LoRA Without Regret), adds
+    native-BF16 `shared_expert.{gate_proj,up_proj,down_proj}` two-segment suffixes so PEFT
+    never touches routed `mlp.experts.*`.
+    """
+    import torch
+
+    present_attn: set[str] = set()
+    present_shared: set[str] = set()
+    for name, module in model.named_modules():
+        lname = name.lower()
+        if any(bad in lname for bad in FROZEN_MODULE_KEYWORDS):
+            continue
+        if not isinstance(module, torch.nn.Linear):
+            continue
+        parts = name.split(".")
+        leaf = parts[-1]
+        if leaf in QWEN4_ATTENTION_TARGETS:
+            present_attn.add(leaf)
+        elif include_shared_expert and len(parts) >= 2:
+            two_seg = f"{parts[-2]}.{parts[-1]}"
+            if two_seg in QWEN4_SHARED_EXPERT_TARGETS:
+                present_shared.add(two_seg)
+
+    target_list = sorted(present_attn) or ["q_proj", "k_proj", "v_proj", "o_proj"]
+    if include_shared_expert:
+        target_list.extend(sorted(present_shared))
+    return target_list
+
+
+def build_gspo_config_kwargs(
+    output_dir: str,
+    allowed_params: set[str],
+    use_gspo: bool,
+    nextgen_v2: bool,
+    bf16_supported: bool,
+    save_steps: int,
+) -> dict[str, Any]:
+    """
+    Builds TRL `GRPOConfig` kwargs filtered to the installed TRL version's signature.
+    When `use_gspo=True` (Next-Gen v3), enables Qwen3 GSPO sequence-level importance
+    sampling (`importance_sampling_level="sequence"`), DAPO asymmetric clipping
+    (`epsilon_high=0.28`), and stronger KL anchor (`beta=0.03`) to stabilize MoE RL.
+    """
+    candidate: dict[str, Any] = {
+        "output_dir": output_dir,
+        "num_generations": 6 if (nextgen_v2 or use_gspo) else 4,
+        "per_device_train_batch_size": 1,
+        "gradient_accumulation_steps": 4,
+        "max_completion_length": 384,
+        "temperature": 1.1 if use_gspo else (1.15 if nextgen_v2 else 1.2),
+        "top_p": 0.95,
+        "beta": 0.03 if use_gspo else (0.02 if nextgen_v2 else 0.01),
+        "learning_rate": 4.0e-6 if use_gspo else 5.0e-6,
+        "num_train_epochs": 1,
+        "bf16": bf16_supported,
+        "logging_steps": 10,
+        "save_steps": save_steps,
+        "save_total_limit": 2,
+        "report_to": "none",
+    }
+    if use_gspo:
+        candidate["importance_sampling_level"] = "sequence"
+        candidate["epsilon"] = 0.2
+        candidate["epsilon_high"] = 0.28
+        candidate["scale_rewards"] = True
+    return {k: v for k, v in candidate.items() if k in allowed_params}
+
+
 def load_qwen4_lora_model(
     base_model: str,
     hf_token: str,
@@ -783,38 +875,43 @@ def load_qwen4_lora_model(
     lora_rank: int,
     lora_alpha: int,
     load_in_4bit: bool,
+    lora_dropout: float = 0.0,
+    include_shared_expert_lora: bool = False,
 ) -> tuple[Any, Any, str]:
     import torch
 
-    try:
-        from unsloth import FastModel
+    if not include_shared_expert_lora:
+        try:
+            from unsloth import FastModel
 
-        log(f"Loading {base_model} via Unsloth FastModel (load_in_4bit={load_in_4bit}, max_seq={max_seq_length})...")
-        model, processor = FastModel.from_pretrained(
-            model_name=base_model,
-            max_seq_length=max_seq_length,
-            load_in_4bit=load_in_4bit,
-            full_finetuning=False,
-            trust_remote_code=True,
-            token=hf_token,
-        )
-        model = FastModel.get_peft_model(
-            model,
-            finetune_vision_layers=False,
-            finetune_language_layers=True,
-            finetune_attention_modules=True,
-            finetune_mlp_modules=False,
-            r=lora_rank,
-            lora_alpha=lora_alpha,
-            lora_dropout=0.0,
-            bias="none",
-            use_gradient_checkpointing="unsloth",
-            random_state=42,
-        )
-        tok = getattr(processor, "tokenizer", processor)
-        return model, tok, "unsloth_fastmodel"
-    except Exception as unsloth_exc:
-        log(f"Unsloth FastModel unavailable or incompatible ({unsloth_exc}); activating native Transformers+PEFT path...")
+            log(f"Loading {base_model} via Unsloth FastModel (load_in_4bit={load_in_4bit}, max_seq={max_seq_length})...")
+            model, processor = FastModel.from_pretrained(
+                model_name=base_model,
+                max_seq_length=max_seq_length,
+                load_in_4bit=load_in_4bit,
+                full_finetuning=False,
+                trust_remote_code=True,
+                token=hf_token,
+            )
+            model = FastModel.get_peft_model(
+                model,
+                finetune_vision_layers=False,
+                finetune_language_layers=True,
+                finetune_attention_modules=True,
+                finetune_mlp_modules=False,
+                r=lora_rank,
+                lora_alpha=lora_alpha,
+                lora_dropout=lora_dropout,
+                bias="none",
+                use_gradient_checkpointing="unsloth",
+                random_state=42,
+            )
+            tok = getattr(processor, "tokenizer", processor)
+            return model, tok, "unsloth_fastmodel"
+        except Exception as unsloth_exc:
+            log(f"Unsloth FastModel unavailable or incompatible ({unsloth_exc}); activating native Transformers+PEFT path...")
+    else:
+        log("Shared-expert MoE LoRA requested (Next-Gen v3); using native Transformers+PEFT path for exact module targeting.")
 
     from accelerate.hooks import remove_hook_from_module
     from peft import LoraConfig, get_peft_model
@@ -918,20 +1015,15 @@ def load_qwen4_lora_model(
     except TypeError:
         model.gradient_checkpointing_enable()
 
-    present_targets: set[str] = set()
-    for name, module in model.named_modules():
-        if any(bad in name.lower() for bad in FROZEN_MODULE_KEYWORDS):
-            continue
-        leaf = name.split(".")[-1]
-        if leaf in QWEN4_ATTENTION_TARGETS and isinstance(module, torch.nn.Linear):
-            present_targets.add(leaf)
-
-    target_list = sorted(present_targets) or ["q_proj", "k_proj", "v_proj", "o_proj"]
-    log(f"Attaching PEFT LoRA (r={lora_rank}, alpha={lora_alpha}) to attention targets: {target_list}")
+    target_list = _select_qwen4_lora_targets(model, include_shared_expert=include_shared_expert_lora)
+    log(
+        f"Attaching PEFT LoRA (r={lora_rank}, alpha={lora_alpha}, dropout={lora_dropout}, "
+        f"shared_expert={include_shared_expert_lora}) to targets: {target_list}"
+    )
     lora_cfg = LoraConfig(
         r=lora_rank,
         lora_alpha=lora_alpha,
-        lora_dropout=0.0,
+        lora_dropout=lora_dropout,
         bias="none",
         target_modules=target_list,
         task_type="CAUSAL_LM",
@@ -1887,16 +1979,35 @@ def prefilter_hard_grpo_with_sft_model(
             gen = tok.decode(out[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True).strip()
             if "</think>" in gen:
                 gen = gen.split("</think>", 1)[-1].strip()
-            sc = score_nextgen_enterprise_completion(
-                completion=gen,
-                source_text=row["source_text"],
-                mode=row.get("mode", "TRISTATE"),
-                expected_status=row.get("expected_status", "CLEAN"),
-                is_degraded=bool(row.get("is_degraded", False)),
-                expected_rule_id=row.get("expected_rule_id") or None,
-                expected_json=_parse_expected_json_arg(row.get("expected_json")),
-                commonsense_sensitive=bool(row.get("commonsense_sensitive", False)),
-            )
+            row_mode = str(row.get("mode", "TRISTATE") or "TRISTATE")
+            if _HAS_NEXTGEN_V3 and row_mode in {
+                "CLINICAL_SUPPLY_RTSM",
+                "GMP_BATCH_AUDIT",
+                "PHARMA_SUPPLY_TRIAGE",
+                "PHARMA_REGULATORY_CHECK",
+            }:
+                sc_v3 = score_v3_three_domain_completion(
+                    completion=gen,
+                    source_text=row["source_text"],
+                    mode=row_mode,
+                    expected_status=row.get("expected_status", "CLEAN"),
+                    expected_numeric=row.get("expected_numeric"),
+                    expected_numeric_key=row.get("expected_numeric_key"),
+                    expected_root_cause=row.get("expected_root_cause"),
+                    rubric_dropout_prob=0.0,
+                )
+                sc = 5.0 if sc_v3.get("exact_match") else float(sc_v3["reward"])
+            else:
+                sc = score_nextgen_enterprise_completion(
+                    completion=gen,
+                    source_text=row["source_text"],
+                    mode=row_mode,
+                    expected_status=row.get("expected_status", "CLEAN"),
+                    is_degraded=bool(row.get("is_degraded", False)),
+                    expected_rule_id=row.get("expected_rule_id") or row.get("rule_id") or None,
+                    expected_json=_parse_expected_json_arg(row.get("expected_json")),
+                    commonsense_sensitive=bool(row.get("commonsense_sensitive", False)),
+                )
             # Convert reward score into a [0, 1] pass-rate estimate (trivial high-pass >= 0.95)
             pass_rates.append(1.0 if sc >= 4.8 else (0.5 if sc >= 1.5 else 0.0))
             if idx % 40 == 0 or idx == len(scan_rows):
@@ -1984,6 +2095,89 @@ def run_independent_redteam_eval(
     }
 
 
+def _v3_prompt_to_messages(raw_prompt: str, response: str | None = None) -> list[dict[str, str]]:
+    sys_prompt = V3_SUPPLY_SYSTEM_PROMPT if _HAS_NEXTGEN_V3 else SYS_ENT_V9
+    user_text = raw_prompt.strip()
+    if user_text.startswith(sys_prompt):
+        user_text = user_text[len(sys_prompt) :].strip()
+    msgs = [
+        {"role": "system", "content": sys_prompt},
+        {"role": "user", "content": user_text},
+    ]
+    if response is not None:
+        msgs.append({"role": "assistant", "content": response})
+    return msgs
+
+
+def run_v3_three_domain_redteam_eval(
+    model: Any,
+    tok: Any,
+    run_base_ab: bool = True,
+) -> dict[str, Any]:
+    """
+    Evaluates the fine-tuned model (and optionally base model via `disable_adapter()`)
+    on the unseen Next-Gen v3 three-domain holdout (Pharma + Clinical Trials + Clinical/Pharma Supply Chain).
+    """
+    import torch
+
+    cases = build_v3_independent_redteam_eval_set()
+    device = _resolve_input_device(model)
+    pad_id = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
+
+    def _predict_all() -> list[str]:
+        preds: list[str] = []
+        model.eval()
+        prev_use_cache = getattr(getattr(model, "config", None), "use_cache", None)
+        if prev_use_cache is not None:
+            model.config.use_cache = True
+        try:
+            for case in cases:
+                msgs = _v3_prompt_to_messages(case["prompt"])
+                prompt_str = render_chat_text(tok, msgs, add_generation_prompt=True)
+                inputs = tok(prompt_str, return_tensors="pt", truncation=True, max_length=4096).to(device)
+                with torch.no_grad():
+                    out = model.generate(
+                        **inputs,
+                        max_new_tokens=320,
+                        do_sample=False,
+                        pad_token_id=pad_id,
+                    )
+                gen = tok.decode(out[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True).strip()
+                if "</think>" in gen:
+                    gen = gen.split("</think>", 1)[-1].strip()
+                preds.append(gen)
+        finally:
+            if prev_use_cache is not None:
+                model.config.use_cache = prev_use_cache
+        return preds
+
+    ft_metrics = evaluate_v3_three_domain_redteam(_predict_all(), cases=cases)
+    base_metrics = None
+    if run_base_ab and hasattr(model, "disable_adapter"):
+        try:
+            with model.disable_adapter():
+                base_metrics = evaluate_v3_three_domain_redteam(_predict_all(), cases=cases)
+        except Exception as ab_exc:
+            log(f"[NextGen v3] Base-vs-FT three-domain A/B skipped ({ab_exc})")
+
+    failures: list[str] = []
+    if ft_metrics["overclaim_errors"] > 0:
+        failures.append(f"v3_overclaim_errors={ft_metrics['overclaim_errors']} > 0")
+    if ft_metrics["schema_rate"] < 0.875:
+        failures.append(f"v3_schema_rate={ft_metrics['schema_rate']} < 0.875")
+    if ft_metrics["grounded_rate"] < 0.75:
+        failures.append(f"v3_grounded_rate={ft_metrics['grounded_rate']} < 0.75")
+    if base_metrics is not None and ft_metrics["exact_accuracy"] < base_metrics["exact_accuracy"]:
+        failures.append(
+            f"v3_ft_exact={ft_metrics['exact_accuracy']} < base_exact={base_metrics['exact_accuracy']}"
+        )
+    return {
+        "finetuned": ft_metrics,
+        "base_ab": base_metrics,
+        "v3_gate": {"passed": len(failures) == 0, "failures": failures},
+    }
+
+
 def write_enterprise_model_card(
     out_dir: pathlib.Path,
     base_model: str,
@@ -2066,6 +2260,15 @@ def main() -> None:
     parser.add_argument("--no-v9-5pillar", dest="enable_v9_5pillar", action="store_false")
     parser.add_argument("--v9-sft-steps", type=int, default=450, help="Steps reserved inside max-sft-steps for 5-Pillar Phase 1B")
     parser.add_argument("--nextgen-v2", action="store_true", help="Enable Next-Gen v2 cleared-data recipe, real val eval, hard-example GRPO, and red-team promotion gate")
+    parser.add_argument("--nextgen-v3", action="store_true", help="Enable Next-Gen v3 (Pharma + Clinical Trials + Supply Chain, GSPO, Shared-Expert LoRA, anti-overfitting regularization, 0% SFT-GSPO overlap)")
+    parser.add_argument("--lora-dropout", type=float, default=0.0, help="LoRA dropout (auto-set to 0.05 in --nextgen-v3 per MaLoRA)")
+    parser.add_argument("--weight-decay", type=float, default=0.01, help="AdamW weight decay (auto-set to 0.05 in --nextgen-v3)")
+    parser.add_argument("--include-shared-expert-lora", action="store_true", help="Attach LoRA to native-BF16 shared_expert.{gate_proj,up_proj,down_proj} while keeping MoE routers & FP8 routed experts frozen")
+    parser.add_argument("--early-stopping-patience", type=int, default=0, help="Stop SFT early after N non-improving eval_loss checks (auto-set to 2 in --nextgen-v3)")
+    parser.add_argument("--gspo", action="store_true", help="Enable Qwen3 GSPO sequence-level importance sampling + DAPO asymmetric clip (auto-enabled in --nextgen-v3)")
+    parser.add_argument("--rubric-dropout-prob", type=float, default=0.35, help="Probability of dropping soft rubric bonuses during v3 RLVR to prevent reward hacking")
+    parser.add_argument("--fetch-live-openfda", action="store_true", default=True, help="Fetch live CC0 openFDA Drug Shortages & Enforcement/Recall feeds in --nextgen-v3 (offline fallback if unreachable)")
+    parser.add_argument("--no-live-openfda", dest="fetch_live_openfda", action="store_false")
     parser.add_argument("--strict-license-ledger", action="store_true", default=True, help="Drop non-PERMITTED tracks per docs/clinarc/license-ledger.json in --nextgen-v2")
     parser.add_argument("--no-strict-license-ledger", dest="strict_license_ledger", action="store_false")
     parser.add_argument("--run-tag", type=str, default=None, help="Isolate remote HF checkpoint slots under checkpoints/<run-tag>/<phase>-latest")
@@ -2114,6 +2317,34 @@ def main() -> None:
             )
             assert r_fp[0] <= -4.0, r_fp
             print("ENTERPRISE_35B_NEXTGEN_V2_SELF_TESTS_PASSED")
+        if _HAS_NEXTGEN_V3:
+            v3_ex = build_v3_pharma_supply_examples(count_per_pillar=8, fetch_live_openfda=False)
+            v3_sft_p, v3_grpo_p, v3_sp = partition_sft_grpo_zero_overlap(v3_ex, grpo_fraction=0.30)
+            assert v3_sp["family_overlap"] == 0 and v3_sp["sft_rows"] > 0 and v3_sp["grpo_rows"] > 0, v3_sp
+            comp_fn = make_v3_composite_reward_fn(
+                fallback_v2_scorer=score_nextgen_enterprise_completion if _HAS_NEXTGEN_V2 else None,
+                rubric_dropout_prob=0.0,
+            )
+            r_v3 = comp_fn(
+                completions=[v3_grpo_p[0]["response"]],
+                source_text=[v3_grpo_p[0]["source_text"]],
+                mode=[v3_grpo_p[0]["mode"]],
+                expected_status=[v3_grpo_p[0]["expected_status"]],
+                expected_numeric=[v3_grpo_p[0].get("expected_numeric")],
+                expected_numeric_key=[v3_grpo_p[0].get("expected_numeric_key")],
+                expected_root_cause=[v3_grpo_p[0].get("expected_root_cause")],
+            )
+            assert r_v3[0] >= 4.0, r_v3
+            gspo_kw = build_gspo_config_kwargs(
+                output_dir="/tmp/gspo_test",
+                allowed_params={"output_dir", "importance_sampling_level", "epsilon", "epsilon_high", "beta", "scale_rewards"},
+                use_gspo=True,
+                nextgen_v2=True,
+                bf16_supported=True,
+                save_steps=100,
+            )
+            assert gspo_kw["importance_sampling_level"] == "sequence" and gspo_kw["epsilon_high"] == 0.28, gspo_kw
+            print("ENTERPRISE_35B_NEXTGEN_V3_SELF_TESTS_PASSED")
         print("ENTERPRISE_35B_V9_ALL_5_PILLARS_SELF_TESTS_PASSED")
         return
 
@@ -2140,6 +2371,27 @@ def main() -> None:
         f"Detected GPU: {gpu_name} ({vram_gb:.1f} GiB VRAM) | "
         f"NGRAM_EMBEDDING_CPU_OFFLOAD={os.environ.get('NGRAM_EMBEDDING_CPU_OFFLOAD')}"
     )
+
+    if args.nextgen_v3:
+        if not _HAS_NEXTGEN_V3:
+            raise RuntimeError("`--nextgen-v3` requires clinarc_v3_pharma_supply_data.py in data_pipeline/.")
+        args.nextgen_v2 = True
+        if args.model_out_repo == "PandacatAI/clinarc-slm-35b-a3b-v1":
+            args.model_out_repo = "PandacatAI/clinarc-slm-35b-a3b-v3"
+        if not args.run_tag:
+            args.run_tag = "v3-pharma-trial-supply"
+        args.sft_epochs = min(float(args.sft_epochs), 1.35)
+        args.lora_dropout = max(float(args.lora_dropout), 0.05)
+        args.weight_decay = max(float(args.weight_decay), 0.05)
+        args.include_shared_expert_lora = True
+        args.early_stopping_patience = max(int(args.early_stopping_patience), 2)
+        args.gspo = True
+        log(
+            f"[NextGen v3] Active: model_out_repo={args.model_out_repo}, run_tag={args.run_tag}, "
+            f"sft_epochs<={args.sft_epochs}, lora_dropout={args.lora_dropout}, weight_decay={args.weight_decay}, "
+            f"shared_expert_lora={args.include_shared_expert_lora}, early_stopping_patience={args.early_stopping_patience}, "
+            f"gspo={args.gspo}, rubric_dropout_prob={args.rubric_dropout_prob}, live_openfda={args.fetch_live_openfda}"
+        )
 
     if args.nextgen_v2:
         if args.model_out_repo == "PandacatAI/clinarc-slm-35b-a3b-v1":
@@ -2201,6 +2453,8 @@ def main() -> None:
             lora_rank=args.lora_rank,
             lora_alpha=args.lora_alpha,
             load_in_4bit=args.load_in_4bit,
+            lora_dropout=args.lora_dropout,
+            include_shared_expert_lora=args.include_shared_expert_lora,
         )
     except Exception as model_exc:
         if not args.allow_27b_fallback:
@@ -2226,6 +2480,8 @@ def main() -> None:
             lora_rank=args.lora_rank,
             lora_alpha=args.lora_alpha,
             load_in_4bit=False if vram_gb >= 88.0 else True,
+            lora_dropout=args.lora_dropout,
+            include_shared_expert_lora=False,
         )
 
     class WallClockAndTimedBackupCallback(TrainerCallback):
@@ -2310,6 +2566,7 @@ def main() -> None:
         "num_train_epochs": args.sft_epochs,
         "max_steps": (max(400, args.max_sft_steps - args.v9_sft_steps) if (args.enable_v9_5pillar and args.max_sft_steps >= 1000) else args.max_sft_steps),
         "learning_rate": args.learning_rate,
+        "weight_decay": args.weight_decay,
         "lr_scheduler_type": "cosine",
         "warmup_ratio": 0.04,
         "bf16": torch.cuda.is_bf16_supported(),
@@ -2320,11 +2577,50 @@ def main() -> None:
         "optim": "adamw_8bit",
         "report_to": "none",
     }
+    if args.nextgen_v3:
+        sft_candidate_kwargs["neftune_noise_alpha"] = 5.0
     if val_ds is not None and len(val_ds) > 0:
         eval_strat_key = "eval_strategy" if "eval_strategy" in sft_allowed else "evaluation_strategy"
         sft_candidate_kwargs[eval_strat_key] = "steps"
         sft_candidate_kwargs["eval_steps"] = max(25, int(args.eval_steps))
     sft_kwargs = {k: v for k, v in sft_candidate_kwargs.items() if k in sft_allowed}
+
+    class EvalLossEarlyStoppingCallback(TrainerCallback):
+        """Stops SFT cleanly when held-out eval_loss stops improving (anti-overfitting without requiring load_best_model_at_end)."""
+
+        def __init__(self, patience: int, min_delta: float = 1e-3) -> None:
+            self.patience = patience
+            self.min_delta = min_delta
+            self.best_eval_loss: float | None = None
+            self.bad_evals = 0
+
+        def on_evaluate(self, tr_args, state, control, metrics=None, **kwargs):
+            if not metrics or "eval_loss" not in metrics:
+                return control
+            ev = float(metrics["eval_loss"])
+            if not math.isfinite(ev):
+                return control
+            if self.best_eval_loss is None or ev < (self.best_eval_loss - self.min_delta):
+                self.best_eval_loss = ev
+                self.bad_evals = 0
+            else:
+                self.bad_evals += 1
+                log(
+                    f"[Anti-Overfitting] eval_loss={ev:.4f} did not beat best={self.best_eval_loss:.4f} "
+                    f"({self.bad_evals}/{self.patience})"
+                )
+                if self.bad_evals >= self.patience:
+                    log(
+                        f"[Anti-Overfitting] Early stopping SFT at step {state.global_step} "
+                        f"(best eval_loss={self.best_eval_loss:.4f}) to preserve RL plasticity."
+                    )
+                    control.should_save = True
+                    control.should_training_stop = True
+            return control
+
+    sft_callbacks: list[Any] = [WallClockAndTimedBackupCallback("SFT", args.sft_budget_hours)]
+    if args.early_stopping_patience > 0 and val_ds is not None and len(val_ds) > 0:
+        sft_callbacks.append(EvalLossEarlyStoppingCallback(patience=args.early_stopping_patience))
 
     sft_trainer = SFTTrainer(
         model=model,
@@ -2333,7 +2629,7 @@ def main() -> None:
         eval_dataset=val_ds,
         data_collator=DataCollatorForSeq2Seq(tokenizer=tok, padding=True, label_pad_token_id=-100),
         args=SFTConfig(**sft_kwargs),
-        callbacks=[WallClockAndTimedBackupCallback("SFT", args.sft_budget_hours)],
+        callbacks=sft_callbacks,
     )
 
     sft_v9_out = args.work_dir / "sft_v9"
@@ -2383,11 +2679,36 @@ def main() -> None:
         log("Exited cleanly after emergency signal checkpoint upload.")
         return
 
+    v3_split_manifest: dict[str, Any] | None = None
+    v3_sft_part: list[dict[str, Any]] = []
+    v3_grpo_part: list[dict[str, Any]] = []
+    if args.nextgen_v3:
+        v3_raw_all = build_v3_pharma_supply_examples(
+            seed=20261211,
+            count_per_pillar=220,
+            fetch_live_openfda=args.fetch_live_openfda,
+        )
+        v3_sft_part, v3_grpo_part, v3_split_manifest = partition_sft_grpo_zero_overlap(
+            v3_raw_all,
+            grpo_fraction=0.30,
+        )
+        log(
+            f"[NextGen v3] Three-domain Pharma+Clinical+Supply dataset ready: "
+            f"{json.dumps(v3_split_manifest)} (live_openfda={args.fetch_live_openfda})"
+        )
+
     elapsed_1a = (time.monotonic() - job_start) / 3600.0
     if args.enable_v9_5pillar and elapsed_1a < args.sft_budget_hours - 0.25:
         if completed_1b is None:
             log(f"Starting Stage 1B Enterprise 5-Pillar SFT ({v9_steps} steps: Span+UCUM, CTCAE v6/DailyMed, USDM v4, LongCtx, E6R3/OMOP + 30% replay)...")
             v9_raw = synthesize_enterprise_35b_v9_examples(seed=20261206, count_per_pillar=480)
+            if args.nextgen_v3 and v3_sft_part:
+                v3_sft_wrapped = [
+                    {"task": row["mode"], "messages": _v3_prompt_to_messages(row["prompt"], row["response"])}
+                    for row in v3_sft_part
+                ]
+                v9_raw = v9_raw + v3_sft_wrapped
+                log(f"[NextGen v3] Added {len(v3_sft_wrapped)} disjoint Pharma/Supply SFT examples to Stage 1B.")
             v9_tok_rows = tokenize_v9_examples_in_memory(tok, v9_raw, max_seq_len=max(args.max_seq_length, 6144))
             replay_n = min(800, len(sft_ds))
             replay_indices = random.Random(20261207).sample(range(len(sft_ds)), replay_n)
@@ -2445,13 +2766,50 @@ def main() -> None:
                     "commonsense_sensitive": False,
                 }
             )
-        if args.nextgen_v2:
+        if args.nextgen_v3 and v3_grpo_part:
+            def _norm_grpo_row(r: dict[str, Any], is_v3: bool = False) -> dict[str, Any]:
+                prompt_val = (
+                    render_chat_text(tok, _v3_prompt_to_messages(r["prompt"]), add_generation_prompt=True)
+                    if is_v3
+                    else r["prompt"]
+                )
+                return {
+                    "prompt": prompt_val,
+                    "source_text": r["source_text"],
+                    "mode": r.get("mode", "TRISTATE"),
+                    "expected_status": r.get("expected_status", "CLEAN"),
+                    "expected_rule_id": str(r.get("expected_rule_id") or r.get("rule_id") or ""),
+                    "rule_id": str(r.get("rule_id") or r.get("expected_rule_id") or ""),
+                    "expected_json": r.get("expected_json") or "",
+                    "expected_numeric": r.get("expected_numeric"),
+                    "expected_numeric_key": r.get("expected_numeric_key") or "",
+                    "expected_root_cause": r.get("expected_root_cause") or "",
+                    "is_degraded": bool(r.get("is_degraded", False)),
+                    "commonsense_sensitive": bool(r.get("commonsense_sensitive", False)),
+                    "is_commonsense_clean": bool(r.get("commonsense_sensitive", False)),
+                }
+
+            v3_grpo_norm = [_norm_grpo_row(r, is_v3=True) for r in v3_grpo_part]
+            v2_anchor_norm = [_norm_grpo_row(r, is_v3=False) for r in (v9_grpo_rows[:60] + grpo_pool)]
+            grpo_pool = build_replay_augmented_grpo_pool(
+                disjoint_grpo_rows=v3_grpo_norm,
+                anchor_replay_rows=v2_anchor_norm,
+                replay_ratio=0.15,
+                max_total=max(args.grpo_rows, 320),
+                seed=20261211,
+            )
+            log(
+                f"[NextGen v3] Built 0%-overlap + 15%-replay GSPO pool: {len(grpo_pool)} rows "
+                f"(disjoint_v3_candidates={len(v3_grpo_norm)}, v2_replay_anchors={len(v2_anchor_norm)})."
+            )
+        elif args.nextgen_v2:
             grpo_pool = v9_grpo_rows[:60] + grpo_pool
             random.Random(20261209).shuffle(grpo_pool)
+            log(f"Enriched Enterprise GRPO pool: {len(grpo_pool)} rows (including {min(80, len(v9_grpo_rows))} 5-Pillar tasks).")
         else:
             grpo_pool = (v9_grpo_rows[:80] + grpo_pool[: max(0, args.grpo_rows - 80)])
             random.Random(20261209).shuffle(grpo_pool)
-        log(f"Enriched Enterprise GRPO pool: {len(grpo_pool)} rows (including {min(80, len(v9_grpo_rows))} 5-Pillar tasks).")
+            log(f"Enriched Enterprise GRPO pool: {len(grpo_pool)} rows (including {min(80, len(v9_grpo_rows))} 5-Pillar tasks).")
 
     if _EMERGENCY_SHUTDOWN_SIGNAL is not None:
         backup_mgr.flush(timeout_sec=120.0)
@@ -2466,33 +2824,31 @@ def main() -> None:
             if args.nextgen_v2
             else grpo_pool
         )
-        active_reward_fn = nextgen_enterprise_reward if args.nextgen_v2 else enterprise_reward
+        if args.nextgen_v3:
+            active_reward_fn = make_v3_composite_reward_fn(
+                fallback_v2_scorer=score_nextgen_enterprise_completion,
+                rubric_dropout_prob=args.rubric_dropout_prob,
+            )
+            reward_label = f"nextgen_v3_gspo(rubric_dropout={args.rubric_dropout_prob})"
+        elif args.nextgen_v2:
+            active_reward_fn = nextgen_enterprise_reward
+            reward_label = "nextgen_v2"
+        else:
+            active_reward_fn = enterprise_reward
+            reward_label = "v1"
         log(
-            f"Starting Stage 2 Verifiable GRPO ({len(active_grpo_pool)} rows, "
-            f"reward={'nextgen_v2' if args.nextgen_v2 else 'v1'}, remaining budget={remaining_for_grpo:.2f}h)..."
+            f"Starting Stage 2 Verifiable {'GSPO' if args.gspo else 'GRPO'} ({len(active_grpo_pool)} rows, "
+            f"reward={reward_label}, remaining budget={remaining_for_grpo:.2f}h)..."
         )
         g_allowed = set(inspect.signature(GRPOConfig.__init__).parameters.keys())
-        g_kwargs = {
-            k: v
-            for k, v in {
-                "output_dir": str(args.work_dir / "grpo"),
-                "num_generations": 6 if args.nextgen_v2 else 4,
-                "per_device_train_batch_size": 1,
-                "gradient_accumulation_steps": 4,
-                "max_completion_length": 384,
-                "temperature": 1.15 if args.nextgen_v2 else 1.2,
-                "top_p": 0.95,
-                "beta": 0.02 if args.nextgen_v2 else 0.01,
-                "learning_rate": 5.0e-6,
-                "num_train_epochs": 1,
-                "bf16": torch.cuda.is_bf16_supported(),
-                "logging_steps": 10,
-                "save_steps": args.save_steps,
-                "save_total_limit": 2,
-                "report_to": "none",
-            }.items()
-            if k in g_allowed
-        }
+        g_kwargs = build_gspo_config_kwargs(
+            output_dir=str(args.work_dir / "grpo"),
+            allowed_params=g_allowed,
+            use_gspo=args.gspo,
+            nextgen_v2=args.nextgen_v2,
+            bf16_supported=torch.cuda.is_bf16_supported(),
+            save_steps=args.save_steps,
+        )
         try:
             GRPOTrainer(
                 model=model,
@@ -2521,6 +2877,14 @@ def main() -> None:
         eval_report["nextgen_v2_data_manifest"] = v2_data_manifest
         promotion_passed = bool(redteam_report.get("promotion_gate", {}).get("passed", False))
         log(f"[NextGen v2] Promotion gate passed={promotion_passed}: {json.dumps(redteam_report.get('promotion_gate'))}")
+    if args.nextgen_v3 and _EMERGENCY_SHUTDOWN_SIGNAL is None:
+        log("[NextGen v3] Running three-domain (Pharma/Clinical/Supply) red-team holdout + Base A/B gate...")
+        v3_redteam_report = run_v3_three_domain_redteam_eval(model, tok, run_base_ab=args.run_base_ab)
+        eval_report["v3_three_domain_redteam_eval"] = v3_redteam_report
+        eval_report["nextgen_v3_split_manifest"] = v3_split_manifest
+        v3_gate_ok = bool(v3_redteam_report.get("v3_gate", {}).get("passed", False))
+        promotion_passed = promotion_passed and v3_gate_ok
+        log(f"[NextGen v3] Three-domain gate passed={v3_gate_ok}: {json.dumps(v3_redteam_report.get('v3_gate'))}")
 
     eval_report["total_wall_hours"] = round((time.monotonic() - job_start) / 3600.0, 3)
     eval_report["gpu"] = gpu_name
