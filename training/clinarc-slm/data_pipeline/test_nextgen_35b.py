@@ -472,6 +472,9 @@ class TestOrchestratorNextGenControls(unittest.TestCase):
             allowed_params={
                 "output_dir",
                 "num_generations",
+                "generation_batch_size",
+                "per_device_train_batch_size",
+                "gradient_accumulation_steps",
                 "importance_sampling_level",
                 "epsilon",
                 "epsilon_high",
@@ -488,6 +491,12 @@ class TestOrchestratorNextGenControls(unittest.TestCase):
         self.assertEqual(gspo_kw["epsilon_high"], 0.28)
         self.assertEqual(gspo_kw["beta"], 0.03)
         self.assertTrue(gspo_kw["scale_rewards"])
+        self.assertEqual(gspo_kw["generation_batch_size"] % gspo_kw["num_generations"], 0)
+        self.assertEqual(
+            (gspo_kw["per_device_train_batch_size"] * gspo_kw["gradient_accumulation_steps"])
+            % gspo_kw["num_generations"],
+            0,
+        )
 
     def test_gguf_exporter_fp8_dequant_and_shared_expert_lora_merge(self) -> None:
         import importlib.util

@@ -843,11 +843,14 @@ def build_gspo_config_kwargs(
     sampling (`importance_sampling_level="sequence"`), DAPO asymmetric clipping
     (`epsilon_high=0.28`), and stronger KL anchor (`beta=0.03`) to stabilize MoE RL.
     """
+    num_gen = 6 if (nextgen_v2 or use_gspo) else 4
+    grad_accum = num_gen
     candidate: dict[str, Any] = {
         "output_dir": output_dir,
-        "num_generations": 6 if (nextgen_v2 or use_gspo) else 4,
+        "num_generations": num_gen,
+        "generation_batch_size": num_gen,
         "per_device_train_batch_size": 1,
-        "gradient_accumulation_steps": 4,
+        "gradient_accumulation_steps": grad_accum,
         "max_completion_length": 384,
         "temperature": 1.1 if use_gspo else (1.15 if nextgen_v2 else 1.2),
         "top_p": 0.95,
