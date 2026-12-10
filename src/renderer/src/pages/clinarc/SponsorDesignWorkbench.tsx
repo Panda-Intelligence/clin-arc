@@ -3,9 +3,13 @@ import { StudyReferenceLink } from './StudyReferenceLink'
 import { StudyRevisionChanges } from './StudyRevisionChanges'
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { tabClass } from '@/components/ui/tab-style'
+import { cn } from '@/lib/utils'
+import clinArcMark from '@/assets/clinarc-mark.svg'
 import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/field'
+import { controlClass, Textarea } from '@/components/ui/field'
 import { EcoaCatalogPicker } from './EcoaCatalogPicker'
 import { RegistryTrialSearch } from './RegistryTrialSearch'
 import { ErrorNotice } from '@/components/error-notice'
@@ -33,9 +37,9 @@ function Control({ label, children }: { label: string; children: ReactNode }): R
   )
 }
 
-const selectStyle = 'rounded-md border border-input bg-background px-2 py-1.5 text-sm'
+const selectStyle = cn(controlClass, 'h-8 cursor-pointer pr-7')
 const gridStyle = 'grid gap-3 sm:grid-cols-2'
-const cardStyle = 'grid gap-3 rounded-md border border-border p-4'
+const cardStyle = 'grid gap-3 rounded-xl border border-hairline bg-card p-5'
 
 export function SponsorDesignWorkbench({
   onBack,
@@ -241,542 +245,559 @@ export function SponsorDesignWorkbench({
     ['rationale', t('Selection rationale')]
   ] as const
   return (
-    <main className="h-svh overflow-auto bg-background text-foreground">
-      <div className="mx-auto grid max-w-5xl gap-5 p-6">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="font-serif text-2xl">{t('Study design workspace')}</h1>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              if (discardOk()) onBack()
-            }}
-          >
-            {t('Back to review')}
-          </Button>
+    <main className="flex h-svh flex-col bg-paper text-foreground">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-hairline px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <img src={clinArcMark} alt="" className="size-6 shrink-0" />
+          <span className="text-sm font-semibold tracking-tight">ClinArc</span>
         </div>
-        {readOnly && (
-          <p className="text-sm text-muted-foreground">
-            {t('A valid seat is required to save study changes.')}
-          </p>
-        )}
-        {!bridge && <ErrorNotice title={t('Could not open the local study archive.')} />}
-        {error && <ErrorNotice title={error} />}
-        {message && (
-          <p role="status" className="text-sm">
-            {message}
-          </p>
-        )}
-        <fieldset disabled={busy || !bridge} className="grid min-w-0 gap-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <Control label={t('Saved revisions')}>
-              <select
-                className={selectStyle}
-                value={record ? record.project.id + '/' + record.revision : ''}
-                onChange={(e) => {
-                  const selection = library.find((x) => x.id + '/' + x.revision === e.target.value)
-                  if (selection && bridge && discardOk())
-                    void action(async () =>
-                      open(await bridge.read({ id: selection.id, revision: selection.revision }))
+        <Button
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            if (discardOk()) onBack()
+          }}
+        >
+          <ArrowLeft aria-hidden="true" />
+          {t('Back to review')}
+        </Button>
+      </header>
+      <div className="scroll-quiet min-h-0 flex-1 overflow-auto">
+        <div className="mx-auto grid max-w-5xl gap-6 px-6 py-10 lg:px-10">
+          <h1 className="text-3xl font-semibold tracking-tight">{t('Study design workspace')}</h1>
+          {readOnly && (
+            <p className="text-sm text-muted-foreground">
+              {t('A valid seat is required to save study changes.')}
+            </p>
+          )}
+          {!bridge && <ErrorNotice title={t('Could not open the local study archive.')} />}
+          {error && <ErrorNotice title={error} />}
+          {message && (
+            <p role="status" className="text-sm">
+              {message}
+            </p>
+          )}
+          <fieldset disabled={busy || !bridge} className="grid min-w-0 gap-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <Control label={t('Saved revisions')}>
+                <select
+                  className={selectStyle}
+                  value={record ? record.project.id + '/' + record.revision : ''}
+                  onChange={(e) => {
+                    const selection = library.find(
+                      (x) => x.id + '/' + x.revision === e.target.value
                     )
-                }}
-              >
-                <option value="">—</option>
-                {library.map((item) => (
-                  <option
-                    disabled={item.unreadable}
-                    key={item.id + '/' + item.revision}
-                    value={item.id + '/' + item.revision}
-                  >
-                    {item.title || item.id} · v{item.revision} ·{' '}
-                    {item.unreadable ? t('Unreadable revision') : item.approvedBy || t('Draft')}
-                  </option>
-                ))}
-              </select>
-            </Control>
-            <Button
-              variant="outline"
-              disabled={readOnly}
-              onClick={() => {
-                if (discardOk()) {
-                  setSuggestion(null)
-                  setProject(blankStudy(crypto.randomUUID()))
-                  setRecord(null)
-                  setDirty(false)
-                  setReviewer('')
-                  setQuery('')
-                  setMessage('')
-                  setError('')
-                }
-              }}
-            >
-              {t('New study')}
-            </Button>
-            <Button
-              disabled={readOnly || locked || !project.title.trim() || (!dirty && Boolean(record))}
-              onClick={() => void action(() => save(false))}
-            >
-              {t('Save revision')}
-            </Button>
-            {locked && !readOnly && (
+                    if (selection && bridge && discardOk())
+                      void action(async () =>
+                        open(await bridge.read({ id: selection.id, revision: selection.revision }))
+                      )
+                  }}
+                >
+                  <option value="">—</option>
+                  {library.map((item) => (
+                    <option
+                      disabled={item.unreadable}
+                      key={item.id + '/' + item.revision}
+                      value={item.id + '/' + item.revision}
+                    >
+                      {item.title || item.id} · v{item.revision} ·{' '}
+                      {item.unreadable ? t('Unreadable revision') : item.approvedBy || t('Draft')}
+                    </option>
+                  ))}
+                </select>
+              </Control>
               <Button
                 variant="outline"
+                disabled={readOnly}
                 onClick={() => {
-                  setDirty(true)
-                  setReviewer('')
+                  if (discardOk()) {
+                    setSuggestion(null)
+                    setProject(blankStudy(crypto.randomUUID()))
+                    setRecord(null)
+                    setDirty(false)
+                    setReviewer('')
+                    setQuery('')
+                    setMessage('')
+                    setError('')
+                  }
                 }}
               >
-                {t('Edit next revision')}
+                {t('New study')}
               </Button>
-            )}
-          </div>
-          <fieldset disabled={locked || readOnly} className="grid min-w-0 gap-4">
-            <Control label={t('Study title')}>
-              <Input
-                value={project.title}
-                maxLength={300}
-                onChange={(e) => update('title', e.target.value)}
-              />
-            </Control>
-          </fieldset>
-          {record && bridge && (
-            <StudyRevisionChanges
-              key={project.id + '/' + record.revision}
-              bridge={bridge}
-              current={project}
-              saved={record}
-              dirty={dirty}
-            />
-          )}
-          <nav className="flex flex-wrap gap-2" aria-label={t('Study design workspace')}>
-            {(
-              [
-                ['protocol', t('Protocol synopsis')],
-                ['evidence', t('Comparator studies')],
-                ['crf', t('CRF fields')],
-                ['ecoa', t('eCOA selection')]
-              ] as const
-            ).map(([key, label]) => (
               <Button
-                key={key}
-                aria-pressed={key === tab}
-                variant={key === tab ? 'default' : 'outline'}
-                onClick={() => {
-                  setTab(key)
-                  setQuery('')
-                }}
+                disabled={
+                  readOnly || locked || !project.title.trim() || (!dirty && Boolean(record))
+                }
+                onClick={() => void action(() => save(false))}
               >
-                {label}
+                {t('Save revision')}
               </Button>
-            ))}
-          </nav>
-          <fieldset disabled={locked || readOnly} className="grid min-w-0 gap-4">
-            {tab === 'protocol' && (
-              <div className={gridStyle}>
-                {protocolFields.map(([key, label]) => (
-                  <Control key={key} label={label}>
-                    <Textarea
-                      maxLength={2000}
-                      value={project[key]}
-                      onChange={(e) => update(key, e.target.value)}
-                    />
-                  </Control>
-                ))}
-              </div>
-            )}
-            {tab === 'evidence' && (
-              <>
-                {bridge && !locked && !readOnly && (
-                  <RegistryTrialSearch
-                    key={project.id + '/' + (record?.revision ?? 0)}
-                    search={bridge.searchRegistry}
-                    onImport={(incoming) =>
-                      update('trials', mergeRegistryFile(project.trials, incoming))
-                    }
-                  />
-                )}
-
+              {locked && !readOnly && (
                 <Button
                   variant="outline"
-                  disabled={
-                    dirty || !record || !project.trials.some((x) => x.decision === 'include')
-                  }
-                  onClick={() =>
-                    void action(async () => {
-                      if (bridge && record)
-                        setSuggestion(
-                          await bridge.suggestSummary({
-                            id: record.project.id,
-                            revision: record.revision
-                          })
-                        )
-                    })
-                  }
+                  onClick={() => {
+                    setDirty(true)
+                    setReviewer('')
+                  }}
                 >
-                  {t('Summarize saved comparators')}
+                  {t('Edit next revision')}
                 </Button>
-                {(suggestion || project.acceptedSummary) && (
-                  <article className={cardStyle}>
-                    <strong>
-                      {(suggestion || project.acceptedSummary)?.mode === 'model'
-                        ? t('Model suggestion')
-                        : t('Registry summary')}
-                    </strong>
-                    <p className="whitespace-pre-wrap">
-                      {(suggestion || project.acceptedSummary)?.summary}
-                    </p>
-                    <p>{(suggestion || project.acceptedSummary)?.citations.join(', ')}</p>
-                    {suggestion && record && (
-                      <>
-                        <Control label={t('Reviewer name')}>
-                          <Input
-                            value={reviewer}
-                            maxLength={300}
-                            onChange={(e) => setReviewer(e.target.value)}
-                          />
-                        </Control>
-                        <Button
-                          variant="outline"
-                          disabled={!reviewer.trim()}
-                          onClick={() => {
-                            update('acceptedSummary', {
-                              ...suggestion,
-                              acceptedBy: reviewer.trim(),
-                              basisRevision: record.revision
-                            })
-                            setSuggestion(null)
-                          }}
-                        >
-                          {t('Accept summary')}
-                        </Button>
-                      </>
-                    )}
-                  </article>
-                )}
-                <Control label={t('Import ClinicalTrials.gov JSON')}>
-                  <Input
-                    type="file"
-                    accept=".json,application/json"
-                    onChange={(e) => void importFile(e)}
-                  />
-                </Control>
-                {project.trials.map((x) => (
-                  <article className={cardStyle} key={x.id}>
-                    <h2 className="font-medium">
-                      <StudyReferenceLink reference={{ kind: 'trial', nctId: x.id }}>
-                        {x.id}
-                      </StudyReferenceLink>{' '}
-                      · {x.title}
-                    </h2>
-                    <p className="text-sm">
-                      {[x.sponsor, x.phase, x.date, ...x.primaryEndpoints]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
-                    <Control label={t('Comparator decision')}>
-                      <select
-                        className={selectStyle}
-                        value={x.decision}
-                        onChange={(e) =>
-                          changeTrial(x.id, {
-                            decision: e.target.value as TrialEvidence['decision']
-                          })
-                        }
-                      >
-                        <option value="pending">{t('Pending review')}</option>
-                        <option value="include">{t('Include')}</option>
-                        <option value="exclude">{t('Exclude')}</option>
-                      </select>
-                    </Control>
-                    <Control label={t('Selection rationale')}>
+              )}
+            </div>
+            <fieldset disabled={locked || readOnly} className="grid min-w-0 gap-4">
+              <Control label={t('Study title')}>
+                <Input
+                  value={project.title}
+                  maxLength={300}
+                  onChange={(e) => update('title', e.target.value)}
+                />
+              </Control>
+            </fieldset>
+            {record && bridge && (
+              <StudyRevisionChanges
+                key={project.id + '/' + record.revision}
+                bridge={bridge}
+                current={project}
+                saved={record}
+                dirty={dirty}
+              />
+            )}
+            <nav
+              className="flex flex-wrap gap-5 border-b border-hairline"
+              aria-label={t('Study design workspace')}
+            >
+              {(
+                [
+                  ['protocol', t('Protocol synopsis')],
+                  ['evidence', t('Comparator studies')],
+                  ['crf', t('CRF fields')],
+                  ['ecoa', t('eCOA selection')]
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={key === tab}
+                  className={tabClass(key === tab)}
+                  onClick={() => {
+                    setTab(key)
+                    setQuery('')
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </nav>
+            <fieldset disabled={locked || readOnly} className="grid min-w-0 gap-4">
+              {tab === 'protocol' && (
+                <div className={gridStyle}>
+                  {protocolFields.map(([key, label]) => (
+                    <Control key={key} label={label}>
                       <Textarea
-                        value={x.rationale}
                         maxLength={2000}
-                        onChange={(e) => changeTrial(x.id, { rationale: e.target.value })}
+                        value={project[key]}
+                        onChange={(e) => update(key, e.target.value)}
                       />
                     </Control>
-                  </article>
-                ))}
-              </>
-            )}
-            {tab === 'crf' && (
-              <>
-                <Control label={t('Import CRF dictionary')}>
-                  <Input
-                    type="file"
-                    accept=".csv,text/csv"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0]
-                      e.target.value = ''
-                      if (!file) return
+                  ))}
+                </div>
+              )}
+              {tab === 'evidence' && (
+                <>
+                  {bridge && !locked && !readOnly && (
+                    <RegistryTrialSearch
+                      key={project.id + '/' + (record?.revision ?? 0)}
+                      search={bridge.searchRegistry}
+                      onImport={(incoming) =>
+                        update('trials', mergeRegistryFile(project.trials, incoming))
+                      }
+                    />
+                  )}
+
+                  <Button
+                    variant="outline"
+                    disabled={
+                      dirty || !record || !project.trials.some((x) => x.decision === 'include')
+                    }
+                    onClick={() =>
                       void action(async () => {
-                        try {
-                          if (file.size > 2 * 1024 * 1024) throw new Error()
-                          const imported = decodeFieldDictionary(await file.text())
-                          const merged = new Map(project.fields.map((field) => [field.id, field]))
-                          for (const field of imported) merged.set(field.id, field)
-                          if (merged.size > 150) throw new Error()
-                          update('fields', Array.from(merged.values()))
-                        } catch {
-                          setError(t('The CRF dictionary is invalid.'))
-                        }
+                        if (bridge && record)
+                          setSuggestion(
+                            await bridge.suggestSummary({
+                              id: record.project.id,
+                              revision: record.revision
+                            })
+                          )
                       })
-                    }}
-                  />
-                </Control>
-                {project.fields.map((f) => (
-                  <article className={cardStyle} key={f.id}>
-                    <div className={gridStyle}>
-                      {fieldInputs.map(([key, label]) => (
-                        <Control key={key} label={label}>
-                          <Input
-                            maxLength={
-                              key === 'form' || key === 'visit' || key === 'unit' ? 300 : 2000
-                            }
-                            value={f[key] ?? ''}
-                            onChange={(e) => changeField(f.id, { [key]: e.target.value })}
-                          />
-                        </Control>
-                      ))}
-                      <label className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(f.repeating)}
-                          onChange={(e) => changeField(f.id, { repeating: e.target.checked })}
-                        />
-                        {t('Repeating field')}
-                      </label>
-                      <label className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(f.repeatingForm)}
-                          onChange={(e) => changeField(f.id, { repeatingForm: e.target.checked })}
-                        />
-                        {t('Repeating form')}
-                      </label>
-                      <Control label={t('Field type')}>
+                    }
+                  >
+                    {t('Summarize saved comparators')}
+                  </Button>
+                  {(suggestion || project.acceptedSummary) && (
+                    <article className={cardStyle}>
+                      <strong>
+                        {(suggestion || project.acceptedSummary)?.mode === 'model'
+                          ? t('Model suggestion')
+                          : t('Registry summary')}
+                      </strong>
+                      <p className="whitespace-pre-wrap">
+                        {(suggestion || project.acceptedSummary)?.summary}
+                      </p>
+                      <p>{(suggestion || project.acceptedSummary)?.citations.join(', ')}</p>
+                      {suggestion && record && (
+                        <>
+                          <Control label={t('Reviewer name')}>
+                            <Input
+                              value={reviewer}
+                              maxLength={300}
+                              onChange={(e) => setReviewer(e.target.value)}
+                            />
+                          </Control>
+                          <Button
+                            variant="outline"
+                            disabled={!reviewer.trim()}
+                            onClick={() => {
+                              update('acceptedSummary', {
+                                ...suggestion,
+                                acceptedBy: reviewer.trim(),
+                                basisRevision: record.revision
+                              })
+                              setSuggestion(null)
+                            }}
+                          >
+                            {t('Accept summary')}
+                          </Button>
+                        </>
+                      )}
+                    </article>
+                  )}
+                  <Control label={t('Import ClinicalTrials.gov JSON')}>
+                    <Input
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={(e) => void importFile(e)}
+                    />
+                  </Control>
+                  {project.trials.map((x) => (
+                    <article className={cardStyle} key={x.id}>
+                      <h2 className="font-medium">
+                        <StudyReferenceLink reference={{ kind: 'trial', nctId: x.id }}>
+                          {x.id}
+                        </StudyReferenceLink>{' '}
+                        · {x.title}
+                      </h2>
+                      <p className="text-sm">
+                        {[x.sponsor, x.phase, x.date, ...x.primaryEndpoints]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                      <Control label={t('Comparator decision')}>
                         <select
                           className={selectStyle}
-                          value={f.type}
+                          value={x.decision}
                           onChange={(e) =>
-                            changeField(f.id, { type: e.target.value as CrfField['type'] })
+                            changeTrial(x.id, {
+                              decision: e.target.value as TrialEvidence['decision']
+                            })
                           }
                         >
-                          {fieldTypes.map((value) => (
-                            <option key={value}>{value}</option>
-                          ))}
+                          <option value="pending">{t('Pending review')}</option>
+                          <option value="include">{t('Include')}</option>
+                          <option value="exclude">{t('Exclude')}</option>
                         </select>
                       </Control>
-                      <label className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={f.required}
-                          onChange={(e) => changeField(f.id, { required: e.target.checked })}
+                      <Control label={t('Selection rationale')}>
+                        <Textarea
+                          value={x.rationale}
+                          maxLength={2000}
+                          onChange={(e) => changeTrial(x.id, { rationale: e.target.value })}
                         />
-                        {t('Required field')}
-                      </label>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      onClick={() =>
-                        update(
-                          'fields',
-                          project.fields.filter((x) => x.id !== f.id)
-                        )
-                      }
-                    >
-                      {t('Remove field')}
-                    </Button>
-                  </article>
-                ))}
-                <Button
-                  variant="outline"
-                  disabled={project.fields.length >= 150}
-                  onClick={() =>
-                    update('fields', [
-                      ...project.fields,
-                      {
-                        id: crypto.randomUUID(),
-                        form: '',
-                        visit: '',
-                        question: '',
-                        type: 'TEXT',
-                        unit: '',
-                        values: '',
-                        required: false,
-                        condition: '',
-                        basis: ''
-                      }
-                    ])
-                  }
-                >
-                  {t('Add CRF field')}
-                </Button>
-              </>
-            )}
-            {tab === 'ecoa' && (
-              <>
-                {!locked && project.instruments.length < 60 && (
-                  <EcoaCatalogPicker
-                    key={project.id + '/' + (record?.revision ?? 0)}
-                    entries={project.ecoaCatalog}
-                    onEntriesChange={(items) => update('ecoaCatalog', items)}
-                    onAdd={(candidate) => {
-                      update('instruments', [
-                        ...project.instruments,
-                        { ...candidate, id: crypto.randomUUID() }
-                      ])
-                    }}
-                  />
-                )}
-                <Control label={t('Filter instruments')}>
-                  <Input value={query} onChange={(e) => setQuery(e.target.value)} />
-                </Control>
-                {project.instruments
-                  .filter((q) =>
-                    [q.name, q.concept, q.population, q.language, q.recall, q.burden]
-                      .join(' ')
-                      .toLowerCase()
-                      .includes(query.trim().toLowerCase())
-                  )
-                  .map((q) => (
-                    <article className={cardStyle} key={q.id}>
+                      </Control>
+                    </article>
+                  ))}
+                </>
+              )}
+              {tab === 'crf' && (
+                <>
+                  <Control label={t('Import CRF dictionary')}>
+                    <Input
+                      type="file"
+                      accept=".csv,text/csv"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        e.target.value = ''
+                        if (!file) return
+                        void action(async () => {
+                          try {
+                            if (file.size > 2 * 1024 * 1024) throw new Error()
+                            const imported = decodeFieldDictionary(await file.text())
+                            const merged = new Map(project.fields.map((field) => [field.id, field]))
+                            for (const field of imported) merged.set(field.id, field)
+                            if (merged.size > 150) throw new Error()
+                            update('fields', Array.from(merged.values()))
+                          } catch {
+                            setError(t('The CRF dictionary is invalid.'))
+                          }
+                        })
+                      }}
+                    />
+                  </Control>
+                  {project.fields.map((f) => (
+                    <article className={cardStyle} key={f.id}>
                       <div className={gridStyle}>
-                        {instrumentInputs.map(([key, label]) => (
+                        {fieldInputs.map(([key, label]) => (
                           <Control key={key} label={label}>
                             <Input
-                              value={q[key]}
-                              maxLength={key === 'source' || key === 'rationale' ? 2000 : 300}
-                              onChange={(e) => changeInstrument(q.id, { [key]: e.target.value })}
+                              maxLength={
+                                key === 'form' || key === 'visit' || key === 'unit' ? 300 : 2000
+                              }
+                              value={f[key] ?? ''}
+                              onChange={(e) => changeField(f.id, { [key]: e.target.value })}
                             />
                           </Control>
                         ))}
-                        <Control label={t('Recorded permission scope')}>
+                        <label className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(f.repeating)}
+                            onChange={(e) => changeField(f.id, { repeating: e.target.checked })}
+                          />
+                          {t('Repeating field')}
+                        </label>
+                        <label className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(f.repeatingForm)}
+                            onChange={(e) => changeField(f.id, { repeatingForm: e.target.checked })}
+                          />
+                          {t('Repeating form')}
+                        </label>
+                        <Control label={t('Field type')}>
                           <select
                             className={selectStyle}
-                            value={q.permission}
+                            value={f.type}
                             onChange={(e) =>
-                              changeInstrument(q.id, {
-                                permission: e.target.value as InstrumentCandidate['permission']
-                              })
+                              changeField(f.id, { type: e.target.value as CrfField['type'] })
                             }
                           >
-                            <option value="unverified">{t('Unverified')}</option>
-                            <option value="metadata">{t('Metadata only')}</option>
-                            <option value="cleared">{t('Documented permission')}</option>
+                            {fieldTypes.map((value) => (
+                              <option key={value}>{value}</option>
+                            ))}
                           </select>
                         </Control>
-                        <Control label={t('Instrument decision')}>
-                          <select
-                            className={selectStyle}
-                            value={q.decision}
-                            onChange={(e) =>
-                              changeInstrument(q.id, {
-                                decision: e.target.value as InstrumentCandidate['decision']
-                              })
-                            }
-                          >
-                            <option value="candidate">{t('Pending review')}</option>
-                            <option value="selected">{t('Select instrument')}</option>
-                            <option value="excluded">{t('Exclude')}</option>
-                          </select>
-                        </Control>
+                        <label className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={f.required}
+                            onChange={(e) => changeField(f.id, { required: e.target.checked })}
+                          />
+                          {t('Required field')}
+                        </label>
                       </div>
                       <Button
                         variant="ghost"
                         onClick={() =>
                           update(
-                            'instruments',
-                            project.instruments.filter((x) => x.id !== q.id)
+                            'fields',
+                            project.fields.filter((x) => x.id !== f.id)
                           )
                         }
                       >
-                        {t('Remove instrument')}
+                        {t('Remove field')}
                       </Button>
                     </article>
                   ))}
-                <Button
-                  variant="outline"
-                  disabled={project.instruments.length >= 60}
-                  onClick={() => {
-                    setQuery('')
-                    update('instruments', [
-                      ...project.instruments,
-                      {
-                        id: crypto.randomUUID(),
-                        name: '',
-                        concept: '',
-                        population: '',
-                        language: '',
-                        recall: '',
-                        burden: '',
-                        source: '',
-                        permission: 'unverified',
-                        decision: 'candidate',
-                        rationale: ''
-                      }
-                    ])
-                  }}
-                >
-                  {t('Add instrument')}
-                </Button>
-              </>
-            )}
-          </fieldset>
-          <div className="flex flex-wrap items-end gap-3 border-t border-border pt-4">
-            {locked ? (
-              <>
-                <span>
-                  {t('Reviewed by')} {record?.approvedBy}
-                </span>
-                {(['markdown', 'csv'] as const).map((format) => (
                   <Button
                     variant="outline"
-                    key={format}
+                    disabled={project.fields.length >= 150}
                     onClick={() =>
-                      void action(async () => {
-                        if (
-                          record &&
-                          (await bridge?.export({
-                            id: project.id,
-                            revision: record.revision,
-                            format
-                          }))
-                        )
-                          setMessage(t('Export complete.'))
-                      })
+                      update('fields', [
+                        ...project.fields,
+                        {
+                          id: crypto.randomUUID(),
+                          form: '',
+                          visit: '',
+                          question: '',
+                          type: 'TEXT',
+                          unit: '',
+                          values: '',
+                          required: false,
+                          condition: '',
+                          basis: ''
+                        }
+                      ])
                     }
                   >
-                    {format === 'markdown' ? t('Export design report') : t('Export CRF dictionary')}
+                    {t('Add CRF field')}
                   </Button>
-                ))}
-              </>
-            ) : (
-              <>
-                <Control label={t('Reviewer name')}>
-                  <Input
-                    value={reviewer}
-                    maxLength={300}
-                    onChange={(e) => setReviewer(e.target.value)}
-                  />
-                </Control>
-                <Button
-                  disabled={readOnly || !reviewer.trim() || !isApprovable(project)}
-                  onClick={() => void action(() => save(true))}
-                >
-                  {t('Approve revision')}
-                </Button>
-                {!isApprovable(project) && (
-                  <p className="text-sm text-muted-foreground">
-                    {t(
-                      'Complete the synopsis, design rationale and item decisions before approval.'
-                    )}
-                  </p>
-                )}
-              </>
-            )}
-          </div>
-        </fieldset>
+                </>
+              )}
+              {tab === 'ecoa' && (
+                <>
+                  {!locked && project.instruments.length < 60 && (
+                    <EcoaCatalogPicker
+                      key={project.id + '/' + (record?.revision ?? 0)}
+                      entries={project.ecoaCatalog}
+                      onEntriesChange={(items) => update('ecoaCatalog', items)}
+                      onAdd={(candidate) => {
+                        update('instruments', [
+                          ...project.instruments,
+                          { ...candidate, id: crypto.randomUUID() }
+                        ])
+                      }}
+                    />
+                  )}
+                  <Control label={t('Filter instruments')}>
+                    <Input value={query} onChange={(e) => setQuery(e.target.value)} />
+                  </Control>
+                  {project.instruments
+                    .filter((q) =>
+                      [q.name, q.concept, q.population, q.language, q.recall, q.burden]
+                        .join(' ')
+                        .toLowerCase()
+                        .includes(query.trim().toLowerCase())
+                    )
+                    .map((q) => (
+                      <article className={cardStyle} key={q.id}>
+                        <div className={gridStyle}>
+                          {instrumentInputs.map(([key, label]) => (
+                            <Control key={key} label={label}>
+                              <Input
+                                value={q[key]}
+                                maxLength={key === 'source' || key === 'rationale' ? 2000 : 300}
+                                onChange={(e) => changeInstrument(q.id, { [key]: e.target.value })}
+                              />
+                            </Control>
+                          ))}
+                          <Control label={t('Recorded permission scope')}>
+                            <select
+                              className={selectStyle}
+                              value={q.permission}
+                              onChange={(e) =>
+                                changeInstrument(q.id, {
+                                  permission: e.target.value as InstrumentCandidate['permission']
+                                })
+                              }
+                            >
+                              <option value="unverified">{t('Unverified')}</option>
+                              <option value="metadata">{t('Metadata only')}</option>
+                              <option value="cleared">{t('Documented permission')}</option>
+                            </select>
+                          </Control>
+                          <Control label={t('Instrument decision')}>
+                            <select
+                              className={selectStyle}
+                              value={q.decision}
+                              onChange={(e) =>
+                                changeInstrument(q.id, {
+                                  decision: e.target.value as InstrumentCandidate['decision']
+                                })
+                              }
+                            >
+                              <option value="candidate">{t('Pending review')}</option>
+                              <option value="selected">{t('Select instrument')}</option>
+                              <option value="excluded">{t('Exclude')}</option>
+                            </select>
+                          </Control>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          onClick={() =>
+                            update(
+                              'instruments',
+                              project.instruments.filter((x) => x.id !== q.id)
+                            )
+                          }
+                        >
+                          {t('Remove instrument')}
+                        </Button>
+                      </article>
+                    ))}
+                  <Button
+                    variant="outline"
+                    disabled={project.instruments.length >= 60}
+                    onClick={() => {
+                      setQuery('')
+                      update('instruments', [
+                        ...project.instruments,
+                        {
+                          id: crypto.randomUUID(),
+                          name: '',
+                          concept: '',
+                          population: '',
+                          language: '',
+                          recall: '',
+                          burden: '',
+                          source: '',
+                          permission: 'unverified',
+                          decision: 'candidate',
+                          rationale: ''
+                        }
+                      ])
+                    }}
+                  >
+                    {t('Add instrument')}
+                  </Button>
+                </>
+              )}
+            </fieldset>
+            <div className="flex flex-wrap items-end gap-3 border-t border-border pt-4">
+              {locked ? (
+                <>
+                  <span>
+                    {t('Reviewed by')} {record?.approvedBy}
+                  </span>
+                  {(['markdown', 'csv'] as const).map((format) => (
+                    <Button
+                      variant="outline"
+                      key={format}
+                      onClick={() =>
+                        void action(async () => {
+                          if (
+                            record &&
+                            (await bridge?.export({
+                              id: project.id,
+                              revision: record.revision,
+                              format
+                            }))
+                          )
+                            setMessage(t('Export complete.'))
+                        })
+                      }
+                    >
+                      {format === 'markdown'
+                        ? t('Export design report')
+                        : t('Export CRF dictionary')}
+                    </Button>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <Control label={t('Reviewer name')}>
+                    <Input
+                      value={reviewer}
+                      maxLength={300}
+                      onChange={(e) => setReviewer(e.target.value)}
+                    />
+                  </Control>
+                  <Button
+                    disabled={readOnly || !reviewer.trim() || !isApprovable(project)}
+                    onClick={() => void action(() => save(true))}
+                  >
+                    {t('Approve revision')}
+                  </Button>
+                  {!isApprovable(project) && (
+                    <p className="text-sm text-muted-foreground">
+                      {t(
+                        'Complete the synopsis, design rationale and item decisions before approval.'
+                      )}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          </fieldset>
+        </div>
       </div>
     </main>
   )

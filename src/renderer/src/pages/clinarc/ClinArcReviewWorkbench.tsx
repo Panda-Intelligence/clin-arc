@@ -24,6 +24,7 @@ import { SettingsDialog } from './SettingsDialog'
 import { SourcePane } from './SourcePane'
 import { SourceSetup, type SourcePaths } from './SourceSetup'
 import { SponsorDesignWorkbench } from './SponsorDesignWorkbench'
+import clinArcMark from '@/assets/clinarc-mark.svg'
 
 const EMPTY_PATHS: SourcePaths = { PROTOCOL: '', SOA: '', ICF: '' }
 const newSessionId = (): string => `session-${new Date().toISOString().replace(/[:.]/g, '-')}`
@@ -240,26 +241,32 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
   }
 
   return (
-    <main className="flex h-svh flex-col overflow-hidden bg-bg-10 text-foreground">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-5 py-3">
+    <main className="flex h-svh flex-col overflow-hidden bg-paper text-foreground">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-hairline bg-paper px-5">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="font-serif text-lg font-medium">ClinArc</span>
-          <span className="text-sm text-muted-foreground">{t('Local consistency pre-check')}</span>
+          <img src={clinArcMark} alt="" className="size-6 shrink-0" />
+          <span className="text-sm font-semibold tracking-tight">ClinArc</span>
+          <span className="hidden text-sm text-ink-muted sm:inline">
+            {t('Local consistency pre-check')}
+          </span>
           {snapshot ? (
-            <span
-              className="hidden truncate text-xs text-muted-foreground md:inline"
-              title={snapshot.outputDir}
-            >
-              · {snapshot.outputDir}
-            </span>
+            <>
+              <span aria-hidden="true" className="hidden h-4 w-px bg-hairline-strong md:block" />
+              <span
+                className="hidden min-w-0 truncate font-mono text-xs text-ink-muted md:inline"
+                title={snapshot.outputDir}
+              >
+                {snapshot.outputDir}
+              </span>
+            </>
           ) : null}
         </div>
-        <nav aria-label={t('Main')} className="flex flex-wrap items-center gap-2">
+        <nav aria-label={t('Main')} className="flex shrink-0 items-center gap-1">
           {snapshot ? (
             <>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 onClick={() => {
                   beginTransition()
                   setSnapshot(null)
@@ -269,13 +276,13 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
                 <Plus aria-hidden="true" />
                 {t('New pre-check')}
               </Button>
-              <Button type="button" onClick={() => setExportOpen(true)}>
+              <Button type="button" className="mx-1" onClick={() => setExportOpen(true)}>
                 <Download aria-hidden="true" />
                 {t('Export…')}
               </Button>
             </>
           ) : null}
-          <Button type="button" variant="outline" onClick={() => setShowStudyDesign(true)}>
+          <Button type="button" variant="ghost" onClick={() => setShowStudyDesign(true)}>
             <ClipboardList aria-hidden="true" />
             {t('Study design workspace')}
           </Button>
@@ -290,6 +297,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
             variant="ghost"
             size="icon"
             aria-label={t('Settings')}
+            title={t('Settings')}
             onClick={() => setSettingsOpen(true)}
           >
             <Settings aria-hidden="true" />
@@ -297,7 +305,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
         </nav>
       </header>
 
-      <div className="space-y-2 px-5 pt-3 empty:hidden">
+      <div className="space-y-2 px-5 pt-4 empty:hidden">
         {readOnly ? (
           <ErrorNotice
             tone="warning"
@@ -344,8 +352,8 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
       </div>
 
       {!snapshot ? (
-        <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto p-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <div className="rounded-xl border border-border bg-card p-5">
+        <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto grid w-full max-w-6xl items-start gap-x-12 gap-y-10 px-6 py-10 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:px-10 lg:py-14">
             <SourceSetup
               paths={paths}
               outputDir={outputDir}
@@ -363,8 +371,6 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
               onBrowseOutput={() => void pickOutput()}
               onRun={() => void runPreCheck()}
             />
-          </div>
-          <div className="min-h-0 rounded-xl border border-border bg-card p-5">
             <SessionList
               sessions={sessions}
               onResume={(s) => void resumeSession(s)}
@@ -373,11 +379,8 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
           </div>
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 gap-4 p-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-          <section
-            aria-label={t('Source documents')}
-            className="flex min-h-0 flex-col rounded-xl border border-border bg-card p-4"
-          >
+        <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,7fr)_minmax(380px,5fr)]">
+          <section aria-label={t('Source documents')} className="flex min-h-0 flex-col bg-paper">
             <SourcePane
               previews={snapshot.documentPreviews ?? []}
               activeRole={activeRole}
@@ -388,7 +391,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
           </section>
           <section
             aria-label={t('Findings')}
-            className="flex min-h-0 flex-col gap-3 rounded-xl border border-border bg-card p-4"
+            className="flex min-h-0 flex-col border-t border-hairline bg-card lg:border-t-0 lg:border-l"
           >
             <FindingsPanel
               findings={snapshot.findings}
@@ -408,7 +411,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
                 onSubmit={(d) => void recordDecision(d)}
               />
             ) : visibleFindings.length > 0 ? (
-              <p className="border-t border-border pt-3 text-sm text-muted-foreground">
+              <p className="border-t border-hairline bg-paper-subtle px-5 py-4 text-sm text-muted-foreground">
                 {t('Select a finding to review it.')}
               </p>
             ) : null}

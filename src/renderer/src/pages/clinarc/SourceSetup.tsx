@@ -1,9 +1,10 @@
-import { useId, type DragEvent } from 'react'
+import { useId, useState, type DragEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileText, FolderOpen, Play, Upload } from 'lucide-react'
+import { CheckCircle2, FileText, FolderOpen, Play, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { roleLabel, type DocRole } from '@/lib/labels'
+import { cn } from '@/lib/utils'
 
 export type SourcePaths = Record<DocRole, string>
 
@@ -34,8 +35,10 @@ export function SourceSetup({
   const { t } = useTranslation()
   const idBase = useId()
   const hasSource = ROLES.some((role) => paths[role].trim())
+  const [dragRole, setDragRole] = useState<DocRole | null>(null)
   const handleDrop = (role: DocRole, event: DragEvent<HTMLDivElement>): void => {
     event.preventDefault()
+    setDragRole(null)
     const file = event.dataTransfer.files?.[0]
     if (!file) return
     const resolved = window.clinarc.resolveDroppedFilePath(file)
@@ -44,52 +47,68 @@ export function SourceSetup({
   const runBlocked = !hasSource || !outputDir.trim() || Boolean(disabledReason)
 
   return (
-    <section aria-labelledby={`${idBase}-title`} className="space-y-4">
-      <div className="space-y-1">
-        <h2 id={`${idBase}-title`} className="text-base font-semibold">
+    <section aria-labelledby={`${idBase}-title`} className="space-y-8">
+      <div className="space-y-2">
+        <h2 id={`${idBase}-title`} className="text-3xl font-semibold tracking-tight">
           {t('New pre-check')}
         </h2>
-        <p className="text-sm text-muted-foreground">
+        <p className="max-w-prose text-[15px] leading-relaxed text-ink-muted">
           {t(
             'Add the documents for one study. Files are opened read-only and never leave this computer.'
           )}
         </p>
       </div>
 
-      <div className="space-y-2.5">
+      <div className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-card">
         {ROLES.map((role) => {
           const inputId = `${idBase}-${role}`
+          const filled = Boolean(paths[role].trim())
           return (
             <div
               key={role}
-              onDragOver={(e) => e.preventDefault()}
+              data-drop-target={dragRole === role ? 'true' : undefined}
+              onDragOver={(e) => {
+                e.preventDefault()
+                if (dragRole !== role) setDragRole(role)
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragRole(null)
+              }}
               onDrop={(e) => handleDrop(role, e)}
-              className="space-y-1.5 rounded-lg border border-dashed border-border p-2.5"
+              className="flex items-center gap-4 px-4 py-3.5 transition-colors duration-150 data-drop-target:bg-[var(--amber-bg)] motion-reduce:transition-none"
             >
-              <label htmlFor={inputId} className="flex items-center gap-1.5 text-sm font-medium">
-                <FileText className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                {roleLabel(t, role)}
-              </label>
-              <div className="flex gap-2">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'flex size-9 shrink-0 items-center justify-center rounded-md border',
+                  filled ? 'tone-success' : 'border-hairline bg-paper-subtle text-ink-muted'
+                )}
+              >
+                {filled ? <CheckCircle2 className="size-4" /> : <FileText className="size-4" />}
+              </span>
+              <div className="min-w-0 flex-1">
+                <label htmlFor={inputId} className="block text-sm font-medium">
+                  {roleLabel(t, role)}
+                </label>
                 <Input
                   id={inputId}
                   value={paths[role]}
                   onChange={(e) => onPathChange(role, e.target.value)}
                   placeholder={t('Drop a file here or choose one')}
-                  className="font-mono text-xs"
+                  className="-ml-2 h-7 w-[calc(100%+0.5rem)] border-transparent bg-transparent px-2 font-mono text-xs text-ink-muted hover:border-hairline focus-visible:text-foreground"
                 />
-                <Button type="button" variant="outline" onClick={() => onBrowse(role)}>
-                  <Upload aria-hidden="true" />
-                  {t('Choose…')}
-                </Button>
               </div>
+              <Button type="button" variant="outline" size="sm" onClick={() => onBrowse(role)}>
+                <Upload aria-hidden="true" />
+                {t('Choose…')}
+              </Button>
             </div>
           )
         })}
       </div>
 
-      <div className="space-y-1.5">
-        <label htmlFor={`${idBase}-out`} className="text-sm font-medium">
+      <div className="space-y-2">
+        <label htmlFor={`${idBase}-out`} className="block text-sm font-medium">
           {t('Output folder')}
         </label>
         <div className="flex gap-2">
@@ -106,26 +125,26 @@ export function SourceSetup({
             {t('Choose…')}
           </Button>
         </div>
-        <p id={`${idBase}-out-hint`} className="text-xs text-muted-foreground">
+        <p id={`${idBase}-out-hint`} className="text-xs text-ink-muted">
           {t('Must be outside the folder that holds the source files.')}
         </p>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-hairline pt-6">
         <Button type="button" size="lg" disabled={runBlocked || running} onClick={onRun}>
           <Play aria-hidden="true" />
           {running ? t('Running pre-check…') : t('Run pre-check')}
         </Button>
         {running ? (
-          <p className="text-sm text-muted-foreground" role="status">
+          <p className="text-sm text-ink-muted" role="status">
             {t('Scanned pages are read on this computer. This can take a minute or two.')}
           </p>
         ) : disabledReason ? (
-          <p className="text-sm text-muted-foreground">{disabledReason}</p>
+          <p className="text-sm text-ink-muted">{disabledReason}</p>
         ) : !hasSource ? (
-          <p className="text-sm text-muted-foreground">{t('Add at least one document.')}</p>
+          <p className="text-sm text-ink-muted">{t('Add at least one document.')}</p>
         ) : !outputDir.trim() ? (
-          <p className="text-sm text-muted-foreground">{t('Choose an output folder.')}</p>
+          <p className="text-sm text-ink-muted">{t('Choose an output folder.')}</p>
         ) : null}
       </div>
     </section>

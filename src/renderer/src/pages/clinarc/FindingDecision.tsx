@@ -54,16 +54,19 @@ export function FindingDecision({
           : null
 
   return (
-    <section aria-labelledby={`${idBase}-title`} className="space-y-3 border-t border-border pt-3">
+    <section
+      aria-labelledby={`${idBase}-title`}
+      className="shrink-0 space-y-3.5 border-t border-hairline bg-paper-subtle px-5 py-4"
+    >
       <div className="space-y-1">
-        <h3 id={`${idBase}-title`} className="text-sm font-semibold">
+        <h3 id={`${idBase}-title`} className="mono-label">
           {t('Your decision')}
         </h3>
         {finding.remediationGuidance ? (
-          <p className="text-xs text-muted-foreground">{finding.remediationGuidance}</p>
+          <p className="text-sm leading-relaxed text-foreground">{finding.remediationGuidance}</p>
         ) : null}
         {finding.disposition ? (
-          <p className="text-xs">
+          <p className="text-xs leading-relaxed text-ink-muted">
             {t('Current: {{decision}} by {{reviewer}}', {
               decision: decisionLabel(t, finding.disposition),
               reviewer: finding.reviewedBy ?? '—'
@@ -79,7 +82,7 @@ export function FindingDecision({
         ) : null}
       </div>
 
-      <div role="radiogroup" aria-label={t('Decision')} className="flex flex-wrap gap-2">
+      <div role="radiogroup" aria-label={t('Decision')} className="grid grid-cols-2 gap-1.5">
         {ACTIONS.map((a) => (
           <Button
             key={a}
@@ -88,6 +91,7 @@ export function FindingDecision({
             role="radio"
             aria-checked={action === a}
             variant={action === a ? 'default' : 'outline'}
+            className="justify-start"
             disabled={readOnly}
             onClick={() => {
               setAction(a)
@@ -102,6 +106,7 @@ export function FindingDecision({
       {action ? (
         <div className="grid gap-2">
           <NativeSelect
+            className="bg-card"
             aria-label={reasonRequired ? t('Reason (required)') : t('Reason (optional)')}
             value={reasonCode}
             disabled={readOnly}
@@ -124,7 +129,7 @@ export function FindingDecision({
             value={note}
             disabled={readOnly}
             onChange={(e) => setNote(e.target.value)}
-            className="min-h-16"
+            className="min-h-16 bg-card"
           />
           <div className="flex items-center gap-3">
             <Button
@@ -137,7 +142,7 @@ export function FindingDecision({
             >
               {finding.disposition ? t('Replace decision') : t('Record decision')}
             </Button>
-            {missing ? <span className="text-xs text-muted-foreground">{missing}</span> : null}
+            {missing ? <span className="text-xs text-ink-muted">{missing}</span> : null}
           </div>
         </div>
       ) : null}

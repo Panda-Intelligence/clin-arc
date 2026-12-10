@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/utils'
+import { controlClass } from '@/components/ui/field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ErrorNotice } from '@/components/error-notice'
@@ -99,7 +101,7 @@ export function RegistryTrialSearch({
         <label>
           {t('Phase')}
           <select
-            className="block w-full rounded border p-2"
+            className={cn(controlClass, 'mt-1 block h-8 cursor-pointer pr-7')}
             value={phase ?? ''}
             onChange={(e) => {
               reset()
@@ -117,7 +119,7 @@ export function RegistryTrialSearch({
         <label>
           {t('Recruitment status')}
           <select
-            className="block w-full rounded border p-2"
+            className={cn(controlClass, 'mt-1 block h-8 cursor-pointer pr-7')}
             value={status ?? ''}
             onChange={(e) => {
               reset()
