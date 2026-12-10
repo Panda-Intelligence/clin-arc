@@ -148,7 +148,6 @@
     "New pre-checks need an active license.": "새 사전 점검에는 활성 라이선스가 필요합니다.",
     "New study": "새 연구",
     "Next page": "다음 페이지",
-    "No activation code yet? Individual plans start with a 14-day free trial.": "아직 활성화 코드가 없나요? 개인 플랜은 14일 무료 체험으로 시작합니다.",
     "No bundle chosen": "선택한 번들 없음",
     "No design changes.": "설계 변경 사항이 없습니다.",
     "No document preview is available.": "문서 미리 보기가 없습니다.",
@@ -182,7 +181,6 @@
     "Permission contact": "사용 허가 문의처",
     "Phase": "시험 단계",
     "Population": "대상 집단",
-    "Pre-checks run without a seat. Seat activation and signed rule updates are turned off in this build.": "사전 점검은 시트 없이 실행됩니다. 이 빌드에서는 시트 활성화와 서명된 규칙 업데이트가 꺼져 있습니다.",
     "Previous value": "이전 값",
     "Primary endpoint": "일차 평가변수",
     "Protocol": "임상시험계획서",
@@ -195,7 +193,6 @@
     "Record decision": "결정 기록",
     "Record exclusion": "제외 기록",
     "Recorded permission scope": "기록한 허가 범위",
-    "Recorded with every decision and in exported reports.": "모든 결정과 내보낸 보고서에 기록됩니다.",
     "Recruitment status": "모집 상태",
     "Reference URL": "참고 URL",
     "Registry data timestamp: {{date}}": "등록 데이터 기준 시각: {{date}}",
@@ -279,7 +276,6 @@
     "Unit": "단위",
     "Unreadable revision": "읽을 수 없는 개정본",
     "Unverified": "미확인",
-    "Used for new pre-checks. You can change it for each one.": "새 사전 점검에 사용됩니다. 점검마다 바꿀 수 있습니다.",
     "Verified": "확인됨",
     "Verify": "검증",
     "Verify an evidence bundle": "증거 번들 검증",
@@ -289,8 +285,6 @@
     "Welcome to ClinArc": "ClinArc에 오신 것을 환영합니다",
     "With a passphrase of at least 8 characters, an encrypted evidence bundle is also written. Keep the passphrase: it cannot be recovered.": "8자 이상의 암호 문구를 입력하면 암호화된 증거 번들도 생성됩니다. 암호 문구는 복구할 수 없으니 보관하세요.",
     "Works offline until": "오프라인 사용 기한",
-    "Writes Word, Excel, Markdown, JSON and CSV reports with quotes, locations, decisions and review time.": "인용문, 위치, 결정, 검토 시간이 포함된 Word, Excel, Markdown, JSON, CSV 보고서를 만듭니다.",
-    "You can export now; pending findings are marked as pending in the report.": "지금 내보낼 수 있습니다. 대기 중인 발견 사항은 보고서에 대기 중으로 표시됩니다.",
     "Your decision": "내 결정",
     "Your license has expired, so decisions cannot be recorded. Refresh or activate your seat.": "라이선스가 만료되어 결정을 기록할 수 없습니다. 시트를 갱신하거나 활성화하세요.",
     "Your license has expired. Saved sessions stay readable; refresh or activate your seat to run new pre-checks.": "라이선스가 만료되었습니다. 저장된 세션은 계속 볼 수 있으며, 새 사전 점검을 하려면 시트를 갱신하거나 활성화하세요.",
@@ -310,6 +304,8 @@
     "{{minutes}} min {{seconds}} s": "{{minutes}}분 {{seconds}}초",
     "{{seconds}} s": "{{seconds}}초",
     "Filters": "필터",
-    "Remove file": "파일 제거"
+    "Remove file": "파일 제거",
+    "Details": "세부 정보",
+    "Files are opened read-only and never leave this computer.": "파일은 읽기 전용으로 열리며 이 컴퓨터를 벗어나지 않습니다."
   }
 }

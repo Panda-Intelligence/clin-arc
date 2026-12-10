@@ -150,7 +150,6 @@
     "New pre-checks need an active license.": "Las nuevas verificaciones previas requieren una licencia activa.",
     "New study": "Nuevo estudio",
     "Next page": "Página siguiente",
-    "No activation code yet? Individual plans start with a 14-day free trial.": "¿Aún no tiene código de activación? Los planes individuales empiezan con una prueba gratuita de 14 días.",
     "No bundle chosen": "Ningún paquete elegido",
     "No design changes.": "No hay cambios en el diseño.",
     "No document preview is available.": "No hay vista previa del documento.",
@@ -184,7 +183,6 @@
     "Permission contact": "Contacto para permisos",
     "Phase": "Fase",
     "Population": "Población",
-    "Pre-checks run without a seat. Seat activation and signed rule updates are turned off in this build.": "Las verificaciones previas se ejecutan sin licencia de puesto. La activación y las actualizaciones firmadas de reglas están desactivadas en esta versión.",
     "Previous value": "Valor anterior",
     "Primary endpoint": "Criterio de valoración principal",
     "Protocol": "Protocolo",
@@ -197,7 +195,6 @@
     "Record decision": "Registrar decisión",
     "Record exclusion": "Registrar exclusión",
     "Recorded permission scope": "Alcance del permiso documentado",
-    "Recorded with every decision and in exported reports.": "Se registra con cada decisión y en los informes exportados.",
     "Recruitment status": "Estado de reclutamiento",
     "Reference URL": "URL de referencia",
     "Registry data timestamp: {{date}}": "Fecha de los datos del registro: {{date}}",
@@ -283,7 +280,6 @@
     "Unit": "Unidad",
     "Unreadable revision": "Revisión ilegible",
     "Unverified": "Sin verificar",
-    "Used for new pre-checks. You can change it for each one.": "Se usa para nuevas verificaciones previas. Puede cambiarla en cada una.",
     "Verified": "Verificado",
     "Verify": "Verificar",
     "Verify an evidence bundle": "Verificar un paquete de evidencias",
@@ -293,8 +289,6 @@
     "Welcome to ClinArc": "Bienvenido a ClinArc",
     "With a passphrase of at least 8 characters, an encrypted evidence bundle is also written. Keep the passphrase: it cannot be recovered.": "Con una frase de contraseña de al menos 8 caracteres también se genera un paquete de evidencias cifrado. Guarde la frase: no se puede recuperar.",
     "Works offline until": "Funciona sin conexión hasta",
-    "Writes Word, Excel, Markdown, JSON and CSV reports with quotes, locations, decisions and review time.": "Genera informes en Word, Excel, Markdown, JSON y CSV con citas, ubicaciones, decisiones y tiempo de revisión.",
-    "You can export now; pending findings are marked as pending in the report.": "Puede exportar ahora; los hallazgos pendientes se marcan como pendientes en el informe.",
     "Your decision": "Su decisión",
     "Your license has expired, so decisions cannot be recorded. Refresh or activate your seat.": "Su licencia ha caducado y no se pueden registrar decisiones. Renueve o active su puesto.",
     "Your license has expired. Saved sessions stay readable; refresh or activate your seat to run new pre-checks.": "Su licencia ha caducado. Las sesiones guardadas siguen siendo legibles; renueve o active su puesto para ejecutar nuevas verificaciones previas.",
@@ -324,6 +318,8 @@
     "{{minutes}} min {{seconds}} s": "{{minutes}} min {{seconds}} s",
     "{{seconds}} s": "{{seconds}} s",
     "Filters": "Filtros",
-    "Remove file": "Quitar archivo"
+    "Remove file": "Quitar archivo",
+    "Details": "Detalles",
+    "Files are opened read-only and never leave this computer.": "Los archivos se abren en modo de solo lectura y nunca salen de este equipo."
   }
 }

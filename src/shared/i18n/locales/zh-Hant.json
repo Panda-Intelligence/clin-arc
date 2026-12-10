@@ -148,7 +148,6 @@
     "New pre-checks need an active license.": "新增預審需要有效授權。",
     "New study": "新增研究",
     "Next page": "下一頁",
-    "No activation code yet? Individual plans start with a 14-day free trial.": "還沒有啟用碼？個人方案可先免費試用 14 天。",
     "No bundle chosen": "未選擇證據包",
     "No design changes.": "設計內容沒有變更。",
     "No document preview is available.": "沒有可用的文件預覽。",
@@ -182,7 +181,6 @@
     "Permission contact": "授權聯絡窗口",
     "Phase": "試驗期別",
     "Population": "研究族群",
-    "Pre-checks run without a seat. Seat activation and signed rule updates are turned off in this build.": "預審無需席位即可執行。此版本已關閉席位啟用和簽章規則更新。",
     "Previous value": "先前的值",
     "Primary endpoint": "主要評估指標",
     "Protocol": "計畫書",
@@ -195,7 +193,6 @@
     "Record decision": "記錄裁決",
     "Record exclusion": "記錄排除原因",
     "Recorded permission scope": "人工記錄的授權範圍",
-    "Recorded with every decision and in exported reports.": "會記錄在每項裁決和匯出的報告中。",
     "Recruitment status": "收案狀態",
     "Reference URL": "參考網址",
     "Registry data timestamp: {{date}}": "登錄資料時間：{{date}}",
@@ -279,7 +276,6 @@
     "Unit": "單位",
     "Unreadable revision": "無法讀取的版本",
     "Unverified": "尚未確認",
-    "Used for new pre-checks. You can change it for each one.": "用於新增預審，每次都可以修改。",
     "Verified": "已核實",
     "Verify": "驗證",
     "Verify an evidence bundle": "驗證證據包",
@@ -289,8 +285,6 @@
     "Welcome to ClinArc": "歡迎使用 ClinArc",
     "With a passphrase of at least 8 characters, an encrypted evidence bundle is also written. Keep the passphrase: it cannot be recovered.": "填寫至少 8 個字元的通關密語後，還會產生加密的證據包。請妥善保存通關密語，它無法找回。",
     "Works offline until": "可離線使用至",
-    "Writes Word, Excel, Markdown, JSON and CSV reports with quotes, locations, decisions and review time.": "產生包含引文、位置、裁決和審閱時長的 Word、Excel、Markdown、JSON 和 CSV 報告。",
-    "You can export now; pending findings are marked as pending in the report.": "現在即可匯出；待裁決的發現項目會在報告中標記為待裁決。",
     "Your decision": "您的裁決",
     "Your license has expired, so decisions cannot be recorded. Refresh or activate your seat.": "授權已過期，無法記錄裁決。請續期或啟用席位。",
     "Your license has expired. Saved sessions stay readable; refresh or activate your seat to run new pre-checks.": "授權已過期。已儲存的工作階段仍可檢視；如需新增預審，請續期或啟用席位。",
@@ -310,6 +304,8 @@
     "{{minutes}} min {{seconds}} s": "{{minutes}} 分 {{seconds}} 秒",
     "{{seconds}} s": "{{seconds}} 秒",
     "Filters": "篩選",
-    "Remove file": "移除檔案"
+    "Remove file": "移除檔案",
+    "Details": "詳細資訊",
+    "Files are opened read-only and never leave this computer.": "檔案以唯讀方式開啟，絕不會離開這台電腦。"
   }
 }

@@ -150,7 +150,6 @@
     "New pre-checks need an active license.": "Les nouveaux pré-contrôles nécessitent une licence active.",
     "New study": "Nouvelle étude",
     "Next page": "Page suivante",
-    "No activation code yet? Individual plans start with a 14-day free trial.": "Pas encore de code d'activation ? Les offres individuelles commencent par un essai gratuit de 14 jours.",
     "No bundle chosen": "Aucun paquet choisi",
     "No design changes.": "Aucune modification du plan.",
     "No document preview is available.": "Aucun aperçu du document n'est disponible.",
@@ -184,7 +183,6 @@
     "Permission contact": "Contact pour les autorisations",
     "Phase": "Phase",
     "Population": "Population",
-    "Pre-checks run without a seat. Seat activation and signed rule updates are turned off in this build.": "Les pré-contrôles s'exécutent sans licence de poste. L'activation et les mises à jour signées des règles sont désactivées dans cette version.",
     "Previous value": "Valeur précédente",
     "Primary endpoint": "Critère principal",
     "Protocol": "Protocole",
@@ -197,7 +195,6 @@
     "Record decision": "Enregistrer la décision",
     "Record exclusion": "Consigner l’exclusion",
     "Recorded permission scope": "Portée de l’autorisation consignée",
-    "Recorded with every decision and in exported reports.": "Enregistré avec chaque décision et dans les rapports exportés.",
     "Recruitment status": "Statut du recrutement",
     "Reference URL": "URL de référence",
     "Registry data timestamp: {{date}}": "Données du registre au {{date}}",
@@ -283,7 +280,6 @@
     "Unit": "Unité",
     "Unreadable revision": "Version illisible",
     "Unverified": "Non vérifié",
-    "Used for new pre-checks. You can change it for each one.": "Utilisé pour les nouveaux pré-contrôles. Vous pouvez le modifier à chaque fois.",
     "Verified": "Vérifié",
     "Verify": "Vérifier",
     "Verify an evidence bundle": "Vérifier un paquet de preuves",
@@ -293,8 +289,6 @@
     "Welcome to ClinArc": "Bienvenue dans ClinArc",
     "With a passphrase of at least 8 characters, an encrypted evidence bundle is also written. Keep the passphrase: it cannot be recovered.": "Avec une phrase secrète d'au moins 8 caractères, un paquet de preuves chiffré est également écrit. Conservez-la : elle ne peut pas être récupérée.",
     "Works offline until": "Fonctionne hors ligne jusqu'au",
-    "Writes Word, Excel, Markdown, JSON and CSV reports with quotes, locations, decisions and review time.": "Produit des rapports Word, Excel, Markdown, JSON et CSV avec citations, emplacements, décisions et temps de revue.",
-    "You can export now; pending findings are marked as pending in the report.": "Vous pouvez exporter maintenant ; les constats en attente sont signalés comme tels dans le rapport.",
     "Your decision": "Votre décision",
     "Your license has expired, so decisions cannot be recorded. Refresh or activate your seat.": "Votre licence a expiré : les décisions ne peuvent pas être enregistrées. Renouvelez ou activez votre poste.",
     "Your license has expired. Saved sessions stay readable; refresh or activate your seat to run new pre-checks.": "Votre licence a expiré. Les sessions enregistrées restent consultables ; renouvelez ou activez votre poste pour lancer de nouveaux pré-contrôles.",
@@ -324,6 +318,8 @@
     "{{minutes}} min {{seconds}} s": "{{minutes}} min {{seconds}} s",
     "{{seconds}} s": "{{seconds}} s",
     "Filters": "Filtres",
-    "Remove file": "Retirer le fichier"
+    "Remove file": "Retirer le fichier",
+    "Details": "Détails",
+    "Files are opened read-only and never leave this computer.": "Les fichiers sont ouverts en lecture seule et ne quittent jamais cet ordinateur."
   }
 }

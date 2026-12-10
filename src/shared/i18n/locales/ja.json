@@ -148,7 +148,6 @@
     "New pre-checks need an active license.": "新しい事前チェックには有効なライセンスが必要です。",
     "New study": "新規試験",
     "Next page": "次のページ",
-    "No activation code yet? Individual plans start with a 14-day free trial.": "アクティベーションコードをお持ちでない場合、個人プランは 14 日間の無料トライアルから始められます。",
     "No bundle chosen": "バンドル未選択",
     "No design changes.": "試験デザインに変更はありません。",
     "No document preview is available.": "文書のプレビューはありません。",
@@ -182,7 +181,6 @@
     "Permission contact": "許可に関する問い合わせ先",
     "Phase": "試験相",
     "Population": "対象集団",
-    "Pre-checks run without a seat. Seat activation and signed rule updates are turned off in this build.": "事前チェックはシートなしで実行されます。このビルドではシートの有効化と署名付きルール更新は無効です。",
     "Previous value": "以前の値",
     "Primary endpoint": "主要評価項目",
     "Protocol": "治験実施計画書",
@@ -195,7 +193,6 @@
     "Record decision": "判断を記録",
     "Record exclusion": "除外を記録",
     "Recorded permission scope": "記録した許諾範囲",
-    "Recorded with every decision and in exported reports.": "すべての判断とエクスポートしたレポートに記録されます。",
     "Recruitment status": "募集状況",
     "Reference URL": "参照URL",
     "Registry data timestamp: {{date}}": "登録データの更新日時：{{date}}",
@@ -279,7 +276,6 @@
     "Unit": "単位",
     "Unreadable revision": "読み取れない版",
     "Unverified": "未確認",
-    "Used for new pre-checks. You can change it for each one.": "新しい事前チェックで使用されます。チェックごとに変更できます。",
     "Verified": "確認済み",
     "Verify": "検証",
     "Verify an evidence bundle": "エビデンスバンドルを検証",
@@ -289,8 +285,6 @@
     "Welcome to ClinArc": "ClinArc へようこそ",
     "With a passphrase of at least 8 characters, an encrypted evidence bundle is also written. Keep the passphrase: it cannot be recovered.": "8 文字以上のパスフレーズを入力すると、暗号化されたエビデンスバンドルも作成されます。パスフレーズは復元できないため保管してください。",
     "Works offline until": "オフライン利用期限",
-    "Writes Word, Excel, Markdown, JSON and CSV reports with quotes, locations, decisions and review time.": "引用、位置、判断、レビュー時間を含む Word、Excel、Markdown、JSON、CSV のレポートを作成します。",
-    "You can export now; pending findings are marked as pending in the report.": "今エクスポートできます。未判断の検出事項はレポートで未判断と表示されます。",
     "Your decision": "あなたの判断",
     "Your license has expired, so decisions cannot be recorded. Refresh or activate your seat.": "ライセンスの期限が切れたため、判断を記録できません。シートを更新または有効化してください。",
     "Your license has expired. Saved sessions stay readable; refresh or activate your seat to run new pre-checks.": "ライセンスの期限が切れました。保存したセッションは閲覧できます。新しい事前チェックを行うにはシートを更新または有効化してください。",
@@ -310,6 +304,8 @@
     "{{minutes}} min {{seconds}} s": "{{minutes}} 分 {{seconds}} 秒",
     "{{seconds}} s": "{{seconds}} 秒",
     "Filters": "フィルター",
-    "Remove file": "ファイルを外す"
+    "Remove file": "ファイルを外す",
+    "Details": "詳細",
+    "Files are opened read-only and never leave this computer.": "ファイルは読み取り専用で開かれ、このコンピューターの外に出ることはありません。"
   }
 }

@@ -151,7 +151,6 @@
     "New pre-checks need an active license.": "Для новых проверок нужна действующая лицензия.",
     "New study": "Новое исследование",
     "Next page": "Следующая страница",
-    "No activation code yet? Individual plans start with a 14-day free trial.": "Ещё нет кода активации? Индивидуальный план начинается с 14-дневного бесплатного периода.",
     "No bundle chosen": "Пакет не выбран",
     "No design changes.": "Дизайн не изменён.",
     "No document preview is available.": "Предпросмотр документа недоступен.",
@@ -185,7 +184,6 @@
     "Permission contact": "Контакт по разрешениям",
     "Phase": "Фаза",
     "Population": "Популяция",
-    "Pre-checks run without a seat. Seat activation and signed rule updates are turned off in this build.": "Проверки выполняются без лицензии на место. Активация и подписанные обновления правил в этой версии отключены.",
     "Previous value": "Предыдущее значение",
     "Primary endpoint": "Первичная конечная точка",
     "Protocol": "Протокол",
@@ -198,7 +196,6 @@
     "Record decision": "Записать решение",
     "Record exclusion": "Зафиксировать исключение",
     "Recorded permission scope": "Зарегистрированный объём разрешения",
-    "Recorded with every decision and in exported reports.": "Указывается в каждом решении и в экспортированных отчётах.",
     "Recruitment status": "Статус набора",
     "Reference URL": "URL источника",
     "Registry data timestamp: {{date}}": "Время обновления данных реестра: {{date}}",
@@ -285,7 +282,6 @@
     "Unit": "Единица измерения",
     "Unreadable revision": "Нечитаемая редакция",
     "Unverified": "Не проверено",
-    "Used for new pre-checks. You can change it for each one.": "Используется для новых проверок. Её можно менять для каждой проверки.",
     "Verified": "Проверено",
     "Verify": "Проверить",
     "Verify an evidence bundle": "Проверить пакет доказательств",
@@ -295,8 +291,6 @@
     "Welcome to ClinArc": "Добро пожаловать в ClinArc",
     "With a passphrase of at least 8 characters, an encrypted evidence bundle is also written. Keep the passphrase: it cannot be recovered.": "При парольной фразе не короче 8 символов также создаётся зашифрованный пакет доказательств. Сохраните фразу: восстановить её нельзя.",
     "Works offline until": "Работает без сети до",
-    "Writes Word, Excel, Markdown, JSON and CSV reports with quotes, locations, decisions and review time.": "Создаёт отчёты Word, Excel, Markdown, JSON и CSV с цитатами, расположением, решениями и временем проверки.",
-    "You can export now; pending findings are marked as pending in the report.": "Экспортировать можно сейчас; ожидающие замечания будут отмечены в отчёте.",
     "Your decision": "Ваше решение",
     "Your license has expired, so decisions cannot be recorded. Refresh or activate your seat.": "Срок лицензии истёк, поэтому решения нельзя записать. Продлите или активируйте место.",
     "Your license has expired. Saved sessions stay readable; refresh or activate your seat to run new pre-checks.": "Срок лицензии истёк. Сохранённые сеансы доступны для чтения; чтобы запускать новые проверки, продлите или активируйте место.",
@@ -331,6 +325,8 @@
     "{{minutes}} min {{seconds}} s": "{{minutes}} мин {{seconds}} с",
     "{{seconds}} s": "{{seconds}} с",
     "Filters": "Фильтры",
-    "Remove file": "Убрать файл"
+    "Remove file": "Убрать файл",
+    "Details": "Подробности",
+    "Files are opened read-only and never leave this computer.": "Файлы открываются только для чтения и никогда не покидают этот компьютер."
   }
 }

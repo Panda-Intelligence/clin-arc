@@ -149,7 +149,6 @@
     "New pre-checks need an active license.": "Neue Vorprüfungen erfordern eine aktive Lizenz.",
     "New study": "Neue Studie",
     "Next page": "Nächste Seite",
-    "No activation code yet? Individual plans start with a 14-day free trial.": "Noch kein Aktivierungscode? Einzelpläne beginnen mit einer 14-tägigen kostenlosen Testphase.",
     "No bundle chosen": "Kein Paket gewählt",
     "No design changes.": "Keine Designänderungen.",
     "No document preview is available.": "Keine Dokumentvorschau verfügbar.",
@@ -183,7 +182,6 @@
     "Permission contact": "Kontakt für Genehmigungen",
     "Phase": "Studienphase",
     "Population": "Population",
-    "Pre-checks run without a seat. Seat activation and signed rule updates are turned off in this build.": "Vorprüfungen laufen ohne Arbeitsplatzlizenz. Aktivierung und signierte Regel-Updates sind in dieser Version deaktiviert.",
     "Previous value": "Vorheriger Wert",
     "Primary endpoint": "Primärer Endpunkt",
     "Protocol": "Prüfplan",
@@ -196,7 +194,6 @@
     "Record decision": "Entscheidung speichern",
     "Record exclusion": "Ausschluss dokumentieren",
     "Recorded permission scope": "Erfasster Berechtigungsumfang",
-    "Recorded with every decision and in exported reports.": "Wird bei jeder Entscheidung und in exportierten Berichten erfasst.",
     "Recruitment status": "Rekrutierungsstatus",
     "Reference URL": "Referenz-URL",
     "Registry data timestamp: {{date}}": "Datenstand des Registers: {{date}}",
@@ -281,7 +278,6 @@
     "Unit": "Einheit",
     "Unreadable revision": "Nicht lesbare Fassung",
     "Unverified": "Ungeprüft",
-    "Used for new pre-checks. You can change it for each one.": "Wird für neue Vorprüfungen verwendet. Sie können ihn jeweils ändern.",
     "Verified": "Geprüft",
     "Verify": "Verifizieren",
     "Verify an evidence bundle": "Nachweispaket verifizieren",
@@ -291,8 +287,6 @@
     "Welcome to ClinArc": "Willkommen bei ClinArc",
     "With a passphrase of at least 8 characters, an encrypted evidence bundle is also written. Keep the passphrase: it cannot be recovered.": "Mit einer Passphrase von mindestens 8 Zeichen wird zusätzlich ein verschlüsseltes Nachweispaket geschrieben. Bewahren Sie die Passphrase auf: Sie kann nicht wiederhergestellt werden.",
     "Works offline until": "Offline nutzbar bis",
-    "Writes Word, Excel, Markdown, JSON and CSV reports with quotes, locations, decisions and review time.": "Erstellt Word-, Excel-, Markdown-, JSON- und CSV-Berichte mit Zitaten, Fundstellen, Entscheidungen und Prüfzeit.",
-    "You can export now; pending findings are marked as pending in the report.": "Sie können jetzt exportieren; offene Befunde werden im Bericht als offen markiert.",
     "Your decision": "Ihre Entscheidung",
     "Your license has expired, so decisions cannot be recorded. Refresh or activate your seat.": "Ihre Lizenz ist abgelaufen, daher können keine Entscheidungen gespeichert werden. Erneuern oder aktivieren Sie Ihre Arbeitsplatzlizenz.",
     "Your license has expired. Saved sessions stay readable; refresh or activate your seat to run new pre-checks.": "Ihre Lizenz ist abgelaufen. Gespeicherte Sitzungen bleiben lesbar; erneuern oder aktivieren Sie Ihre Arbeitsplatzlizenz für neue Vorprüfungen.",
@@ -317,6 +311,8 @@
     "{{minutes}} min {{seconds}} s": "{{minutes}} Min. {{seconds}} Sek.",
     "{{seconds}} s": "{{seconds}} Sek.",
     "Filters": "Filter",
-    "Remove file": "Datei entfernen"
+    "Remove file": "Datei entfernen",
+    "Details": "Details",
+    "Files are opened read-only and never leave this computer.": "Dateien werden schreibgeschützt geöffnet und verlassen diesen Computer nie."
   }
 }

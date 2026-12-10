@@ -11,10 +11,13 @@ export function DialogContent({
   description,
   className,
   children,
+  dismissible = true,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   title: string
   description?: string
+  /** False hides the close button, for dialogs that must be completed. */
+  dismissible?: boolean
 }): React.JSX.Element {
   const { t } = useTranslation()
   return (
@@ -39,12 +42,14 @@ export function DialogContent({
               </DialogPrimitive.Description>
             ) : null}
           </div>
-          <DialogPrimitive.Close
-            className="-mt-1 -mr-2 rounded-md p-1.5 text-ink-faint transition-colors hover:bg-paper-subtle hover:text-foreground focus-visible:keyboard-focus"
-            aria-label={t('Close')}
-          >
-            <X className="size-4" aria-hidden="true" />
-          </DialogPrimitive.Close>
+          {dismissible ? (
+            <DialogPrimitive.Close
+              className="-mt-1 -mr-2 rounded-md p-1.5 text-ink-faint transition-colors hover:bg-paper-subtle hover:text-foreground focus-visible:keyboard-focus"
+              aria-label={t('Close')}
+            >
+              <X className="size-4" aria-hidden="true" />
+            </DialogPrimitive.Close>
+          ) : null}
         </div>
         {children}
       </DialogPrimitive.Content>
