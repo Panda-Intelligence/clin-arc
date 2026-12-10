@@ -235,6 +235,27 @@ def merge_lora_into_bf16_shards(
             if matched is not None:
                 shard_lora_hits[matched] = lora_key
 
+        # Fast zero-copy path: if shard has no FP8 scales, no LoRA hits, and no visual tensors to drop,
+        # hardlink/symlink directly instead of duplicating ~41 GiB of untouched PLE N-gram shards on disk.
+        has_fp8_in_shard = any(
+            k.endswith("_scale_inv") or f"{k}_scale_inv" in scale_shard_map for k in shard_key_set
+        )
+        has_visual_to_drop = drop_visual and any(
+            k.startswith("model.visual.") or k.startswith("visual.") for k in shard_key_set
+        )
+        if not has_fp8_in_shard and not shard_lora_hits and not has_visual_to_drop and shard_key_set:
+            dst_shard = merged_dir / shard_name
+            if dst_shard.exists() or dst_shard.is_symlink():
+                dst_shard.unlink()
+            dst_shard.symlink_to(shard_path.resolve())
+            for k, tensor in tensors.items():
+                new_weight_map[k] = shard_name
+                total_size_bytes += tensor.numel() * tensor.element_size()
+            del tensors
+            gc.collect()
+            log(f"Linked untouched BF16 shard {idx}/{len(shard_files)} ({shard_name}, zero-copy symlink)")
+            continue
+
         out_tensors: dict[str, Any] = {}
         for k, tensor in tensors.items():
             if k.endswith("_scale_inv"):
@@ -580,6 +601,13 @@ def main() -> None:
         ]
     )
 
+    # Preserve cleaned config.json (without FP8 quantization_config) for PLE-only view,
+    # then immediately reclaim ~70 GiB of merged BF16 backbone shards before llama-quantize.
+    clean_config_bytes = (merged_dir / "config.json").read_bytes() if (merged_dir / "config.json").exists() else None
+    if not args.keep_merged_bf16 and merged_dir.exists():
+        log(f"Reclaiming temporary merged BF16 directory before quantization: {merged_dir}")
+        shutil.rmtree(merged_dir, ignore_errors=True)
+
     quants = [q.strip().upper() for q in args.quants.split(",") if q.strip()]
     exported_files: list[pathlib.Path] = []
     for q in quants:
@@ -600,11 +628,23 @@ def main() -> None:
         ple_tag = args.ple_outtype.upper()
         ple_filename = f"{args.model_prefix}-ple-{ple_tag}.gguf"
         ple_dest = gguf_out_dir / ple_filename
+        # Build zero-copy symlink view over frozen base_dir with cleaned config.json for --ple-only export
+        ple_src_dir = merged_dir if merged_dir.exists() else (args.work_dir / "ple_view")
+        if not merged_dir.exists():
+            if ple_src_dir.exists():
+                shutil.rmtree(ple_src_dir, ignore_errors=True)
+            ple_src_dir.mkdir(parents=True, exist_ok=True)
+            for item in base_dir.iterdir():
+                dst = ple_src_dir / item.name
+                if item.name == "config.json" and clean_config_bytes is not None:
+                    dst.write_bytes(clean_config_bytes)
+                else:
+                    dst.symlink_to(item.resolve())
         run_cmd(
             [
                 sys.executable,
                 str(converter),
-                str(merged_dir),
+                str(ple_src_dir),
                 "--ple-only",
                 "--outtype",
                 args.ple_outtype.lower(),
@@ -613,6 +653,8 @@ def main() -> None:
             ]
         )
         exported_files.append(ple_dest)
+        if ple_src_dir != merged_dir and ple_src_dir.exists():
+            shutil.rmtree(ple_src_dir, ignore_errors=True)
 
     usage_md = gguf_out_dir / "GGUF_USAGE.md"
     usage_md.write_text(
