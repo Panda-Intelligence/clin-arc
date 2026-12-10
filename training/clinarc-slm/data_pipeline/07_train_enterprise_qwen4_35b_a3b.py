@@ -140,6 +140,7 @@ _EMERGENCY_SHUTDOWN_SIGNAL: int | None = None
 _PAR_TOK: Any = None
 _PAR_MAX_LEN: int = 4096
 
+import multiprocessing as mp
 import sys
 _DATA_PIPELINE_DIR = pathlib.Path(__file__).resolve().parent
 if str(_DATA_PIPELINE_DIR) not in sys.path:
