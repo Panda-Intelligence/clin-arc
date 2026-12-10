@@ -183,6 +183,9 @@ def copy_tokenizer_and_aux_files(base_snapshot_dir: pathlib.Path, adapter_dir: p
             if item.suffix in {".model", ".tiktoken", ".jinja", ".py"} and item.name not in seen:
                 shutil.copy2(item, out_dir / item.name)
                 seen.add(item.name)
+        compat_src = src_dir / "tokenizer-compat"
+        if compat_src.is_dir():
+            shutil.copytree(compat_src, out_dir / "tokenizer-compat", dirs_exist_ok=True)
 
 
 def merge_lora_into_bf16_shards(
@@ -663,18 +666,9 @@ def main() -> None:
         ple_tag = args.ple_outtype.upper()
         ple_filename = f"{args.model_prefix}-ple-{ple_tag}.gguf"
         ple_dest = gguf_out_dir / ple_filename
-        # Build zero-copy symlink view over frozen base_dir with cleaned config.json for --ple-only export
-        ple_src_dir = merged_dir if merged_dir.exists() else (args.work_dir / "ple_view")
-        if not merged_dir.exists():
-            if ple_src_dir.exists():
-                shutil.rmtree(ple_src_dir, ignore_errors=True)
-            ple_src_dir.mkdir(parents=True, exist_ok=True)
-            for item in base_dir.iterdir():
-                dst = ple_src_dir / item.name
-                if item.name == "config.json" and clean_config_bytes is not None:
-                    dst.write_bytes(clean_config_bytes)
-                else:
-                    dst.symlink_to(item.resolve())
+        # Frozen PLE N-gram table is untouched by LoRA; run --ple-only directly on merged_dir (if kept)
+        # or base_dir (keeping original quantization_config intact so llama.cpp qwen4exp.dequant_model() runs cleanly).
+        ple_src_dir = merged_dir if merged_dir.exists() else base_dir
         run_cmd(
             [
                 sys.executable,
@@ -688,8 +682,6 @@ def main() -> None:
             ]
         )
         exported_files.append(ple_dest)
-        if ple_src_dir != merged_dir and ple_src_dir.exists():
-            shutil.rmtree(ple_src_dir, ignore_errors=True)
 
     usage_md = gguf_out_dir / "GGUF_USAGE.md"
     usage_md.write_text(
