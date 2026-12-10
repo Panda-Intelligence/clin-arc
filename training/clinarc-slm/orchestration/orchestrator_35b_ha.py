@@ -334,6 +334,22 @@ def stop_session_safe() -> None:
     colab_cmd(["stop", "-s", SESSION_NAME], timeout=90)
 
 
+def restart_remote_kernel_safe(reason: str) -> bool:
+    """
+    Restarts ONLY the remote Jupyter ipykernel (never stops the VM and never touches
+    detached `start_new_session=True` `boot_35b.sh` training processes) to clear a busy
+    orphaned `keepalive_35b.py` cell blocking subsequent `colab exec` calls.
+    """
+    log(f"Restarting remote Jupyter kernel on `{SESSION_NAME}` ({reason}; VM & detached trainer untouched)...")
+    rc, out = colab_cmd(["restart-kernel", "-s", SESSION_NAME], timeout=60)
+    if rc == 0:
+        log(f"Remote Jupyter kernel restarted cleanly on `{SESSION_NAME}`.")
+        time.sleep(2)
+        return True
+    log(f"Warning: restart-kernel returned rc={rc}: {out}")
+    return False
+
+
 def provision_high_mem_gpu() -> str:
     if session_exists():
         snapshot_session_entry()
@@ -577,6 +593,8 @@ def stream_persistent_keepalive(stop_on_done: bool = True) -> tuple[str, float]:
             return "CRASHED", elapsed_min
 
         restore_session_if_pruned()
+        if watchdog_tripped:
+            restart_remote_kernel_safe("silence watchdog cleared wedged keepalive cell")
         consecutive_ws_drops += 1
         log(f"Keepalive stream disconnected (rc={rc}, drop={consecutive_ws_drops}/5); verifying session & re-attaching in 4s...")
         if consecutive_ws_drops >= 5:
@@ -639,13 +657,26 @@ def main(argv: list[str] | None = None) -> None:
         spec_used = provision_high_mem_gpu()
         already_running = False
         if spec_used == "existing":
-            rc_chk, out_chk = colab_cmd(
-                ["exec", "--timeout", "30", "-s", SESSION_NAME],
-                input_text="import pathlib; p=pathlib.Path('/content/clinarc-35b/trainer.pid'); pid=p.read_text().strip() if p.exists() else ''; print('ALIVE_PID:' + pid if (pid.isdigit() and pathlib.Path(f'/proc/{pid}').exists()) else 'NOT_RUNNING')",
-                timeout=45,
+            pid_probe = (
+                "import pathlib; p=pathlib.Path('/content/clinarc-35b/trainer.pid'); "
+                "pid=p.read_text().strip() if p.exists() else ''; "
+                "print('ALIVE_PID:' + pid if (pid.isdigit() and pathlib.Path(f'/proc/{pid}').exists()) else 'NOT_RUNNING')"
             )
+            rc_chk, out_chk = colab_cmd(
+                ["exec", "--timeout", "20", "-s", SESSION_NAME],
+                input_text=pid_probe,
+                timeout=30,
+            )
+            if "ALIVE_PID:" not in out_chk and "NOT_RUNNING" not in out_chk:
+                restart_remote_kernel_safe(f"existing session kernel busy during PID probe (rc={rc_chk})")
+                rc_chk, out_chk = colab_cmd(
+                    ["exec", "--timeout", "25", "-s", SESSION_NAME],
+                    input_text=pid_probe,
+                    timeout=35,
+                )
             if "ALIVE_PID:" in out_chk:
-                log(f"Existing session already has active trainer ({out_chk.splitlines()[-1]}); attaching persistent stream.")
+                alive_line = next((ln.strip() for ln in reversed(out_chk.splitlines()) if "ALIVE_PID:" in ln), "ALIVE_PID:?")
+                log(f"Existing session already has active trainer ({alive_line}); attaching persistent stream.")
                 already_running = True
                 if queue_nextgen_v2 and not v2_prestaged:
                     try:
@@ -653,6 +684,10 @@ def main(argv: list[str] | None = None) -> None:
                         v2_prestaged = True
                     except Exception as pre_exc:
                         log(f"Non-fatal Next-Gen v2 pre-stage warning ({pre_exc}); will retry at handoff.")
+            elif "NOT_RUNNING" not in out_chk:
+                log(f"PID probe inconclusive on existing session (rc={rc_chk}); preserving VM and retrying in 10s...")
+                time.sleep(10)
+                continue
 
         if not already_running:
             try:
