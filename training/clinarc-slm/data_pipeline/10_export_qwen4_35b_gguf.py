@@ -253,7 +253,7 @@ def merge_lora_into_bf16_shards(
                 total_size_bytes += tensor.numel() * tensor.element_size()
             del tensors
             gc.collect()
-            log(f"Linked untouched BF16 shard {idx}/{len(shard_files)} ({shard_name}, zero-copy symlink)")
+            log(f"Linked untouched BF16 shard {idx}/{len(shard_names)} ({shard_name}, zero-copy symlink)")
             continue
 
         out_tensors: dict[str, Any] = {}
