@@ -26,6 +26,8 @@
     "check": "npm run typecheck && npm run lint && npm test",
     "clinarc:audit-offline": "node scripts/clinarc-offline-and-package-audit.mjs",
     "clinarc:blind-eval": "node scripts/clinarc-run-blind-eval.mjs",
+    "clinarc:build-priors": "node scripts/build-clinical-forecast-priors.mjs",
+    "clinarc:eval-forecast-backtest": "node scripts/evaluate-forecast-rolling-backtest.mjs",
     "pack:mac": "electron-vite build && node scripts/build-ocr-runtime.mjs && electron-builder --mac --config electron-builder.yml",
     "pack:win": "electron-vite build && node scripts/build-ocr-runtime.mjs && electron-builder --win --config electron-builder.yml",
     "pack:linux": "electron-vite build && node scripts/build-ocr-runtime.mjs && electron-builder --linux --config electron-builder.yml",

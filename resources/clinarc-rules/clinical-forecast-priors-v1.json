@@ -1,0 +1,1066 @@
+{
+  "schemaVersion": "1.0.0",
+  "priorsVersion": "1.0.0",
+  "generatedAtIso": "2026-12-10",
+  "governanceMode": "commercial-cleared",
+  "commercialDistributionCleared": true,
+  "usageRestriction": "CLEARED_FOR_COMMERCIAL_COLD_START_PRIOR_SHRINKAGE",
+  "antiLeakageCutoffYear": 2024,
+  "totalAcceptedStudies": 15,
+  "sourceAudit": [
+    {
+      "sourceKey": "isrctn",
+      "ledgerSource": "UK ISRCTN Registry (Public XML API — CC BY 4.0 / CC0)",
+      "canTrain": "PERMITTED",
+      "acceptedStudies": 15,
+      "skippedStats": {
+        "non_interventional": 60,
+        "temporal_cutoff_future": 180,
+        "invalid_enrollment": 135,
+        "invalid_duration": 15
+      }
+    }
+  ],
+  "hierarchy": {
+    "global": {
+      "studyCount": 15,
+      "medianDurationWeeks": 65.4,
+      "medianSiteCount": 1,
+      "siteWeeklyRandomizationGamma": {
+        "studyCount": 15,
+        "shrinkageToParentWeight": 0.2857,
+        "meanRate": 1.1332,
+        "betweenStudyStd": 1.3809,
+        "structuralStd": 0.6146,
+        "alpha0": 3.3995,
+        "beta0PseudoSiteWeeks": 3,
+        "p10": 0.4511,
+        "p50": 1.0256,
+        "p90": 1.9532
+      },
+      "siteWeeklyScreeningGamma": {
+        "meanRate": 1.5109,
+        "alpha0": 3.3995,
+        "beta0PseudoSiteWeeks": 2.25
+      },
+      "screenFailureBeta": {
+        "studyCount": 0,
+        "mean": 0.25,
+        "a0": 4.5,
+        "b0": 13.5,
+        "concentration": 18
+      },
+      "studyDropoutBeta": {
+        "studyCount": 0,
+        "mean": 0.15,
+        "a0": 2.4,
+        "b0": 13.6,
+        "concentration": 16
+      },
+      "perCycleDropoutHazard": {
+        "q3wMean": 0.03,
+        "q4wMean": 0.0398
+      },
+      "aeShareOfDropoutBeta": {
+        "studyCount": 0,
+        "mean": 0.24,
+        "a0": 2.88,
+        "b0": 9.12,
+        "concentration": 12
+      }
+    },
+    "byTherapeuticArea": {
+      "ONCOLOGY_SOLID": {
+        "studyCount": 0,
+        "medianDurationWeeks": 48,
+        "medianSiteCount": 12,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 0,
+          "shrinkageToParentWeight": 1,
+          "meanRate": 0.19,
+          "betweenStudyStd": 0.0722,
+          "structuralStd": 0.1547,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 7.9408,
+          "p10": 0.0368,
+          "p50": 0.151,
+          "p90": 0.393
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.3065,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 4.9233
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.38,
+          "a0": 6.84,
+          "b0": 11.16,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.24,
+          "a0": 3.84,
+          "b0": 12.16,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0337,
+          "q4wMean": 0.0447
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.36,
+          "a0": 4.32,
+          "b0": 7.68,
+          "concentration": 12
+        }
+      },
+      "ONCOLOGY_HEME": {
+        "studyCount": 0,
+        "medianDurationWeeks": 56,
+        "medianSiteCount": 12,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 0,
+          "shrinkageToParentWeight": 1,
+          "meanRate": 0.16,
+          "betweenStudyStd": 0.0608,
+          "structuralStd": 0.1303,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 9.4297,
+          "p10": 0.031,
+          "p50": 0.1272,
+          "p90": 0.331
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.2462,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 6.1293
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.35,
+          "a0": 6.3,
+          "b0": 11.7,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.22,
+          "a0": 3.52,
+          "b0": 12.48,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0263,
+          "q4wMean": 0.0349
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.38,
+          "a0": 4.56,
+          "b0": 7.44,
+          "concentration": 12
+        }
+      },
+      "IMMUNOLOGY_AUTOIMMUNE": {
+        "studyCount": 0,
+        "medianDurationWeeks": 48,
+        "medianSiteCount": 12,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 0,
+          "shrinkageToParentWeight": 1,
+          "meanRate": 0.34,
+          "betweenStudyStd": 0.1292,
+          "structuralStd": 0.2768,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 4.4375,
+          "p10": 0.0659,
+          "p50": 0.2703,
+          "p90": 0.7033
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.4658,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 3.2394
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.27,
+          "a0": 4.86,
+          "b0": 13.14,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.14,
+          "a0": 2.24,
+          "b0": 13.76,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0187,
+          "q4wMean": 0.0248
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.28,
+          "a0": 3.36,
+          "b0": 8.64,
+          "concentration": 12
+        }
+      },
+      "CARDIOMETABOLIC": {
+        "studyCount": 5,
+        "medianDurationWeeks": 65.4,
+        "medianSiteCount": 1,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 5,
+          "shrinkageToParentWeight": 0.5455,
+          "meanRate": 0.5248,
+          "betweenStudyStd": 0.1802,
+          "structuralStd": 0.4182,
+          "alpha0": 1.5743,
+          "beta0PseudoSiteWeeks": 3,
+          "p10": 0.1072,
+          "p50": 0.4213,
+          "p90": 1.0747
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.6905,
+          "alpha0": 1.5743,
+          "beta0PseudoSiteWeeks": 2.28
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.24,
+          "a0": 4.32,
+          "b0": 13.68,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.12,
+          "a0": 1.92,
+          "b0": 14.08,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0146,
+          "q4wMean": 0.0195
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.22,
+          "a0": 2.64,
+          "b0": 9.36,
+          "concentration": 12
+        }
+      },
+      "CNS_NEUROLOGY": {
+        "studyCount": 0,
+        "medianDurationWeeks": 40,
+        "medianSiteCount": 12,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 0,
+          "shrinkageToParentWeight": 1,
+          "meanRate": 0.28,
+          "betweenStudyStd": 0.1064,
+          "structuralStd": 0.228,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 5.3884,
+          "p10": 0.0542,
+          "p50": 0.2226,
+          "p90": 0.5792
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.4058,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 3.718
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.31,
+          "a0": 5.58,
+          "b0": 12.42,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.19,
+          "a0": 3.04,
+          "b0": 12.96,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0311,
+          "q4wMean": 0.0413
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.3,
+          "a0": 3.6,
+          "b0": 8.4,
+          "concentration": 12
+        }
+      },
+      "INFECTIOUS_VACCINE": {
+        "studyCount": 0,
+        "medianDurationWeeks": 24,
+        "medianSiteCount": 12,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 0,
+          "shrinkageToParentWeight": 1,
+          "meanRate": 0.85,
+          "betweenStudyStd": 0.323,
+          "structuralStd": 0.5323,
+          "alpha0": 2.55,
+          "beta0PseudoSiteWeeks": 3,
+          "p10": 0.2779,
+          "p50": 0.7437,
+          "p90": 1.5585
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 1.0366,
+          "alpha0": 2.55,
+          "beta0PseudoSiteWeeks": 2.46
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.18,
+          "a0": 3.24,
+          "b0": 14.76,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.09,
+          "a0": 1.44,
+          "b0": 14.56,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0233,
+          "q4wMean": 0.0309
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.18,
+          "a0": 2.16,
+          "b0": 9.84,
+          "concentration": 12
+        }
+      },
+      "RESPIRATORY": {
+        "studyCount": 0,
+        "medianDurationWeeks": 40,
+        "medianSiteCount": 12,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 0,
+          "shrinkageToParentWeight": 1,
+          "meanRate": 0.42,
+          "betweenStudyStd": 0.1596,
+          "structuralStd": 0.3419,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 3.5923,
+          "p10": 0.0813,
+          "p50": 0.3339,
+          "p90": 0.8688
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.5676,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 2.6583
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.26,
+          "a0": 4.68,
+          "b0": 13.32,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.15,
+          "a0": 2.4,
+          "b0": 13.6,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0241,
+          "q4wMean": 0.032
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.25,
+          "a0": 3,
+          "b0": 9,
+          "concentration": 12
+        }
+      },
+      "OTHER": {
+        "studyCount": 10,
+        "medianDurationWeeks": 71.6,
+        "medianSiteCount": 1,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 10,
+          "shrinkageToParentWeight": 0.375,
+          "meanRate": 1.3367,
+          "betweenStudyStd": 1.4303,
+          "structuralStd": 0.6675,
+          "alpha0": 4.01,
+          "beta0PseudoSiteWeeks": 3,
+          "p10": 0.5844,
+          "p50": 1.2286,
+          "p90": 2.2277
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 1.7823,
+          "alpha0": 4.01,
+          "beta0PseudoSiteWeeks": 2.25
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.25,
+          "a0": 4.5,
+          "b0": 13.5,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.15,
+          "a0": 2.4,
+          "b0": 13.6,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.03,
+          "q4wMean": 0.0398
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.24,
+          "a0": 2.88,
+          "b0": 9.12,
+          "concentration": 12
+        }
+      }
+    },
+    "byTherapeuticAreaAndPhase": {
+      "CARDIOMETABOLIC|PHASE_NA": {
+        "studyCount": 5,
+        "medianDurationWeeks": 65.4,
+        "medianSiteCount": 1,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 5,
+          "shrinkageToParentWeight": 0.5455,
+          "meanRate": 0.4947,
+          "betweenStudyStd": 0.1539,
+          "structuralStd": 0.388,
+          "alpha0": 1.6255,
+          "beta0PseudoSiteWeeks": 3.286,
+          "p10": 0.105,
+          "p50": 0.4,
+          "p90": 1.0054
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.6509,
+          "alpha0": 1.6255,
+          "beta0PseudoSiteWeeks": 2.4974
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.24,
+          "a0": 4.32,
+          "b0": 13.68,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.12,
+          "a0": 1.92,
+          "b0": 14.08,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0146,
+          "q4wMean": 0.0195
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.22,
+          "a0": 2.64,
+          "b0": 9.36,
+          "concentration": 12
+        }
+      },
+      "OTHER|PHASE_NA": {
+        "studyCount": 10,
+        "medianDurationWeeks": 71.6,
+        "medianSiteCount": 1,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 10,
+          "shrinkageToParentWeight": 0.375,
+          "meanRate": 1.7029,
+          "betweenStudyStd": 1.6751,
+          "structuralStd": 0.7534,
+          "alpha0": 5.1088,
+          "beta0PseudoSiteWeeks": 3,
+          "p10": 0.8372,
+          "p50": 1.5942,
+          "p90": 2.7082
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 2.2705,
+          "alpha0": 5.1088,
+          "beta0PseudoSiteWeeks": 2.25
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.25,
+          "a0": 4.5,
+          "b0": 13.5,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.15,
+          "a0": 2.4,
+          "b0": 13.6,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.03,
+          "q4wMean": 0.0398
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.24,
+          "a0": 2.88,
+          "b0": 9.12,
+          "concentration": 12
+        }
+      },
+      "ONCOLOGY_SOLID|PHASE2": {
+        "studyCount": 0,
+        "medianDurationWeeks": 48,
+        "medianSiteCount": 12,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 0,
+          "shrinkageToParentWeight": 1,
+          "meanRate": 0.19,
+          "betweenStudyStd": 0.0722,
+          "structuralStd": 0.1547,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 7.9408,
+          "p10": 0.0368,
+          "p50": 0.151,
+          "p90": 0.393
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.3065,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 4.9233
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.38,
+          "a0": 6.84,
+          "b0": 11.16,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.24,
+          "a0": 3.84,
+          "b0": 12.16,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0337,
+          "q4wMean": 0.0447
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.36,
+          "a0": 4.32,
+          "b0": 7.68,
+          "concentration": 12
+        }
+      },
+      "ONCOLOGY_SOLID|PHASE3": {
+        "studyCount": 0,
+        "medianDurationWeeks": 48,
+        "medianSiteCount": 12,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 0,
+          "shrinkageToParentWeight": 1,
+          "meanRate": 0.19,
+          "betweenStudyStd": 0.0722,
+          "structuralStd": 0.1547,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 7.9408,
+          "p10": 0.0368,
+          "p50": 0.151,
+          "p90": 0.393
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.3065,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 4.9233
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.38,
+          "a0": 6.84,
+          "b0": 11.16,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.24,
+          "a0": 3.84,
+          "b0": 12.16,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0337,
+          "q4wMean": 0.0447
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.36,
+          "a0": 4.32,
+          "b0": 7.68,
+          "concentration": 12
+        }
+      },
+      "ONCOLOGY_HEME|PHASE2": {
+        "studyCount": 0,
+        "medianDurationWeeks": 56,
+        "medianSiteCount": 12,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 0,
+          "shrinkageToParentWeight": 1,
+          "meanRate": 0.16,
+          "betweenStudyStd": 0.0608,
+          "structuralStd": 0.1303,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 9.4297,
+          "p10": 0.031,
+          "p50": 0.1272,
+          "p90": 0.331
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.2462,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 6.1293
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.35,
+          "a0": 6.3,
+          "b0": 11.7,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.22,
+          "a0": 3.52,
+          "b0": 12.48,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0263,
+          "q4wMean": 0.0349
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.38,
+          "a0": 4.56,
+          "b0": 7.44,
+          "concentration": 12
+        }
+      },
+      "ONCOLOGY_HEME|PHASE3": {
+        "studyCount": 0,
+        "medianDurationWeeks": 56,
+        "medianSiteCount": 12,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 0,
+          "shrinkageToParentWeight": 1,
+          "meanRate": 0.16,
+          "betweenStudyStd": 0.0608,
+          "structuralStd": 0.1303,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 9.4297,
+          "p10": 0.031,
+          "p50": 0.1272,
+          "p90": 0.331
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.2462,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 6.1293
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.35,
+          "a0": 6.3,
+          "b0": 11.7,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.22,
+          "a0": 3.52,
+          "b0": 12.48,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0263,
+          "q4wMean": 0.0349
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.38,
+          "a0": 4.56,
+          "b0": 7.44,
+          "concentration": 12
+        }
+      },
+      "IMMUNOLOGY_AUTOIMMUNE|PHASE2": {
+        "studyCount": 0,
+        "medianDurationWeeks": 48,
+        "medianSiteCount": 12,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 0,
+          "shrinkageToParentWeight": 1,
+          "meanRate": 0.34,
+          "betweenStudyStd": 0.1292,
+          "structuralStd": 0.2768,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 4.4375,
+          "p10": 0.0659,
+          "p50": 0.2703,
+          "p90": 0.7033
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.4658,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 3.2394
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.27,
+          "a0": 4.86,
+          "b0": 13.14,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.14,
+          "a0": 2.24,
+          "b0": 13.76,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0187,
+          "q4wMean": 0.0248
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.28,
+          "a0": 3.36,
+          "b0": 8.64,
+          "concentration": 12
+        }
+      },
+      "IMMUNOLOGY_AUTOIMMUNE|PHASE3": {
+        "studyCount": 0,
+        "medianDurationWeeks": 48,
+        "medianSiteCount": 12,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 0,
+          "shrinkageToParentWeight": 1,
+          "meanRate": 0.34,
+          "betweenStudyStd": 0.1292,
+          "structuralStd": 0.2768,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 4.4375,
+          "p10": 0.0659,
+          "p50": 0.2703,
+          "p90": 0.7033
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.4658,
+          "alpha0": 1.5088,
+          "beta0PseudoSiteWeeks": 3.2394
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.27,
+          "a0": 4.86,
+          "b0": 13.14,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.14,
+          "a0": 2.24,
+          "b0": 13.76,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0187,
+          "q4wMean": 0.0248
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.28,
+          "a0": 3.36,
+          "b0": 8.64,
+          "concentration": 12
+        }
+      },
+      "CARDIOMETABOLIC|PHASE2": {
+        "studyCount": 0,
+        "medianDurationWeeks": 52,
+        "medianSiteCount": 12,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 0,
+          "shrinkageToParentWeight": 1,
+          "meanRate": 0.5248,
+          "betweenStudyStd": 0.1802,
+          "structuralStd": 0.4183,
+          "alpha0": 1.5744,
+          "beta0PseudoSiteWeeks": 3,
+          "p10": 0.1072,
+          "p50": 0.4213,
+          "p90": 1.0747
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.6905,
+          "alpha0": 1.5744,
+          "beta0PseudoSiteWeeks": 2.28
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.24,
+          "a0": 4.32,
+          "b0": 13.68,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.12,
+          "a0": 1.92,
+          "b0": 14.08,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0146,
+          "q4wMean": 0.0195
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.22,
+          "a0": 2.64,
+          "b0": 9.36,
+          "concentration": 12
+        }
+      },
+      "CARDIOMETABOLIC|PHASE3": {
+        "studyCount": 0,
+        "medianDurationWeeks": 52,
+        "medianSiteCount": 12,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 0,
+          "shrinkageToParentWeight": 1,
+          "meanRate": 0.5248,
+          "betweenStudyStd": 0.1802,
+          "structuralStd": 0.4183,
+          "alpha0": 1.5744,
+          "beta0PseudoSiteWeeks": 3,
+          "p10": 0.1072,
+          "p50": 0.4213,
+          "p90": 1.0747
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.6905,
+          "alpha0": 1.5744,
+          "beta0PseudoSiteWeeks": 2.28
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.24,
+          "a0": 4.32,
+          "b0": 13.68,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.12,
+          "a0": 1.92,
+          "b0": 14.08,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0146,
+          "q4wMean": 0.0195
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.22,
+          "a0": 2.64,
+          "b0": 9.36,
+          "concentration": 12
+        }
+      }
+    },
+    "byFineStratum": {
+      "CARDIOMETABOLIC|PHASE_NA|SMALL_MOLECULE|EU": {
+        "studyCount": 5,
+        "medianDurationWeeks": 65.4,
+        "medianSiteCount": 1,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 5,
+          "shrinkageToParentWeight": 0.5455,
+          "meanRate": 0.4783,
+          "betweenStudyStd": 0.1374,
+          "structuralStd": 0.3708,
+          "alpha0": 1.6639,
+          "beta0PseudoSiteWeeks": 3.4791,
+          "p10": 0.1044,
+          "p50": 0.3887,
+          "p90": 0.9667
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 0.6293,
+          "alpha0": 1.6639,
+          "beta0PseudoSiteWeeks": 2.6441
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.24,
+          "a0": 4.32,
+          "b0": 13.68,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.12,
+          "a0": 1.92,
+          "b0": 14.08,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.0146,
+          "q4wMean": 0.0195
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.22,
+          "a0": 2.64,
+          "b0": 9.36,
+          "concentration": 12
+        }
+      },
+      "OTHER|PHASE_NA|OTHER_INTERVENTION|CN": {
+        "studyCount": 5,
+        "medianDurationWeeks": 43.3,
+        "medianSiteCount": 1,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 5,
+          "shrinkageToParentWeight": 0.5455,
+          "meanRate": 2.819,
+          "betweenStudyStd": 1.4219,
+          "structuralStd": 0.9694,
+          "alpha0": 8.4571,
+          "beta0PseudoSiteWeeks": 3,
+          "p10": 1.6707,
+          "p50": 2.7094,
+          "p90": 4.1083
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 3.7587,
+          "alpha0": 8.4571,
+          "beta0PseudoSiteWeeks": 2.25
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.25,
+          "a0": 4.5,
+          "b0": 13.5,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.15,
+          "a0": 2.4,
+          "b0": 13.6,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.03,
+          "q4wMean": 0.0398
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.24,
+          "a0": 2.88,
+          "b0": 9.12,
+          "concentration": 12
+        }
+      },
+      "OTHER|PHASE_NA|SMALL_MOLECULE|CN": {
+        "studyCount": 5,
+        "medianDurationWeeks": 99.9,
+        "medianSiteCount": 1,
+        "siteWeeklyRandomizationGamma": {
+          "studyCount": 5,
+          "shrinkageToParentWeight": 0.5455,
+          "meanRate": 1.1337,
+          "betweenStudyStd": 1.2395,
+          "structuralStd": 0.6147,
+          "alpha0": 3.4011,
+          "beta0PseudoSiteWeeks": 3,
+          "p10": 0.4514,
+          "p50": 1.0262,
+          "p90": 1.954
+        },
+        "siteWeeklyScreeningGamma": {
+          "meanRate": 1.5116,
+          "alpha0": 3.4011,
+          "beta0PseudoSiteWeeks": 2.25
+        },
+        "screenFailureBeta": {
+          "studyCount": 0,
+          "mean": 0.25,
+          "a0": 4.5,
+          "b0": 13.5,
+          "concentration": 18
+        },
+        "studyDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.15,
+          "a0": 2.4,
+          "b0": 13.6,
+          "concentration": 16
+        },
+        "perCycleDropoutHazard": {
+          "q3wMean": 0.03,
+          "q4wMean": 0.0398
+        },
+        "aeShareOfDropoutBeta": {
+          "studyCount": 0,
+          "mean": 0.24,
+          "a0": 2.88,
+          "b0": 9.12,
+          "concentration": 12
+        }
+      }
+    }
+  }
+}
