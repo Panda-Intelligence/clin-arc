@@ -1,0 +1,992 @@
+{
+  "schemaVersion": "1.0.0",
+  "benchmarkId": "CLINARC-FORECAST-R11-ROLLING-BACKTEST",
+  "generatedAtIso": "2026-12-10",
+  "decontamination": {
+    "priorArtifactPath": "/Users/isaac/workspace/AI/clin-arc/data/clinarc-priors/clinical-forecast-priors-eval.json",
+    "priorArtifactSha256": "db46f0be5262654d31f7f62d2a67c54eedbe82a01ff56e45b807082328128958",
+    "priorAntiLeakageCutoffYear": 2024,
+    "minHoldoutYear": 2025,
+    "disjointTrainCheckedCount": 590,
+    "zeroTrainHoldoutOverlapVerified": true,
+    "valCalibrationAudit": null,
+    "holdoutSourceManifest": [
+      {
+        "path": "/Users/isaac/workspace/AI/clin-arc/data/clinarc-corpus/track-a-ctgov-json/val.jsonl",
+        "sha256": "68f82fa83d7aa519d3a56a15cfab4d516ff3a5c216311bdb9791bce4315a1928",
+        "acceptedHoldoutTrials": 51,
+        "skippedStats": {
+          "estimated_not_actual": 203,
+          "non_interventional": 63,
+          "before_holdout_year": 14,
+          "invalid_enrollment": 3,
+          "terminated_or_withdrawn": 6,
+          "invalid_duration": 1
+        }
+      },
+      {
+        "path": "/Users/isaac/workspace/AI/clin-arc/data/clinarc-corpus/track-a-ctgov-json/blind-test.jsonl",
+        "sha256": "371a6ee7cc3418a7ef4f2f5ea1d7793fc4a2b2e4520961890de39133820667bc",
+        "acceptedHoldoutTrials": 87,
+        "skippedStats": {
+          "estimated_not_actual": 625,
+          "non_interventional": 179,
+          "invalid_duration": 29,
+          "before_holdout_year": 34,
+          "terminated_or_withdrawn": 6,
+          "invalid_enrollment": 2
+        }
+      }
+    ]
+  },
+  "cohortSummary": {
+    "totalUniqueHoldoutTrials": 138,
+    "totalEvaluatedTrialSlices": 371,
+    "multiSiteEvaluatedSlices": 92,
+    "cutWeeks": [
+      8,
+      16,
+      24,
+      36
+    ],
+    "numMonteCarloTrajectories": 400,
+    "intervalDispersionScale": 1
+  },
+  "r11QualityGates": {
+    "verdict": "PASS",
+    "checks": {
+      "minHoldoutTrialsAtLeast50": true,
+      "beatsNaiveMedAeByAtLeast25Pct": true,
+      "beatsNaiveWapeAndCrpsByAtLeast25Pct": true,
+      "beatsHomogeneousEbOnMedAeAndCrps": true,
+      "centralP10ToP90CoverageIn74To86Band": true,
+      "upperP90OneSidedCoverageIn86To94Band": true
+    }
+  },
+  "pooledComparison": {
+    "medAeReductionVsNaivePct": 16.06,
+    "medAeReductionVsHomogeneousPct": 44.82,
+    "crpsReductionVsNaivePct": 58.95,
+    "models": {
+      "NAIVE_LINEAR_EXTRAPOLATION": {
+        "sampleCount": 371,
+        "medianAbsErrorWeeks": 4.042,
+        "meanAbsErrorWeeks": 25.48,
+        "wapePct": 60.43,
+        "horizon12wMaeSubjects": 8.73,
+        "horizon12wWapePct": 10.43,
+        "p10ToP90Central80Coverage": 0.6199,
+        "p10ToP90Central80Wilson95": {
+          "lower": 0.5696,
+          "upper": 0.6679
+        },
+        "p90UpperOneSidedCoverage": 0.8733,
+        "p90UpperWilson95": {
+          "lower": 0.8356,
+          "upper": 0.9034
+        },
+        "quantileReliabilityCurve": {
+          "p10": 0.2534,
+          "p25": 0.4798,
+          "p50": 0.6577,
+          "p75": 0.814,
+          "p90": 0.8733
+        },
+        "quantileCalibrationEce": 0.1263,
+        "crpsWeeks": 17.324,
+        "meanPinballLossWeeks": 7.416,
+        "meanIntervalWidthP10P90Weeks": 40.214,
+        "winklerScore80Weeks": 95.078
+      },
+      "HOMOGENEOUS_L0_POISSON_GAMMA": {
+        "sampleCount": 371,
+        "medianAbsErrorWeeks": 6.149,
+        "meanAbsErrorWeeks": 27.604,
+        "wapePct": 65.46,
+        "horizon12wMaeSubjects": 10.13,
+        "horizon12wWapePct": 12.09,
+        "p10ToP90Central80Coverage": 0.4717,
+        "p10ToP90Central80Wilson95": {
+          "lower": 0.4215,
+          "upper": 0.5225
+        },
+        "p90UpperOneSidedCoverage": 0.965,
+        "p90UpperWilson95": {
+          "lower": 0.941,
+          "upper": 0.9794
+        },
+        "quantileReliabilityCurve": {
+          "p10": 0.4933,
+          "p25": 0.655,
+          "p50": 0.8221,
+          "p75": 0.9218,
+          "p90": 0.965
+        },
+        "quantileCalibrationEce": 0.2714,
+        "crpsWeeks": 21.331,
+        "meanPinballLossWeeks": 9.742,
+        "meanIntervalWidthP10P90Weeks": 43.584,
+        "winklerScore80Weeks": 154.248
+      },
+      "CLINARC_HIERARCHICAL_EB_STATE_MACHINE": {
+        "sampleCount": 371,
+        "medianAbsErrorWeeks": 3.393,
+        "meanAbsErrorWeeks": 10.454,
+        "wapePct": 24.79,
+        "horizon12wMaeSubjects": 4.82,
+        "horizon12wWapePct": 5.76,
+        "p10ToP90Central80Coverage": 0.8194,
+        "p10ToP90Central80Wilson95": {
+          "lower": 0.7771,
+          "upper": 0.8552
+        },
+        "p90UpperOneSidedCoverage": 0.9326,
+        "p90UpperWilson95": {
+          "lower": 0.9024,
+          "upper": 0.9539
+        },
+        "quantileReliabilityCurve": {
+          "p10": 0.1132,
+          "p25": 0.3127,
+          "p50": 0.5849,
+          "p75": 0.8221,
+          "p90": 0.9326
+        },
+        "quantileCalibrationEce": 0.0531,
+        "crpsWeeks": 7.112,
+        "meanPinballLossWeeks": 3.152,
+        "meanIntervalWidthP10P90Weeks": 33.22,
+        "winklerScore80Weeks": 42.293
+      }
+    }
+  },
+  "multiSiteComparison": {
+    "sliceCount": 92,
+    "medAeReductionVsNaivePct": 70.06,
+    "crpsReductionVsNaivePct": 77.95,
+    "models": {
+      "NAIVE_LINEAR_EXTRAPOLATION": {
+        "sampleCount": 92,
+        "medianAbsErrorWeeks": 21.213,
+        "meanAbsErrorWeeks": 69.459,
+        "wapePct": 124.8,
+        "horizon12wMaeSubjects": 22.09,
+        "horizon12wWapePct": 21.56,
+        "p10ToP90Central80Coverage": 0.413,
+        "p10ToP90Central80Wilson95": {
+          "lower": 0.3179,
+          "upper": 0.5152
+        },
+        "p90UpperOneSidedCoverage": 0.9674,
+        "p90UpperWilson95": {
+          "lower": 0.9085,
+          "upper": 0.9888
+        },
+        "quantileReliabilityCurve": {
+          "p10": 0.5543,
+          "p25": 0.7609,
+          "p50": 0.8478,
+          "p75": 0.9457,
+          "p90": 0.9674
+        },
+        "quantileCalibrationEce": 0.3152,
+        "crpsWeeks": 48.366,
+        "meanPinballLossWeeks": 21.023,
+        "meanIntervalWidthP10P90Weeks": 87.334,
+        "winklerScore80Weeks": 283.404
+      },
+      "HOMOGENEOUS_L0_POISSON_GAMMA": {
+        "sampleCount": 92,
+        "medianAbsErrorWeeks": 18.351,
+        "meanAbsErrorWeeks": 68.291,
+        "wapePct": 122.71,
+        "horizon12wMaeSubjects": 22.59,
+        "horizon12wWapePct": 22.05,
+        "p10ToP90Central80Coverage": 0.2935,
+        "p10ToP90Central80Wilson95": {
+          "lower": 0.2102,
+          "upper": 0.3933
+        },
+        "p90UpperOneSidedCoverage": 0.9674,
+        "p90UpperWilson95": {
+          "lower": 0.9085,
+          "upper": 0.9888
+        },
+        "quantileReliabilityCurve": {
+          "p10": 0.6739,
+          "p25": 0.7826,
+          "p50": 0.8696,
+          "p75": 0.9674,
+          "p90": 0.9674
+        },
+        "quantileCalibrationEce": 0.3522,
+        "crpsWeeks": 54.003,
+        "meanPinballLossWeeks": 25.236,
+        "meanIntervalWidthP10P90Weeks": 81.797,
+        "winklerScore80Weeks": 415.623
+      },
+      "CLINARC_HIERARCHICAL_EB_STATE_MACHINE": {
+        "sampleCount": 92,
+        "medianAbsErrorWeeks": 6.351,
+        "meanAbsErrorWeeks": 16.185,
+        "wapePct": 29.08,
+        "horizon12wMaeSubjects": 7.96,
+        "horizon12wWapePct": 7.77,
+        "p10ToP90Central80Coverage": 0.8043,
+        "p10ToP90Central80Wilson95": {
+          "lower": 0.7118,
+          "upper": 0.8725
+        },
+        "p90UpperOneSidedCoverage": 0.8913,
+        "p90UpperWilson95": {
+          "lower": 0.8114,
+          "upper": 0.9399
+        },
+        "quantileReliabilityCurve": {
+          "p10": 0.087,
+          "p25": 0.3261,
+          "p50": 0.5435,
+          "p75": 0.7717,
+          "p90": 0.8913
+        },
+        "quantileCalibrationEce": 0.0326,
+        "crpsWeeks": 10.665,
+        "meanPinballLossWeeks": 4.703,
+        "meanIntervalWidthP10P90Weeks": 54.348,
+        "winklerScore80Weeks": 60.159
+      }
+    }
+  },
+  "rollingSlices": {
+    "W8": {
+      "cutWeek": 8,
+      "activeHoldoutTrials": 138,
+      "medAeReductionVsNaivePct": 22.38,
+      "medAeReductionVsHomogeneousPct": 63.11,
+      "crpsReductionVsNaivePct": 61.01,
+      "models": {
+        "NAIVE_LINEAR_EXTRAPOLATION": {
+          "sampleCount": 138,
+          "medianAbsErrorWeeks": 4.509,
+          "meanAbsErrorWeeks": 40.689,
+          "wapePct": 118.74,
+          "horizon12wMaeSubjects": 9.96,
+          "horizon12wWapePct": 15.25,
+          "p10ToP90Central80Coverage": 0.6957,
+          "p10ToP90Central80Wilson95": {
+            "lower": 0.6144,
+            "upper": 0.7663
+          },
+          "p90UpperOneSidedCoverage": 0.8768,
+          "p90UpperWilson95": {
+            "lower": 0.8116,
+            "upper": 0.9216
+          },
+          "quantileReliabilityCurve": {
+            "p10": 0.1812,
+            "p25": 0.4493,
+            "p50": 0.6957,
+            "p75": 0.8116,
+            "p90": 0.8768
+          },
+          "quantileCalibrationEce": 0.1122,
+          "crpsWeeks": 27.204,
+          "meanPinballLossWeeks": 11.288,
+          "meanIntervalWidthP10P90Weeks": 59.866,
+          "winklerScore80Weeks": 135.189
+        },
+        "HOMOGENEOUS_L0_POISSON_GAMMA": {
+          "sampleCount": 138,
+          "medianAbsErrorWeeks": 9.488,
+          "meanAbsErrorWeeks": 45.821,
+          "wapePct": 133.71,
+          "horizon12wMaeSubjects": 12.49,
+          "horizon12wWapePct": 19.13,
+          "p10ToP90Central80Coverage": 0.3623,
+          "p10ToP90Central80Wilson95": {
+            "lower": 0.2869,
+            "upper": 0.4452
+          },
+          "p90UpperOneSidedCoverage": 0.9783,
+          "p90UpperWilson95": {
+            "lower": 0.938,
+            "upper": 0.9926
+          },
+          "quantileReliabilityCurve": {
+            "p10": 0.6159,
+            "p25": 0.7536,
+            "p50": 0.8986,
+            "p75": 0.9565,
+            "p90": 0.9783
+          },
+          "quantileCalibrationEce": 0.3406,
+          "crpsWeeks": 35.656,
+          "meanPinballLossWeeks": 16.281,
+          "meanIntervalWidthP10P90Weeks": 59.141,
+          "winklerScore80Weeks": 259.339
+        },
+        "CLINARC_HIERARCHICAL_EB_STATE_MACHINE": {
+          "sampleCount": 138,
+          "medianAbsErrorWeeks": 3.5,
+          "meanAbsErrorWeeks": 15.952,
+          "wapePct": 46.55,
+          "horizon12wMaeSubjects": 5.81,
+          "horizon12wWapePct": 8.9,
+          "p10ToP90Central80Coverage": 0.8333,
+          "p10ToP90Central80Wilson95": {
+            "lower": 0.7623,
+            "upper": 0.8863
+          },
+          "p90UpperOneSidedCoverage": 0.9348,
+          "p90UpperWilson95": {
+            "lower": 0.8807,
+            "upper": 0.9653
+          },
+          "quantileReliabilityCurve": {
+            "p10": 0.1014,
+            "p25": 0.2754,
+            "p50": 0.5725,
+            "p75": 0.8188,
+            "p90": 0.9348
+          },
+          "quantileCalibrationEce": 0.0406,
+          "crpsWeeks": 10.608,
+          "meanPinballLossWeeks": 4.659,
+          "meanIntervalWidthP10P90Weeks": 43.259,
+          "winklerScore80Weeks": 60.017
+        }
+      }
+    },
+    "W16": {
+      "cutWeek": 16,
+      "activeHoldoutTrials": 107,
+      "medAeReductionVsNaivePct": -3.79,
+      "medAeReductionVsHomogeneousPct": 28.57,
+      "crpsReductionVsNaivePct": 60.56,
+      "models": {
+        "NAIVE_LINEAR_EXTRAPOLATION": {
+          "sampleCount": 107,
+          "medianAbsErrorWeeks": 3.638,
+          "meanAbsErrorWeeks": 22.701,
+          "wapePct": 56.15,
+          "horizon12wMaeSubjects": 8.61,
+          "horizon12wWapePct": 11.11,
+          "p10ToP90Central80Coverage": 0.5981,
+          "p10ToP90Central80Wilson95": {
+            "lower": 0.5034,
+            "upper": 0.6861
+          },
+          "p90UpperOneSidedCoverage": 0.8318,
+          "p90UpperWilson95": {
+            "lower": 0.7497,
+            "upper": 0.8909
+          },
+          "quantileReliabilityCurve": {
+            "p10": 0.2336,
+            "p25": 0.4393,
+            "p50": 0.5794,
+            "p75": 0.7757,
+            "p90": 0.8318
+          },
+          "quantileCalibrationEce": 0.0992,
+          "crpsWeeks": 15.638,
+          "meanPinballLossWeeks": 6.978,
+          "meanIntervalWidthP10P90Weeks": 37.029,
+          "winklerScore80Weeks": 95.822
+        },
+        "HOMOGENEOUS_L0_POISSON_GAMMA": {
+          "sampleCount": 107,
+          "medianAbsErrorWeeks": 5.286,
+          "meanAbsErrorWeeks": 22.848,
+          "wapePct": 56.52,
+          "horizon12wMaeSubjects": 9.86,
+          "horizon12wWapePct": 12.72,
+          "p10ToP90Central80Coverage": 0.5327,
+          "p10ToP90Central80Wilson95": {
+            "lower": 0.4387,
+            "upper": 0.6245
+          },
+          "p90UpperOneSidedCoverage": 0.9439,
+          "p90UpperWilson95": {
+            "lower": 0.883,
+            "upper": 0.974
+          },
+          "quantileReliabilityCurve": {
+            "p10": 0.4112,
+            "p25": 0.5794,
+            "p50": 0.757,
+            "p75": 0.8692,
+            "p90": 0.9439
+          },
+          "quantileCalibrationEce": 0.2121,
+          "crpsWeeks": 17.616,
+          "meanPinballLossWeeks": 8.081,
+          "meanIntervalWidthP10P90Weeks": 43.201,
+          "winklerScore80Weeks": 128.2
+        },
+        "CLINARC_HIERARCHICAL_EB_STATE_MACHINE": {
+          "sampleCount": 107,
+          "medianAbsErrorWeeks": 3.776,
+          "meanAbsErrorWeeks": 8.816,
+          "wapePct": 21.81,
+          "horizon12wMaeSubjects": 4.21,
+          "horizon12wWapePct": 5.44,
+          "p10ToP90Central80Coverage": 0.7944,
+          "p10ToP90Central80Wilson95": {
+            "lower": 0.7083,
+            "upper": 0.8601
+          },
+          "p90UpperOneSidedCoverage": 0.8972,
+          "p90UpperWilson95": {
+            "lower": 0.8252,
+            "upper": 0.9416
+          },
+          "quantileReliabilityCurve": {
+            "p10": 0.1028,
+            "p25": 0.3084,
+            "p50": 0.5607,
+            "p75": 0.757,
+            "p90": 0.8972
+          },
+          "quantileCalibrationEce": 0.0263,
+          "crpsWeeks": 6.168,
+          "meanPinballLossWeeks": 2.722,
+          "meanIntervalWidthP10P90Weeks": 31.922,
+          "winklerScore80Weeks": 37.587
+        }
+      }
+    },
+    "W24": {
+      "cutWeek": 24,
+      "activeHoldoutTrials": 77,
+      "medAeReductionVsNaivePct": 39.37,
+      "medAeReductionVsHomogeneousPct": 39,
+      "crpsReductionVsNaivePct": 52.53,
+      "models": {
+        "NAIVE_LINEAR_EXTRAPOLATION": {
+          "sampleCount": 77,
+          "medianAbsErrorWeeks": 4.618,
+          "meanAbsErrorWeeks": 13.256,
+          "wapePct": 27.47,
+          "horizon12wMaeSubjects": 8.4,
+          "horizon12wWapePct": 9.04,
+          "p10ToP90Central80Coverage": 0.5455,
+          "p10ToP90Central80Wilson95": {
+            "lower": 0.4347,
+            "upper": 0.6519
+          },
+          "p90UpperOneSidedCoverage": 0.8831,
+          "p90UpperWilson95": {
+            "lower": 0.7925,
+            "upper": 0.9373
+          },
+          "quantileReliabilityCurve": {
+            "p10": 0.3377,
+            "p25": 0.5455,
+            "p50": 0.6623,
+            "p75": 0.8182,
+            "p90": 0.8831
+          },
+          "quantileCalibrationEce": 0.1561,
+          "crpsWeeks": 9.371,
+          "meanPinballLossWeeks": 4.163,
+          "meanIntervalWidthP10P90Weeks": 24.857,
+          "winklerScore80Weeks": 58.596
+        },
+        "HOMOGENEOUS_L0_POISSON_GAMMA": {
+          "sampleCount": 77,
+          "medianAbsErrorWeeks": 4.59,
+          "meanAbsErrorWeeks": 13.859,
+          "wapePct": 28.72,
+          "horizon12wMaeSubjects": 8.52,
+          "horizon12wWapePct": 9.17,
+          "p10ToP90Central80Coverage": 0.5065,
+          "p10ToP90Central80Wilson95": {
+            "lower": 0.3972,
+            "upper": 0.6152
+          },
+          "p90UpperOneSidedCoverage": 0.9481,
+          "p90UpperWilson95": {
+            "lower": 0.8739,
+            "upper": 0.9796
+          },
+          "quantileReliabilityCurve": {
+            "p10": 0.4416,
+            "p25": 0.5974,
+            "p50": 0.8182,
+            "p75": 0.9221,
+            "p90": 0.9481
+          },
+          "quantileCalibrationEce": 0.2455,
+          "crpsWeeks": 10.475,
+          "meanPinballLossWeeks": 4.74,
+          "meanIntervalWidthP10P90Weeks": 30.751,
+          "winklerScore80Weeks": 72.889
+        },
+        "CLINARC_HIERARCHICAL_EB_STATE_MACHINE": {
+          "sampleCount": 77,
+          "medianAbsErrorWeeks": 2.8,
+          "meanAbsErrorWeeks": 6.381,
+          "wapePct": 13.23,
+          "horizon12wMaeSubjects": 4.92,
+          "horizon12wWapePct": 5.29,
+          "p10ToP90Central80Coverage": 0.8571,
+          "p10ToP90Central80Wilson95": {
+            "lower": 0.762,
+            "upper": 0.9183
+          },
+          "p90UpperOneSidedCoverage": 0.961,
+          "p90UpperWilson95": {
+            "lower": 0.8916,
+            "upper": 0.9867
+          },
+          "quantileReliabilityCurve": {
+            "p10": 0.1039,
+            "p25": 0.3766,
+            "p50": 0.6234,
+            "p75": 0.8701,
+            "p90": 0.961
+          },
+          "quantileCalibrationEce": 0.087,
+          "crpsWeeks": 4.448,
+          "meanPinballLossWeeks": 2.048,
+          "meanIntervalWidthP10P90Weeks": 25.635,
+          "winklerScore80Weeks": 29.537
+        }
+      }
+    },
+    "W36": {
+      "cutWeek": 36,
+      "activeHoldoutTrials": 49,
+      "medAeReductionVsNaivePct": 26.62,
+      "medAeReductionVsHomogeneousPct": 13.81,
+      "crpsReductionVsNaivePct": 38.12,
+      "models": {
+        "NAIVE_LINEAR_EXTRAPOLATION": {
+          "sampleCount": 49,
+          "medianAbsErrorWeeks": 4.219,
+          "meanAbsErrorWeeks": 7.925,
+          "wapePct": 13.51,
+          "horizon12wMaeSubjects": 6.09,
+          "horizon12wWapePct": 4.51,
+          "p10ToP90Central80Coverage": 0.5714,
+          "p10ToP90Central80Wilson95": {
+            "lower": 0.4327,
+            "upper": 0.6998
+          },
+          "p90UpperOneSidedCoverage": 0.9388,
+          "p90UpperWilson95": {
+            "lower": 0.8348,
+            "upper": 0.979
+          },
+          "quantileReliabilityCurve": {
+            "p10": 0.3673,
+            "p25": 0.551,
+            "p50": 0.7143,
+            "p75": 0.898,
+            "p90": 0.9388
+          },
+          "quantileCalibrationEce": 0.1939,
+          "crpsWeeks": 5.677,
+          "meanPinballLossWeeks": 2.581,
+          "meanIntervalWidthP10P90Weeks": 15.959,
+          "winklerScore80Weeks": 37.816
+        },
+        "HOMOGENEOUS_L0_POISSON_GAMMA": {
+          "sampleCount": 49,
+          "medianAbsErrorWeeks": 3.592,
+          "meanAbsErrorWeeks": 8.285,
+          "wapePct": 14.12,
+          "horizon12wMaeSubjects": 6.58,
+          "horizon12wWapePct": 4.87,
+          "p10ToP90Central80Coverage": 0.5918,
+          "p10ToP90Central80Wilson95": {
+            "lower": 0.4525,
+            "upper": 0.7178
+          },
+          "p90UpperOneSidedCoverage": 1,
+          "p90UpperWilson95": {
+            "lower": 0.9273,
+            "upper": 1
+          },
+          "quantileReliabilityCurve": {
+            "p10": 0.4082,
+            "p25": 0.6327,
+            "p50": 0.7551,
+            "p75": 0.9388,
+            "p90": 1
+          },
+          "quantileCalibrationEce": 0.247,
+          "crpsWeeks": 6.159,
+          "meanPinballLossWeeks": 2.814,
+          "meanIntervalWidthP10P90Weeks": 20.772,
+          "winklerScore80Weeks": 43.004
+        },
+        "CLINARC_HIERARCHICAL_EB_STATE_MACHINE": {
+          "sampleCount": 49,
+          "medianAbsErrorWeeks": 3.096,
+          "meanAbsErrorWeeks": 4.95,
+          "wapePct": 8.44,
+          "horizon12wMaeSubjects": 3.23,
+          "horizon12wWapePct": 2.39,
+          "p10ToP90Central80Coverage": 0.7755,
+          "p10ToP90Central80Wilson95": {
+            "lower": 0.6412,
+            "upper": 0.8698
+          },
+          "p90UpperOneSidedCoverage": 0.9592,
+          "p90UpperWilson95": {
+            "lower": 0.8629,
+            "upper": 0.9887
+          },
+          "quantileReliabilityCurve": {
+            "p10": 0.1837,
+            "p25": 0.3265,
+            "p50": 0.6122,
+            "p75": 0.898,
+            "p90": 0.9592
+          },
+          "quantileCalibrationEce": 0.0959,
+          "crpsWeeks": 3.513,
+          "meanPinballLossWeeks": 1.582,
+          "meanIntervalWidthP10P90Weeks": 19.7,
+          "winklerScore80Weeks": 22.696
+        }
+      }
+    }
+  },
+  "clinarcByTherapeuticArea": {
+    "OTHER": {
+      "sampleCount": 260,
+      "medianAbsErrorWeeks": 3.375,
+      "meanAbsErrorWeeks": 8.102,
+      "wapePct": 19.88,
+      "horizon12wMaeSubjects": 4.39,
+      "horizon12wWapePct": 5.82,
+      "p10ToP90Central80Coverage": 0.8231,
+      "p10ToP90Central80Wilson95": {
+        "lower": 0.7721,
+        "upper": 0.8647
+      },
+      "p90UpperOneSidedCoverage": 0.9308,
+      "p90UpperWilson95": {
+        "lower": 0.8932,
+        "upper": 0.9558
+      },
+      "quantileReliabilityCurve": {
+        "p10": 0.1077,
+        "p25": 0.3038,
+        "p50": 0.5808,
+        "p75": 0.8192,
+        "p90": 0.9308
+      },
+      "quantileCalibrationEce": 0.0485,
+      "crpsWeeks": 5.566,
+      "meanPinballLossWeeks": 2.505,
+      "meanIntervalWidthP10P90Weeks": 29.605,
+      "winklerScore80Weeks": 34.631
+    },
+    "CNS_NEUROLOGY": {
+      "sampleCount": 43,
+      "medianAbsErrorWeeks": 2.953,
+      "meanAbsErrorWeeks": 4.393,
+      "wapePct": 13.72,
+      "horizon12wMaeSubjects": 4.01,
+      "horizon12wWapePct": 4.03,
+      "p10ToP90Central80Coverage": 0.8372,
+      "p10ToP90Central80Wilson95": {
+        "lower": 0.7003,
+        "upper": 0.9188
+      },
+      "p90UpperOneSidedCoverage": 0.9535,
+      "p90UpperWilson95": {
+        "lower": 0.8454,
+        "upper": 0.9872
+      },
+      "quantileReliabilityCurve": {
+        "p10": 0.1163,
+        "p25": 0.3256,
+        "p50": 0.5349,
+        "p75": 0.7907,
+        "p90": 0.9535
+      },
+      "quantileCalibrationEce": 0.0442,
+      "crpsWeeks": 3.043,
+      "meanPinballLossWeeks": 1.348,
+      "meanIntervalWidthP10P90Weeks": 16.008,
+      "winklerScore80Weeks": 18.487
+    },
+    "CARDIOMETABOLIC": {
+      "sampleCount": 22,
+      "medianAbsErrorWeeks": 5.092,
+      "meanAbsErrorWeeks": 9.88,
+      "wapePct": 17.88,
+      "horizon12wMaeSubjects": 10.36,
+      "horizon12wWapePct": 8.81,
+      "p10ToP90Central80Coverage": 0.8182,
+      "p10ToP90Central80Wilson95": {
+        "lower": 0.6148,
+        "upper": 0.9269
+      },
+      "p90UpperOneSidedCoverage": 0.9091,
+      "p90UpperWilson95": {
+        "lower": 0.7219,
+        "upper": 0.9747
+      },
+      "quantileReliabilityCurve": {
+        "p10": 0.0909,
+        "p25": 0.3182,
+        "p50": 0.5455,
+        "p75": 0.8636,
+        "p90": 0.9091
+      },
+      "quantileCalibrationEce": 0.0491,
+      "crpsWeeks": 7.043,
+      "meanPinballLossWeeks": 3.264,
+      "meanIntervalWidthP10P90Weeks": 41.815,
+      "winklerScore80Weeks": 48.513
+    },
+    "INFECTIOUS_VACCINE": {
+      "sampleCount": 18,
+      "medianAbsErrorWeeks": 3.753,
+      "meanAbsErrorWeeks": 4.922,
+      "wapePct": 9.59,
+      "horizon12wMaeSubjects": 10,
+      "horizon12wWapePct": 4.92,
+      "p10ToP90Central80Coverage": 0.7778,
+      "p10ToP90Central80Wilson95": {
+        "lower": 0.5479,
+        "upper": 0.91
+      },
+      "p90UpperOneSidedCoverage": 0.8333,
+      "p90UpperWilson95": {
+        "lower": 0.6078,
+        "upper": 0.9416
+      },
+      "quantileReliabilityCurve": {
+        "p10": 0.0556,
+        "p25": 0.1111,
+        "p50": 0.4444,
+        "p75": 0.6667,
+        "p90": 0.8333
+      },
+      "quantileCalibrationEce": 0.0778,
+      "crpsWeeks": 3.407,
+      "meanPinballLossWeeks": 1.621,
+      "meanIntervalWidthP10P90Weeks": 17.524,
+      "winklerScore80Weeks": 24.023
+    },
+    "ONCOLOGY_SOLID": {
+      "sampleCount": 14,
+      "medianAbsErrorWeeks": 10.083,
+      "meanAbsErrorWeeks": 54.626,
+      "wapePct": 87.98,
+      "horizon12wMaeSubjects": 3,
+      "horizon12wWapePct": 7.97,
+      "p10ToP90Central80Coverage": 0.8571,
+      "p10ToP90Central80Wilson95": {
+        "lower": 0.6006,
+        "upper": 0.9599
+      },
+      "p90UpperOneSidedCoverage": 1,
+      "p90UpperWilson95": {
+        "lower": 0.7847,
+        "upper": 1
+      },
+      "quantileReliabilityCurve": {
+        "p10": 0.1429,
+        "p25": 0.5714,
+        "p50": 0.7857,
+        "p75": 0.9286,
+        "p90": 1
+      },
+      "quantileCalibrationEce": 0.1857,
+      "crpsWeeks": 34.774,
+      "meanPinballLossWeeks": 14.54,
+      "meanIntervalWidthP10P90Weeks": 122.321,
+      "winklerScore80Weeks": 163.066
+    },
+    "ONCOLOGY_HEME": {
+      "sampleCount": 8,
+      "medianAbsErrorWeeks": 16.232,
+      "meanAbsErrorWeeks": 61.811,
+      "wapePct": 94.47,
+      "horizon12wMaeSubjects": 1.5,
+      "horizon12wWapePct": 15.19,
+      "p10ToP90Central80Coverage": 0.625,
+      "p10ToP90Central80Wilson95": {
+        "lower": 0.3057,
+        "upper": 0.8632
+      },
+      "p90UpperOneSidedCoverage": 1,
+      "p90UpperWilson95": {
+        "lower": 0.6756,
+        "upper": 1
+      },
+      "quantileReliabilityCurve": {
+        "p10": 0.375,
+        "p25": 0.5,
+        "p50": 1,
+        "p75": 1,
+        "p90": 1
+      },
+      "quantileCalibrationEce": 0.275,
+      "crpsWeeks": 43.166,
+      "meanPinballLossWeeks": 18.793,
+      "meanIntervalWidthP10P90Weeks": 115.155,
+      "winklerScore80Weeks": 254.728
+    },
+    "RESPIRATORY": {
+      "sampleCount": 3,
+      "medianAbsErrorWeeks": 5.714,
+      "meanAbsErrorWeeks": 4.628,
+      "wapePct": 17.61,
+      "horizon12wMaeSubjects": 3.33,
+      "horizon12wWapePct": 7.52,
+      "p10ToP90Central80Coverage": 0.6667,
+      "p10ToP90Central80Wilson95": {
+        "lower": 0.2077,
+        "upper": 0.9385
+      },
+      "p90UpperOneSidedCoverage": 1,
+      "p90UpperWilson95": {
+        "lower": 0.4385,
+        "upper": 1
+      },
+      "quantileReliabilityCurve": {
+        "p10": 0.3333,
+        "p25": 0.6667,
+        "p50": 0.6667,
+        "p75": 1,
+        "p90": 1
+      },
+      "quantileCalibrationEce": 0.2333,
+      "crpsWeeks": 3.013,
+      "meanPinballLossWeeks": 1.255,
+      "meanIntervalWidthP10P90Weeks": 14.05,
+      "winklerScore80Weeks": 14.515
+    },
+    "IMMUNOLOGY_AUTOIMMUNE": {
+      "sampleCount": 3,
+      "medianAbsErrorWeeks": 1.303,
+      "meanAbsErrorWeeks": 1.327,
+      "wapePct": 6.51,
+      "horizon12wMaeSubjects": 1.33,
+      "horizon12wWapePct": 2.15,
+      "p10ToP90Central80Coverage": 1,
+      "p10ToP90Central80Wilson95": {
+        "lower": 0.4385,
+        "upper": 1
+      },
+      "p90UpperOneSidedCoverage": 1,
+      "p90UpperWilson95": {
+        "lower": 0.4385,
+        "upper": 1
+      },
+      "quantileReliabilityCurve": {
+        "p10": 0,
+        "p25": 0,
+        "p50": 0.6667,
+        "p75": 1,
+        "p90": 1
+      },
+      "quantileCalibrationEce": 0.1733,
+      "crpsWeeks": 1.033,
+      "meanPinballLossWeeks": 0.529,
+      "meanIntervalWidthP10P90Weeks": 9.235,
+      "winklerScore80Weeks": 9.235
+    }
+  },
+  "clinarcByPriorMatchLevel": {
+    "L1_TA": {
+      "sampleCount": 8,
+      "medianAbsErrorWeeks": 3.268,
+      "meanAbsErrorWeeks": 5.747,
+      "wapePct": 10.06,
+      "horizon12wMaeSubjects": 7.56,
+      "horizon12wWapePct": 4.44,
+      "p10ToP90Central80Coverage": 0.75,
+      "p10ToP90Central80Wilson95": {
+        "lower": 0.4093,
+        "upper": 0.9285
+      },
+      "p90UpperOneSidedCoverage": 0.75,
+      "p90UpperWilson95": {
+        "lower": 0.4093,
+        "upper": 0.9285
+      },
+      "quantileReliabilityCurve": {
+        "p10": 0,
+        "p25": 0,
+        "p50": 0.125,
+        "p75": 0.375,
+        "p90": 0.75
+      },
+      "quantileCalibrationEce": 0.25,
+      "crpsWeeks": 4.23,
+      "meanPinballLossWeeks": 2.007,
+      "meanIntervalWidthP10P90Weeks": 18.329,
+      "winklerScore80Weeks": 31.482
+    },
+    "L2_TA_PHASE": {
+      "sampleCount": 131,
+      "medianAbsErrorWeeks": 3.357,
+      "meanAbsErrorWeeks": 16.441,
+      "wapePct": 35.09,
+      "horizon12wMaeSubjects": 5.72,
+      "horizon12wWapePct": 6.37,
+      "p10ToP90Central80Coverage": 0.8092,
+      "p10ToP90Central80Wilson95": {
+        "lower": 0.7334,
+        "upper": 0.8673
+      },
+      "p90UpperOneSidedCoverage": 0.9313,
+      "p90UpperWilson95": {
+        "lower": 0.8746,
+        "upper": 0.9634
+      },
+      "quantileReliabilityCurve": {
+        "p10": 0.1221,
+        "p25": 0.3359,
+        "p50": 0.626,
+        "p75": 0.8626,
+        "p90": 0.9313
+      },
+      "quantileCalibrationEce": 0.0756,
+      "crpsWeeks": 10.812,
+      "meanPinballLossWeeks": 4.679,
+      "meanIntervalWidthP10P90Weeks": 42.505,
+      "winklerScore80Weeks": 58.172
+    },
+    "L3_FINE_STRATUM": {
+      "sampleCount": 232,
+      "medianAbsErrorWeeks": 3.411,
+      "meanAbsErrorWeeks": 7.236,
+      "wapePct": 18.55,
+      "horizon12wMaeSubjects": 4.22,
+      "horizon12wWapePct": 5.46,
+      "p10ToP90Central80Coverage": 0.8276,
+      "p10ToP90Central80Wilson95": {
+        "lower": 0.7737,
+        "upper": 0.8708
+      },
+      "p90UpperOneSidedCoverage": 0.9397,
+      "p90UpperWilson95": {
+        "lower": 0.9013,
+        "upper": 0.9637
+      },
+      "quantileReliabilityCurve": {
+        "p10": 0.1121,
+        "p25": 0.3103,
+        "p50": 0.5776,
+        "p75": 0.8147,
+        "p90": 0.9397
+      },
+      "quantileCalibrationEce": 0.0509,
+      "crpsWeeks": 5.122,
+      "meanPinballLossWeeks": 2.329,
+      "meanIntervalWidthP10P90Weeks": 28.491,
+      "winklerScore80Weeks": 33.699
+    }
+  }
+}
