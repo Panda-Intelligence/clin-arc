@@ -2,6 +2,7 @@ import type { AnchorQuoteEvidence } from '../../../shared/clinarc/fact-ir.ts'
 import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
+import { reviewSummaryLines, summarizeReviewOutcomes } from './review-summary.ts'
 
 // Master Plan v004 §3, §4.3, §6, §9.5:
 // Human Review State Machine + Durable Session Snapshot + Passphrase-Derived AES-256-GCM Bundle & Verifier
@@ -409,6 +410,8 @@ export class HumanReviewSessionOwner {
     const parseWarnings = this.#inputDigests.filter((d) => d.parseStatus !== 'PARSED_CLEAN')
     const totalElapsedMs = this.totalReviewElapsedMs
     const decidedCount = findingsList.filter((f) => f.disposition).length
+    const reviewSummary = summarizeReviewOutcomes(findingsList)
+    const summaryText = reviewSummaryLines(reviewSummary)
     const coverage = context.ruleCoverage ?? []
     const diagnostics = context.parseDiagnostics ?? []
     const md = (text: string): string => text.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
@@ -430,6 +433,20 @@ export class HumanReviewSessionOwner {
       `- 生成时间：${new Date().toISOString()} | 导出人：${actorAlias}`,
       `- 规则包：${context.rulePackVersion ?? '-'} (SHA-256 \`${(context.rulePackSha256 ?? '').slice(0, 16)}\`) | 应用版本：${context.appVersion ?? '-'}`,
       `- 已裁决 ${decidedCount}/${findingsList.length} 项 | 记录审阅时长：${formatDuration(totalElapsedMs)}`,
+      ``,
+      `## 审阅摘要`,
+      ``,
+      ...summaryText.overview.map((line) => `- ${line}`),
+      ``,
+      ...(summaryText.ruleRows.length === 0
+        ? []
+        : [
+            `| ${summaryText.ruleHeader.join(' | ')} |`,
+            `| ${summaryText.ruleHeader.map(() => '---').join(' | ')} |`,
+            ...summaryText.ruleRows.map((row) => `| ${row.join(' | ')} |`),
+            ``
+          ]),
+      `> ${summaryText.note}`,
       ``,
       `## 1. 解析覆盖率与盲区置顶警示`,
       ...(parseWarnings.length === 0
@@ -492,6 +509,7 @@ export class HumanReviewSessionOwner {
           findingCount: findingsList.length,
           totalElapsedMs
         },
+        reviewSummary,
         findings: findingsList,
         verifiableReviewEvents: this.#events
       },

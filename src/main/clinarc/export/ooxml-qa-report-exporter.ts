@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createZipArchive, escapeXml } from '../parser/ooxml-zip.ts'
+import { reviewSummaryLines, summarizeReviewOutcomes } from '../review/review-summary.ts'
 import {
   QA_REPORT_BANNER_ZH,
   formatDuration,
@@ -224,6 +225,8 @@ export function exportOoxmlQaReviewReports(options: {
   const blindSpots = options.inputDigests.filter((input) => input.parseStatus !== 'PARSED_CLEAN')
   const generatedAtIso = new Date().toISOString()
   const evidence = options.findings.flatMap(reportEvidence)
+  const reviewSummary = summarizeReviewOutcomes(options.findings)
+  const summaryText = reviewSummaryLines(reviewSummary)
   const coverageText =
     blindSpots.length === 0
       ? '全部输入文档解析状态为 PARSED_CLEAN；这不代表所有临床语义均已验证。'
@@ -243,6 +246,14 @@ export function exportOoxmlQaReviewReports(options: {
         text: `Decided ${decidedCount}/${options.findings.length} findings | Recorded review time: ${formatDuration(totalElapsedMs)}`
       },
       { text: evidenceNotice },
+      { heading: true, text: '审阅摘要' },
+      ...summaryText.overview.map((text) => ({ text })),
+      ...summaryText.ruleRows.map((row) => ({
+        text: row
+          .map((cell, i) => (i === 0 ? cell : `${summaryText.ruleHeader[i]} ${cell}`))
+          .join(' · ')
+      })),
+      { text: summaryText.note },
       { heading: true, text: '1. 解析覆盖率与盲区警示' },
       { text: coverageText },
       ...blindSpots.map((input) => ({
@@ -344,6 +355,41 @@ export function exportOoxmlQaReviewReports(options: {
       ])
     ],
     additionalSheets: [
+      {
+        sheetName: 'Review_Summary',
+        rows: [
+          ...summaryText.overview.map((line) => [line]),
+          [
+            'ConfirmedShare',
+            reviewSummary.confirmedShare === null
+              ? NOT_RECORDED
+              : reviewSummary.confirmedShare.toFixed(3)
+          ],
+          [
+            'MedianReviewSecondsPerDecidedFinding',
+            reviewSummary.medianReviewMsPerDecidedFinding === null
+              ? NOT_RECORDED
+              : String(Math.round(reviewSummary.medianReviewMsPerDecidedFinding / 1000))
+          ],
+          ...Object.entries(reviewSummary.dismissedByReason).map(([reason, n]) => [
+            `Dismissed.${reason}`,
+            String(n)
+          ]),
+          [],
+          [
+            'RuleID',
+            'Findings',
+            'Confirmed',
+            'VerifiedConsistent',
+            'Dismissed',
+            'Deferred',
+            'Pending'
+          ],
+          ...summaryText.ruleRows.map((row) => [...row]),
+          [],
+          [summaryText.note]
+        ]
+      },
       {
         sheetName: 'Evidence',
         rows: [

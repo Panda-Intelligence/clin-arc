@@ -23,8 +23,9 @@ documents never leave the device. All network traffic originates in the main pro
   and review time. Optional evidence bundles are encrypted with a passphrase-derived key (scrypt).
 - **Licensing** uses Ed25519-signed leases and rule packs. Release builds pin the public key at
   build time and never accept a key supplied by the server.
-- **Rule counters** are validated against a strict schema (rule ID, result type, rule-pack
-  version) before sending. Document text, quotes, file names and paths cannot pass.
+- **Rule counters** are validated against a strict schema (rule ID, result type or reviewer
+  decision type, rule-pack version) before sending. Decision counters carry the action and
+  structured reason code only. Document text, quotes, notes, file names and paths cannot pass.
 
 ClinArc is QA review support. It does not claim 21 CFR Part 11 certification and is not a medical
 device.

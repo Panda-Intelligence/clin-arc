@@ -128,6 +128,19 @@ export const CLINARC_REVIEW_REASON_CODES = {
 export type ClinArcReviewReasonCode =
   (typeof CLINARC_REVIEW_REASON_CODES)[ClinArcDispositionAction][number]
 
+/**
+ * Content-free decision outcomes sent as usage counters: the action alone, or `ACTION.REASON`.
+ * Bounded codes only, so a counter can never carry a note, quote or document text.
+ */
+export const CLINARC_DECISION_OUTCOME_CODES: readonly string[] = (
+  Object.entries(CLINARC_REVIEW_REASON_CODES) as Array<[string, readonly string[]]>
+).flatMap(([action, reasons]) => [action, ...reasons.map((reason) => `${action}.${reason}`)])
+
+export const decisionOutcomeCode = (
+  action: ClinArcDispositionAction,
+  reasonCode: string | undefined
+): string => (isReasonCodeAllowed(action, reasonCode) ? `${action}.${reasonCode}` : action)
+
 export const isReasonCodeAllowed = (
   action: ClinArcDispositionAction,
   code: string | undefined

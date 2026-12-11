@@ -233,7 +233,7 @@
     "Select instrument": "尺度を選択",
     "Selection or exclusion reason": "選択または除外の理由",
     "Selection rationale": "選定理由",
-    "Sends only rule IDs, result types and the rule pack version. Never document text, file names or quotes.": "ルール ID、結果の種類、ルールパックのバージョンのみを送信します。文書の本文、ファイル名、引用は送信しません。",
+    "Sends only rule IDs, result types, decision types and the rule pack version. Never document text, file names, quotes or notes.": "ルール ID、結果の種類、判断の種類、ルールパックのバージョンのみを送信します。文書の本文、ファイル名、引用、メモは送信しません。",
     "Set your reviewer name in Settings first.": "先に設定でレビュー担当者名を設定してください。",
     "Settings": "設定",
     "Share rule counters with the licensing server": "ルールのカウンターをライセンスサーバーと共有",

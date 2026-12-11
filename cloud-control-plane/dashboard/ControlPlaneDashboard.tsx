@@ -128,6 +128,9 @@ function telemetryStatusBadgeVariant(
       return 'warning'
     case 'INSUFFICIENT_EVIDENCE':
       return 'info'
+    default:
+      // Reviewer decision outcomes (DECISION_COUNTER).
+      return 'secondary'
   }
 }
 

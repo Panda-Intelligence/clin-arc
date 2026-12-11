@@ -3,6 +3,7 @@
 // Keep UI-free and Node-native-free so every process and worktree imports one canonical contract.
 
 import { z } from 'zod'
+import { CLINARC_DECISION_OUTCOME_CODES } from './ipc-contract.ts'
 
 export const CLINARC_PRODUCT_NAME = 'ClinArc' as const
 
@@ -197,6 +198,15 @@ export type LicenseLedgerEntry = z.infer<typeof LicenseLedgerEntrySchema>
 // Strict whitelist ONLY — zero document body, zero quotes, zero file paths, zero free-text!
 const BoundedCodeToken = z.string().regex(/^[A-Z0-9_.-]{1,64}$/)
 
+const RuleResultStatus = z.enum([
+  'OK',
+  'CONFLICT',
+  'NEEDS_HUMAN_VERIFICATION',
+  'INSUFFICIENT_EVIDENCE',
+  'PARSE_DEGRADED',
+  'PARSE_FAILED'
+])
+
 export const MinimalCloudEventPayloadSchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -204,20 +214,22 @@ export const MinimalCloudEventPayloadSchema = z
       'LICENSE_CHECK',
       'RULE_PACK_SYNC',
       'APP_UPDATE_CHECK',
-      'RULE_STATUS_COUNTER'
+      'RULE_STATUS_COUNTER',
+      'DECISION_COUNTER'
     ]),
     ruleId: BoundedCodeToken.optional(),
-    status: z.enum([
-      'OK',
-      'CONFLICT',
-      'NEEDS_HUMAN_VERIFICATION',
-      'INSUFFICIENT_EVIDENCE',
-      'PARSE_DEGRADED',
-      'PARSE_FAILED'
-    ]),
+    // A rule result, or for DECISION_COUNTER a decision outcome code (`ACTION` or `ACTION.REASON`).
+    status: z.string(),
     versionId: BoundedCodeToken
   })
   .strict()
+  .superRefine((event, ctx) => {
+    const ok =
+      event.eventType === 'DECISION_COUNTER'
+        ? event.ruleId !== undefined && CLINARC_DECISION_OUTCOME_CODES.includes(event.status)
+        : RuleResultStatus.safeParse(event.status).success
+    if (!ok) ctx.addIssue({ code: 'custom', path: ['status'], message: 'Invalid status' })
+  })
 export type MinimalCloudEventPayload = z.infer<typeof MinimalCloudEventPayloadSchema>
 
 // EDC Draft Specification & 3-Tier Plugin Verification (§3, §9.6)

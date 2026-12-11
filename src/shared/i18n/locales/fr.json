@@ -237,7 +237,7 @@
     "Select instrument": "Sélectionner l’instrument",
     "Selection or exclusion reason": "Motif de sélection ou d’exclusion",
     "Selection rationale": "Motif de sélection",
-    "Sends only rule IDs, result types and the rule pack version. Never document text, file names or quotes.": "N'envoie que les identifiants de règles, les types de résultat et la version du pack de règles. Jamais le texte des documents, les noms de fichiers ni les citations.",
+    "Sends only rule IDs, result types, decision types and the rule pack version. Never document text, file names, quotes or notes.": "N'envoie que les identifiants de règles, les types de résultat, les types de décision et la version du pack de règles. Jamais le texte des documents, les noms de fichiers, les citations ni les notes.",
     "Set your reviewer name in Settings first.": "Définissez d'abord votre nom de réviseur dans les Réglages.",
     "Settings": "Réglages",
     "Share rule counters with the licensing server": "Partager les compteurs de règles avec le serveur de licences",

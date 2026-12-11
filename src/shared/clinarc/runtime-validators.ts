@@ -1,6 +1,8 @@
 // Zero-dependency runtime contract & compliance validators for ClinArc (Master Plan v004).
 // Mirrors src/shared/clinarc/contracts.ts 1-to-1 and executes natively on Node v26 strip-types.
 
+import { CLINARC_DECISION_OUTCOME_CODES } from './ipc-contract.ts'
+
 export const CLINARC_PRODUCT_NAME = 'ClinArc' as const
 
 export const CLINARC_TERMINOLOGY = {
@@ -112,15 +114,14 @@ export function canEvaluateDocumentAsPass(parseStatus: ParseStatus): boolean {
 export interface MinimalCloudEventCandidate {
   readonly schemaVersion: 1
   readonly eventType:
-    'LICENSE_CHECK' | 'RULE_PACK_SYNC' | 'APP_UPDATE_CHECK' | 'RULE_STATUS_COUNTER'
+    | 'LICENSE_CHECK'
+    | 'RULE_PACK_SYNC'
+    | 'APP_UPDATE_CHECK'
+    | 'RULE_STATUS_COUNTER'
+    | 'DECISION_COUNTER'
   readonly ruleId?: string
-  readonly status:
-    | 'OK'
-    | 'CONFLICT'
-    | 'NEEDS_HUMAN_VERIFICATION'
-    | 'INSUFFICIENT_EVIDENCE'
-    | 'PARSE_DEGRADED'
-    | 'PARSE_FAILED'
+  /** A rule result, or for DECISION_COUNTER a decision outcome code (`ACTION` or `ACTION.REASON`). */
+  readonly status: string
   readonly versionId: string
 }
 
@@ -135,7 +136,8 @@ const ALLOWED_EVENT_TYPES = new Set([
   'LICENSE_CHECK',
   'RULE_PACK_SYNC',
   'APP_UPDATE_CHECK',
-  'RULE_STATUS_COUNTER'
+  'RULE_STATUS_COUNTER',
+  'DECISION_COUNTER'
 ])
 const ALLOWED_EVENT_STATUSES = new Set([
   'OK',
@@ -167,8 +169,15 @@ export function validateMinimalCloudEventPayload(
   if (typeof obj.eventType !== 'string' || !ALLOWED_EVENT_TYPES.has(obj.eventType)) {
     errors.push(`Invalid eventType: "${String(obj.eventType)}"`)
   }
-  if (typeof obj.status !== 'string' || !ALLOWED_EVENT_STATUSES.has(obj.status)) {
+  const allowedStatuses =
+    obj.eventType === 'DECISION_COUNTER'
+      ? new Set(CLINARC_DECISION_OUTCOME_CODES)
+      : ALLOWED_EVENT_STATUSES
+  if (typeof obj.status !== 'string' || !allowedStatuses.has(obj.status)) {
     errors.push(`Invalid status: "${String(obj.status)}"`)
+  }
+  if (obj.eventType === 'DECISION_COUNTER' && obj.ruleId === undefined) {
+    errors.push('DECISION_COUNTER requires a ruleId.')
   }
   if (
     typeof obj.versionId !== 'string' ||

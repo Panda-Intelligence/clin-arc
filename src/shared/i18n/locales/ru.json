@@ -239,7 +239,7 @@
     "Select instrument": "Выбрать инструмент",
     "Selection or exclusion reason": "Причина выбора или исключения",
     "Selection rationale": "Обоснование выбора",
-    "Sends only rule IDs, result types and the rule pack version. Never document text, file names or quotes.": "Отправляются только идентификаторы правил, типы результатов и версия пакета правил. Никогда — текст документов, имена файлов или цитаты.",
+    "Sends only rule IDs, result types, decision types and the rule pack version. Never document text, file names, quotes or notes.": "Отправляются только идентификаторы правил, типы результатов, типы решений и версия пакета правил. Никогда — текст документов, имена файлов, цитаты или заметки.",
     "Set your reviewer name in Settings first.": "Сначала укажите имя проверяющего в настройках.",
     "Settings": "Настройки",
     "Share rule counters with the licensing server": "Передавать счётчики правил серверу лицензий",
