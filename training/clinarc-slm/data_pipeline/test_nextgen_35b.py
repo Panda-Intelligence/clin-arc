@@ -591,6 +591,77 @@ class TestOrchestratorNextGenControls(unittest.TestCase):
         self.assertIn("--nextgen-v3", mod.REMOTE_BOOT_V3_SH)
         self.assertIn("v3-pharma-trial-supply", mod.REMOTE_BOOT_V3_SH)
 
+    def test_try_pull_remote_completed_adapter_skips_to_stage3(self) -> None:
+        import importlib.util
+        import json
+        import tempfile
+        from types import SimpleNamespace
+        from unittest import mock
+
+        spec = importlib.util.spec_from_file_location(
+            "trainer_07_resume_mod",
+            pathlib.Path(__file__).resolve().parent / "07_train_enterprise_qwen4_35b_a3b.py",
+        )
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        sub = "checkpoints/v3-pharma-trial-supply/grpo-latest"
+
+        class FakeApi:
+            def model_info(self, repo_id: str) -> Any:
+                return SimpleNamespace(
+                    siblings=[
+                        SimpleNamespace(rfilename=f"{sub}/adapter_model.safetensors"),
+                        SimpleNamespace(rfilename=f"{sub}/trainer_state.json"),
+                        SimpleNamespace(rfilename=f"{sub}/training_heartbeat.json"),
+                    ]
+                )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest_root = pathlib.Path(tmp) / "grpo"
+
+            def fake_snapshot_download(repo_id: str, repo_type: str, allow_patterns: list[str], local_dir: str, token: str) -> str:
+                root = pathlib.Path(local_dir)
+                sub_dir = root / sub
+                sub_dir.mkdir(parents=True, exist_ok=True)
+                (sub_dir / "adapter_model.safetensors").write_bytes(b"fake")
+                (sub_dir / "trainer_state.json").write_text(
+                    json.dumps({"global_step": 240, "max_steps": 240}), encoding="utf-8"
+                )
+                (sub_dir / "training_heartbeat.json").write_text(
+                    json.dumps({"phase": "GRPO", "global_step": 240}), encoding="utf-8"
+                )
+                return str(root)
+
+            with mock.patch("huggingface_hub.snapshot_download", side_effect=fake_snapshot_download):
+                res = mod.try_pull_remote_completed_adapter(
+                    FakeApi(),
+                    "PandacatAI/clinarc-slm-35b-a3b-v3",
+                    "hf_tok",
+                    dest_root,
+                    remote_subpath=sub,
+                    expected_phase="GRPO",
+                    min_steps=240,
+                )
+                self.assertIsNotNone(res)
+                assert res is not None
+                self.assertEqual(res[1], 240)
+                self.assertEqual(res[0], dest_root / "checkpoint-240")
+                self.assertTrue((res[0] / "adapter_model.safetensors").exists())
+
+                # Phase mismatch must be rejected cleanly
+                wrong_phase = mod.try_pull_remote_completed_adapter(
+                    FakeApi(),
+                    "PandacatAI/clinarc-slm-35b-a3b-v3",
+                    "hf_tok",
+                    pathlib.Path(tmp) / "sft_v9",
+                    remote_subpath=sub,
+                    expected_phase="SFT_V9",
+                    min_steps=400,
+                )
+                self.assertIsNone(wrong_phase)
+
 
 if __name__ == "__main__":
     unittest.main()

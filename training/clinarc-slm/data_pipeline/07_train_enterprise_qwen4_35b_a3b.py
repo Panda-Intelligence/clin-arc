@@ -727,6 +727,66 @@ def try_pull_remote_checkpoint_for_resume(
         return None
 
 
+def try_pull_remote_completed_adapter(
+    api: Any,
+    model_out_repo: str,
+    hf_token: str,
+    dest_root: pathlib.Path,
+    remote_subpath: str,
+    expected_phase: str,
+    min_steps: int,
+) -> tuple[pathlib.Path, int] | None:
+    """
+    Pulls a completed adapter-only checkpoint (e.g., `checkpoints/<run_tag>/grpo-latest` or `sft_v9-latest`)
+    from Hugging Face when a fresh VM resumes after a completed stage so finished stages are skipped cleanly.
+    """
+    try:
+        from huggingface_hub import snapshot_download
+
+        sub = remote_subpath.strip("/")
+        info = api.model_info(model_out_repo)
+        siblings = {s.rfilename for s in (info.siblings or [])}
+        if f"{sub}/adapter_model.safetensors" not in siblings or f"{sub}/trainer_state.json" not in siblings:
+            return None
+
+        dest_root.mkdir(parents=True, exist_ok=True)
+        dl_root = pathlib.Path(
+            snapshot_download(
+                repo_id=model_out_repo,
+                repo_type="model",
+                allow_patterns=[f"{sub}/*"],
+                local_dir=str(dest_root / "_remote_completed"),
+                token=hf_token,
+            )
+        ) / sub
+        hb_path = dl_root / "training_heartbeat.json"
+        if hb_path.exists():
+            try:
+                hb = json.loads(hb_path.read_text(encoding="utf-8"))
+                hb_phase = str(hb.get("phase", "")).upper()
+                if hb_phase and hb_phase != expected_phase.upper():
+                    log(f"Remote {sub} is from phase={hb_phase} (not {expected_phase}); ignoring for completed-stage resume.")
+                    return None
+            except Exception:
+                pass
+        st = json.loads((dl_root / "trainer_state.json").read_text(encoding="utf-8"))
+        step = int(st.get("global_step", 0))
+        max_steps = int(st.get("max_steps", 0))
+        is_complete = step > 0 and ((max_steps > 0 and step >= max_steps) or (min_steps > 0 and step >= min_steps))
+        if not is_complete:
+            log(f"Remote {sub} is incomplete (step={step}, max_steps={max_steps}, target={min_steps}); not skipping stage.")
+            return None
+        target_ckpt = dest_root / f"checkpoint-{step}"
+        if target_ckpt.exists():
+            shutil.rmtree(target_ckpt)
+        shutil.move(str(dl_root), str(target_ckpt))
+        log(f"Pulled completed remote {expected_phase} adapter checkpoint-{step} from {model_out_repo}/{sub}!")
+        return (target_ckpt, step)
+    except Exception as exc:
+        log(f"No completed remote {expected_phase} adapter at {remote_subpath} ({exc}).")
+        return None
+
+
 def _build_qwen4_single_gpu_device_map(
     cls: Any,
     cfg: Any,
@@ -2636,13 +2696,56 @@ def main() -> None:
     )
 
     sft_v9_out = args.work_dir / "sft_v9"
+    grpo_out = args.work_dir / "grpo"
     v9_steps = (args.v9_sft_steps if args.max_sft_steps >= 1000 else 300) if args.enable_v9_5pillar else 0
     phase1a_target_steps = int(sft_candidate_kwargs["max_steps"])
 
-    completed_1b = _find_completed_checkpoint(sft_v9_out, v9_steps) if (args.resume and args.enable_v9_5pillar and v9_steps > 0) else None
-    completed_1a = _find_completed_checkpoint(sft_out, phase1a_target_steps) if (args.resume and completed_1b is None) else None
+    completed_grpo = (
+        _find_completed_checkpoint(grpo_out, args.grpo_rows)
+        if (args.resume and not args.skip_grpo and args.grpo_rows > 0)
+        else None
+    )
+    if completed_grpo is None and args.resume and not args.skip_grpo and args.grpo_rows > 0 and args.run_tag:
+        completed_grpo = try_pull_remote_completed_adapter(
+            api,
+            args.model_out_repo,
+            hf_token,
+            grpo_out,
+            remote_subpath=f"checkpoints/{args.run_tag}/grpo-latest",
+            expected_phase="GRPO",
+            min_steps=args.grpo_rows,
+        )
 
-    if completed_1b is not None:
+    completed_1b = (
+        _find_completed_checkpoint(sft_v9_out, v9_steps)
+        if (args.resume and completed_grpo is None and args.enable_v9_5pillar and v9_steps > 0)
+        else None
+    )
+    if completed_1b is None and args.resume and completed_grpo is None and args.enable_v9_5pillar and v9_steps > 0 and args.run_tag:
+        completed_1b = try_pull_remote_completed_adapter(
+            api,
+            args.model_out_repo,
+            hf_token,
+            sft_v9_out,
+            remote_subpath=f"checkpoints/{args.run_tag}/sft_v9-latest",
+            expected_phase="SFT_V9",
+            min_steps=v9_steps,
+        )
+
+    completed_1a = (
+        _find_completed_checkpoint(sft_out, phase1a_target_steps)
+        if (args.resume and completed_grpo is None and completed_1b is None)
+        else None
+    )
+
+    if completed_grpo is not None:
+        ckpt_grpo, step_grpo = completed_grpo
+        n_tensors = _load_completed_peft_adapter(model, ckpt_grpo)
+        log(
+            f"[Resume] Loaded completed Stage 2 GRPO/GSPO adapter from {ckpt_grpo} "
+            f"(step {step_grpo}, {n_tensors} LoRA tensors); skipping Stage 1A, Stage 1B & Stage 2 training -> proceeding directly to Stage 3 eval."
+        )
+    elif completed_1b is not None:
         ckpt_1b, step_1b = completed_1b
         n_tensors = _load_completed_peft_adapter(model, ckpt_1b)
         log(
@@ -2701,7 +2804,7 @@ def main() -> None:
         )
 
     elapsed_1a = (time.monotonic() - job_start) / 3600.0
-    if args.enable_v9_5pillar and elapsed_1a < args.sft_budget_hours - 0.25:
+    if completed_grpo is None and args.enable_v9_5pillar and elapsed_1a < args.sft_budget_hours - 0.25:
         if completed_1b is None:
             log(f"Starting Stage 1B Enterprise 5-Pillar SFT ({v9_steps} steps: Span+UCUM, CTCAE v6/DailyMed, USDM v4, LongCtx, E6R3/OMOP + 30% replay)...")
             v9_raw = synthesize_enterprise_35b_v9_examples(seed=20261206, count_per_pillar=480)
@@ -2821,7 +2924,9 @@ def main() -> None:
 
     elapsed_after_sft = (time.monotonic() - job_start) / 3600.0
     remaining_for_grpo = args.total_budget_hours - elapsed_after_sft
-    if not args.skip_grpo and grpo_pool and remaining_for_grpo >= 0.8:
+    if completed_grpo is not None:
+        log(f"[Resume] Stage 2 {'GSPO' if args.gspo else 'GRPO'} already completed (step {completed_grpo[1]}); proceeding directly to Stage 3 eval & publish.")
+    elif not args.skip_grpo and grpo_pool and remaining_for_grpo >= 0.8:
         active_grpo_pool = (
             prefilter_hard_grpo_with_sft_model(model, tok, grpo_pool, max_keep=args.grpo_rows)
             if args.nextgen_v2
