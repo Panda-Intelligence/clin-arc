@@ -1,0 +1,1033 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClinArc 35B 垂直模型階段成果與下一步計劃（2 頁簡報）</title>
+  <style>
+    :root {
+      --navy: #0e223d;
+      --navy-deep: #09172b;
+      --navy-soft: #1a375c;
+      --teal: #0b7a75;
+      --teal-bright: #12948d;
+      --teal-soft: #e9f6f5;
+      --teal-border: #a6dcd8;
+      --amber: #b45309;
+      --amber-soft: #fef6e7;
+      --amber-border: #f3d292;
+      --slate: #334155;
+      --muted: #5b6b82;
+      --ink: #0f172a;
+      --paper: #ffffff;
+      --surface: #f7f9fc;
+      --canvas: #dfe6ef;
+      --border: #dce4ee;
+      --shadow: 0 24px 56px rgba(9, 23, 43, 0.16), 0 4px 14px rgba(9, 23, 43, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--canvas);
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      padding: 66px 24px 40px;
+    }
+
+    /* Top Presentation Control Bar (hidden in print) */
+    .toolbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 52px;
+      background: rgba(9, 23, 43, 0.96);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      z-index: 100;
+      font-size: 13px;
+    }
+
+    .toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+
+    .brand-badge {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--teal-bright);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .toolbar-sub {
+      color: #94a3b8;
+      font-weight: 500;
+      font-size: 12px;
+      margin-left: 4px;
+    }
+
+    .toolbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      background: rgba(255, 255, 255, 0.09);
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.18);
+      color: #fff;
+    }
+
+    .btn.active {
+      background: var(--teal);
+      border-color: var(--teal-bright);
+      color: #fff;
+    }
+
+    .btn-primary {
+      background: var(--teal-bright);
+      border-color: var(--teal-bright);
+      color: #fff;
+    }
+
+    .btn-primary:hover {
+      background: var(--teal);
+    }
+
+    .page-indicator {
+      color: #cbd5e1;
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+      padding: 0 6px;
+    }
+
+    /* Slide Deck Container */
+    .deck {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 28px;
+    }
+
+    body.present-mode {
+      padding: 58px 16px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0f1b2d;
+    }
+
+    body.present-mode .deck {
+      gap: 0;
+    }
+
+    body.present-mode .slide {
+      display: none;
+    }
+
+    body.present-mode .slide.is-current {
+      display: flex;
+    }
+
+    /* 16:9 Slide Frame (1280 x 720) */
+    .slide {
+      width: 1280px;
+      height: 720px;
+      background: var(--paper);
+      border-radius: 10px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      transform-origin: top center;
+      border: 1px solid rgba(14, 34, 61, 0.1);
+    }
+
+    /* Slide Header */
+    .slide-header {
+      background: var(--navy);
+      color: #ffffff;
+      padding: 20px 36px 18px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      border-bottom: 3px solid var(--teal-bright);
+      flex-shrink: 0;
+    }
+
+    .slide-kicker {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      color: #7dd3cf;
+      margin-bottom: 4px;
+    }
+
+    .slide-title {
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: -0.3px;
+      line-height: 1.2;
+    }
+
+    .slide-meta {
+      text-align: right;
+      font-size: 12px;
+      color: #cbd5e1;
+      line-height: 1.5;
+    }
+
+    .slide-meta strong {
+      color: #ffffff;
+      font-weight: 700;
+    }
+
+    /* Slide Body */
+    .slide-body {
+      flex: 1;
+      padding: 18px 36px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow: hidden;
+    }
+
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--navy-soft);
+      border-radius: 8px;
+      padding: 11px 14px;
+    }
+
+    .kpi-card.teal {
+      border-top-color: var(--teal);
+      background: #f3fbfa;
+      border-color: var(--teal-border);
+    }
+
+    .kpi-card.amber {
+      border-top-color: var(--amber);
+      background: var(--amber-soft);
+      border-color: var(--amber-border);
+    }
+
+    .kpi-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+
+    .kpi-value {
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--navy);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.15;
+    }
+
+    .kpi-card.teal .kpi-value {
+      color: var(--teal);
+    }
+
+    .kpi-card.amber .kpi-value {
+      color: var(--amber);
+    }
+
+    .kpi-sub {
+      font-size: 11.5px;
+      color: var(--slate);
+      margin-top: 3px;
+      line-height: 1.35;
+    }
+
+    /* Two-column Main Grid (Slide 1) */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 16px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .panel {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .panel-title {
+      font-size: 14.5px;
+      font-weight: 800;
+      color: var(--navy);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 7px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .status-tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 4px;
+      letter-spacing: 0.2px;
+    }
+
+    .tag-done {
+      background: var(--teal-soft);
+      color: var(--teal);
+      border: 1px solid var(--teal-border);
+    }
+
+    .tag-ready {
+      background: var(--amber-soft);
+      color: var(--amber);
+      border: 1px solid var(--amber-border);
+    }
+
+    /* Compact Metric Table */
+    table.metrics {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    table.metrics th {
+      text-align: left;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      background: var(--surface);
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    table.metrics td {
+      padding: 6px 8px;
+      border-bottom: 1px solid #edf2f7;
+      color: var(--slate);
+      vertical-align: top;
+      line-height: 1.35;
+    }
+
+    table.metrics td.num {
+      font-weight: 700;
+      color: var(--navy);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    table.metrics td.good {
+      color: var(--teal);
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    /* Artifact Strip */
+    .artifact-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 9px 11px;
+      font-size: 11.8px;
+      color: var(--slate);
+      line-height: 1.45;
+    }
+
+    .artifact-box strong {
+      color: var(--navy);
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      background: #e8eef5;
+      color: var(--navy);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    /* Pillar List (Right Column Slide 1) */
+    .pillar-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .pillar-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 11px;
+    }
+
+    .pillar-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 800;
+      color: var(--navy);
+      margin-bottom: 2px;
+    }
+
+    .pillar-head span {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--teal);
+    }
+
+    .pillar-desc {
+      font-size: 11.6px;
+      color: var(--slate);
+      line-height: 1.4;
+    }
+
+    .recipe-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      margin-top: auto;
+    }
+
+    .recipe-chip {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+      font-size: 11.3px;
+      line-height: 1.35;
+      color: var(--slate);
+    }
+
+    .recipe-chip strong {
+      display: block;
+      color: var(--navy);
+      font-size: 11.8px;
+      margin-bottom: 1px;
+    }
+
+    /* Slide 2: 4-Phase Roadmap */
+    .roadmap-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 13px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .phase-card {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .phase-card.priority {
+      border-color: var(--teal-border);
+      box-shadow: 0 6px 18px rgba(11, 122, 117, 0.08);
+    }
+
+    .phase-top {
+      background: var(--surface);
+      padding: 11px 13px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .phase-card.priority .phase-top {
+      background: var(--teal-soft);
+      border-bottom-color: var(--teal-border);
+    }
+
+    .phase-step {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .phase-card.priority .phase-step {
+      color: var(--teal);
+    }
+
+    .phase-eta {
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      color: var(--navy);
+      font-size: 10.5px;
+    }
+
+    .phase-title {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--navy);
+      line-height: 1.25;
+    }
+
+    .phase-body {
+      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+      font-size: 12px;
+      color: var(--slate);
+      line-height: 1.45;
+    }
+
+    .phase-body ul {
+      padding-left: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .phase-body li strong {
+      color: var(--navy);
+    }
+
+    .phase-gate {
+      margin-top: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+      font-size: 11.3px;
+      line-height: 1.38;
+    }
+
+    .phase-gate strong {
+      display: block;
+      color: var(--teal);
+      font-size: 11px;
+      margin-bottom: 2px;
+    }
+
+    /* Slide 2 Bottom Action + Gate Strip */
+    .bottom-strip {
+      display: grid;
+      grid-template-columns: 1.35fr 0.65fr;
+      gap: 14px;
+      flex-shrink: 0;
+    }
+
+    .cmd-box {
+      background: var(--navy-deep);
+      color: #e2e8f0;
+      border-radius: 8px;
+      padding: 11px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .cmd-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: #7dd3cf;
+      letter-spacing: 0.4px;
+    }
+
+    .cmd-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11.8px;
+      color: #f8fafc;
+      line-height: 1.45;
+      word-break: break-all;
+    }
+
+    .decision-box {
+      background: var(--amber-soft);
+      border: 1px solid var(--amber-border);
+      border-radius: 8px;
+      padding: 11px 14px;
+      font-size: 11.8px;
+      color: #78350f;
+      line-height: 1.45;
+    }
+
+    .decision-box strong {
+      display: block;
+      color: var(--amber);
+      font-size: 12px;
+      margin-bottom: 3px;
+    }
+
+    /* Slide Footer */
+    .slide-footer {
+      height: 36px;
+      padding: 0 36px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .slide-footer strong {
+      color: var(--navy);
+    }
+
+    /* Responsive Scaling on Smaller Viewports */
+    @media screen and (max-width: 1340px) {
+      .slide {
+        transform: scale(var(--slide-scale, 1));
+        margin-bottom: calc((var(--slide-scale, 1) - 1) * 720px);
+      }
+    }
+
+    /* Clean 2-Page Landscape Print / PDF Export */
+    @media print {
+      @page {
+        size: 1280px 720px;
+        margin: 0;
+      }
+
+      body {
+        background: #ffffff !important;
+        padding: 0 !important;
+        display: block !important;
+      }
+
+      .toolbar {
+        display: none !important;
+      }
+
+      .deck {
+        gap: 0 !important;
+      }
+
+      .slide {
+        display: flex !important;
+        transform: none !important;
+        margin: 0 !important;
+        border: none !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        page-break-after: always;
+        break-after: page;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      .slide:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="toolbar" aria-label="簡報控制列">
+    <div class="toolbar-left">
+      <span class="brand-badge">CA</span>
+      <span>ClinArc 35B 垂直模型階段彙報</span>
+      <span class="toolbar-sub">2026-12-11 · 2 頁簡報（16:9）</span>
+    </div>
+    <div class="toolbar-controls">
+      <button class="btn" id="btnPrev" type="button">← 上一頁</button>
+      <span class="page-indicator" id="pageIndicator">全部檢視 (2 頁)</span>
+      <button class="btn" id="btnNext" type="button">下一頁 →</button>
+      <button class="btn" id="btnMode" type="button">切換放映模式</button>
+      <button class="btn btn-primary" type="button" onclick="window.print()">列印 / 匯出 PDF</button>
+    </div>
+  </header>
+
+  <main class="deck" id="deck">
+    <!-- ==================== SLIDE 1 ==================== -->
+    <section class="slide is-current" data-slide="1" aria-label="第 1 頁：當前核心成果">
+      <div class="slide-header">
+        <div>
+          <div class="slide-kicker">ClinArc 35B-A3B · Milestone Summary</div>
+          <h1 class="slide-title">當前核心成果：v2 全綠發布與 Split GGUF 落地，v3 三領域訓練 100% 落盤</h1>
+        </div>
+        <div class="slide-meta">
+          <div><strong>基底架構</strong>：Qwen4-35B-A3B-FP8（3B 激活 + 20.5B PLE）</div>
+          <div><strong>狀態日期</strong>：2026-12-11 · 全數成果已同步 Hugging Face &amp; Git</div>
+        </div>
+      </div>
+
+      <div class="slide-body">
+        <div class="kpi-grid">
+          <div class="kpi-card teal">
+            <div class="kpi-label">Next-Gen v2 臨床盲測（80 題）</div>
+            <div class="kpi-value">100% / 0.0%</div>
+            <div class="kpi-sub">Schema・原文錨定・衝突召回全 100%，乾淨樣本誤報 0.0%</div>
+          </div>
+          <div class="kpi-card teal">
+            <div class="kpi-label">v2 5-Pillar 企業評測（60 題）</div>
+            <div class="kpi-value">98.33%</div>
+            <div class="kpi-sub">紅隊 20 題常識違背 0%（對比 Base 原始輸出 Schema 0%）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">v2 Split GGUF 雙檔交付</div>
+            <div class="kpi-value">20.5 + 20.3 GiB</div>
+            <div class="kpi-sub"><code>Q4_K_M</code> 骨幹 + 獨立 <code>ple-Q8_0</code>（Host RAM 零顯存 mmap）</div>
+          </div>
+          <div class="kpi-card amber">
+            <div class="kpi-label">Next-Gen v3 三領域訓練</div>
+            <div class="kpi-value">100% 落盤</div>
+            <div class="kpi-sub">SFT 1200 + 400 與 GSPO 240 步已安全存至 HF <code>grpo-latest</code></div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <!-- Left: v2 Delivery & Verification -->
+          <div class="panel">
+            <div class="panel-title">
+              <span>一、Next-Gen v2 全綠通關與 Split GGUF 交付</span>
+              <span class="status-tag tag-done">已發布至 HF</span>
+            </div>
+
+            <table class="metrics">
+              <thead>
+                <tr>
+                  <th>評測基準</th>
+                  <th>樣本</th>
+                  <th>核心實測指標</th>
+                  <th>門禁</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>2026 Held-out 盲測</strong></td>
+                  <td class="num">80</td>
+                  <td>Schema 100% · 逐字錨定 100% · 召回 100% · 降級假通過 0</td>
+                  <td class="good">PASS</td>
+                </tr>
+                <tr>
+                  <td><strong>5-Pillar 企業能力</strong></td>
+                  <td class="num">60</td>
+                  <td>E6(R3)/OMOP・LongCtx・Span+UCUM・USDM v4 全 100%；安全 91.7%</td>
+                  <td class="good">98.33%</td>
+                </tr>
+                <tr>
+                  <td><strong>獨立紅隊 + Base A/B</strong></td>
+                  <td class="num">20</td>
+                  <td>RuleID 100% · 逐字錨定 95% · 誤報 0% · 常識違背 0% · P95 9.47s</td>
+                  <td class="good">PASS</td>
+                </tr>
+                <tr>
+                  <td><strong>工程品質與回歸測試</strong></td>
+                  <td class="num">326</td>
+                  <td><code>npm run check</code>（Node 263 + Vitest 46）與 Python 單測 17/17 全綠</td>
+                  <td class="good">全綠</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div class="artifact-box">
+              <strong>已完成交付產物（<code>PandacatAI/clinarc-slm-35b-a3b-v2</code>）</strong><br />
+              • <code>10_export_qwen4_35b_gguf.py</code>：分片流式反量化 Block-FP8 並精確合併 LoRA（含零拷貝 PLE 符號連結與主線 <code>llama.cpp qwen4exp</code> 拆分匯出）。<br />
+              • 已上傳 <code>clinarc-slm-35b-a3b-v2-Q4_K_M.gguf</code>（20.49 GiB）與獨立 <code>clinarc-slm-35b-a3b-v2-ple-Q8_0.gguf</code>（20.27 GiB）。
+            </div>
+          </div>
+
+          <!-- Right: v3 Expansion & Anti-Overfitting Architecture -->
+          <div class="panel">
+            <div class="panel-title">
+              <span>二、Next-Gen v3 三領域擴展與防過擬合架構</span>
+              <span class="status-tag tag-ready">訓練完成待評測</span>
+            </div>
+
+            <div class="pillar-list">
+              <div class="pillar-item">
+                <div class="pillar-head">
+                  1. 臨床試驗核心領域 <span>Track C / D / F / S · PERMITTED</span>
+                </div>
+                <div class="pillar-desc">PMC OA、UK ISRCTN、DailyMed SPL、CTCAE v6、USDM v4、OMOP v5.4、CT.gov→Drugs@FDA；覆蓋 Protocol/SoA/ICF 三態一致性與生物醫學常識不變性。</div>
+              </div>
+              <div class="pillar-item">
+                <div class="pillar-head">
+                  2. 醫藥與 GMP 合規 <span>U.S. FDA Public Domain · PERMITTED</span>
+                </div>
+                <div class="pillar-desc">FDA Form 483、Warning Letters、FDA 採納 ICH 指引；新增 <code>GMP_BATCH_AUDIT</code>（效價 OOS、內毒素 LAL、ALCOA+）與 <code>PHARMA_REGULATORY_CHECK</code>。</div>
+              </div>
+              <div class="pillar-item">
+                <div class="pillar-head">
+                  3. 臨床與醫藥供應鏈 <span>openFDA CC0 · PERMITTED</span>
+                </div>
+                <div class="pillar-desc">openFDA 短缺與召回流（RES）；新增 <code>CLINICAL_SUPPLY_RTSM</code>（冷鏈累積 TOR、凍融、RTSM 備藥）與 <code>PHARMA_SUPPLY_TRIAGE</code>；嚴格封鎖 TrialBench／EMA 0070。</div>
+              </div>
+            </div>
+
+            <div class="recipe-grid">
+              <div class="recipe-chip">
+                <strong>Shared-Expert MoE LoRA</strong>
+                凍結路由與 FP8 專家，僅微調 Attention + BF16 <code>shared_expert</code>（防路由漂移）
+              </div>
+              <div class="recipe-chip">
+                <strong>0% 重疊 + 15% 回放 + GSPO</strong>
+                消除 SFT→RL 97% 飽和坍塌，序列級重要性採樣 + Rubric Dropout + 遠端秒跳續跑
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <div><strong>合規定位聲明</strong>：ClinArc 為本地文件一致性預檢工作台，非 FDA 21 CFR Part 11 認證系統、非醫療器材，亦不生成臨床試驗報告（CSR）。</div>
+        <div><strong>01 / 02</strong></div>
+      </footer>
+    </section>
+
+    <!-- ==================== SLIDE 2 ==================== -->
+    <section class="slide" data-slide="2" aria-label="第 2 頁：下一步執行計劃">
+      <div class="slide-header">
+        <div>
+          <div class="slide-kicker">ClinArc 35B-A3B · Next-Step Execution Plan</div>
+          <h1 class="slide-title">下一步執行計劃：45 分鐘完成 v3 收尾發布，轉入本機實測與真實盲測門禁</h1>
+        </div>
+        <div class="slide-meta">
+          <div><strong>當前可立即關機</strong>：零進度損失，已實作 <code>grpo-latest</code> 遠端直跳 Stage 3</div>
+          <div><strong>決策依據</strong>：<code>docs/clinarc/eval-protocol.md</code> §3 硬准入門禁</div>
+        </div>
+      </div>
+
+      <div class="slide-body">
+        <div class="roadmap-grid">
+          <!-- Phase 1 -->
+          <article class="phase-card priority">
+            <div class="phase-top">
+              <div class="phase-step">
+                <span>PHASE 1 · 立即優先</span>
+                <span class="phase-eta">~45 分鐘</span>
+              </div>
+              <h2 class="phase-title">v3 評估發布與 Split GGUF 匯出</h2>
+            </div>
+            <div class="phase-body">
+              <ul>
+                <li><strong>秒跳全部訓練</strong>：重新申請 G4 VM，自動拉取 HF <code>grpo-latest</code>（240/240），直接跳過 5 小時 SFT + GSPO。</li>
+                <li><strong>Stage 3 四重評測（~20m）</strong>：2026 盲測 80 題 + 5-Pillar 60 題 + v2 臨床紅隊 20 題 + v3 三領域紅隊 8 題 &amp; Base A/B。</li>
+                <li><strong>同機匯出 GGUF（~25m）</strong>：產出並上傳 v3 <code>Q4_K_M</code> 骨幹與獨立 <code>ple-Q8_0</code> N-gram 表。</li>
+              </ul>
+              <div class="phase-gate">
+                <strong>交付物與通過標準</strong>
+                <code>PandacatAI/clinarc-slm-35b-a3b-v3</code> 完整評估報告、<code>final_adapter</code> 與雙檔 Split GGUF；三領域紅隊零過度聲明。
+              </div>
+            </div>
+          </article>
+
+          <!-- Phase 2 -->
+          <article class="phase-card">
+            <div class="phase-top">
+              <div class="phase-step">
+                <span>PHASE 2 · 本機驗證</span>
+                <span class="phase-eta">零雲端成本</span>
+              </div>
+              <h2 class="phase-title">本機 Split GGUF 實測與 v2 vs v3 橫評</h2>
+            </div>
+            <div class="phase-body">
+              <ul>
+                <li><strong>本機推論壓測</strong>：以主線 <code>llama-server --ple ... --load-mode mmap</code> 實測首字延遲、Token 吞吐、RAM 與 VRAM 佔用。</li>
+                <li><strong>三方盲樣橫評</strong>：在真實未見 Protocol / SoA / ICF 及供應鏈・GMP 文件上對比「純規則引擎 vs v2 vs v3」。</li>
+                <li><strong>回歸防線核查</strong>：確認 v3 擴展醫藥與供應鏈能力後，未對 v2 臨床常識不變性造成遺忘或退化。</li>
+              </ul>
+              <div class="phase-gate">
+                <strong>交付物與通過標準</strong>
+                本機效能基準報告 + v2/v3 誤報與過度聲明（overclaim）對照表，鎖定候選發版版本。
+              </div>
+            </div>
+          </article>
+
+          <!-- Phase 3 -->
+          <article class="phase-card">
+            <div class="phase-top">
+              <div class="phase-step">
+                <span>PHASE 3 · 產品門禁</span>
+                <span class="phase-eta">門禁驅動</span>
+              </div>
+              <h2 class="phase-title">真實盲測決策與 Electron 桌面端接入</h2>
+            </div>
+            <div class="phase-body">
+              <ul>
+                <li><strong>嚴格對照 §3 門禁</strong>：僅當真實盲測顯著優於純確定性規則引擎，且滿足隱私離線與零靜默放行要求，才解鎖本地 SLM 通道。</li>
+                <li><strong>桌面端整合（條件觸發）</strong>：接入本地 <code>llama-server</code> / Split GGUF 生命週期管理、逾時降級與 8 語系 i18n 文案。</li>
+                <li><strong>封裝與離線稽核</strong>：執行 <code>npm run check</code>、離線外連守衛與 <code>npm run pack:dir</code> 桌面封裝驗證。</li>
+              </ul>
+              <div class="phase-gate">
+                <strong>Go / No-Go 防護機制</strong>
+                若未達標，產品持續預設純確定性規則引擎運行，不引入未驗證誤報或終端記憶體負擔。
+              </div>
+            </div>
+          </article>
+
+          <!-- Phase 4 -->
+          <article class="phase-card">
+            <div class="phase-top">
+              <div class="phase-step">
+                <span>PHASE 4 · 倉儲收斂</span>
+                <span class="phase-eta">同步清理</span>
+              </div>
+              <h2 class="phase-title">工作區並行變更整理與交付就緒</h2>
+            </div>
+            <div class="phase-body">
+              <ul>
+                <li><strong>盤點並行未提交檔</strong>：檢視工作區內 <code>protocol-review-studio/index.html</code>、<code>package.json</code> 與 <code>clinical-forecast-priors</code> 相關腳本與資料。</li>
+                <li><strong>分類提交或歸檔</strong>：依功能邊界拆分為 Conventional Commits 推送，或清理臨時評估輸出與大檔。</li>
+                <li><strong>對外簡報與試點支援</strong>：將 v2/v3 實測數據同步至試點評估資料，支援真實客戶文件盲測驗證。</li>
+              </ul>
+              <div class="phase-gate">
+                <strong>交付物與通過標準</strong>
+                乾淨可追溯的 <code>clinarc/main</code> 主分支、完整合規帳本與可重現的評估腳本鏈。
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="bottom-strip">
+          <div class="cmd-box">
+            <div class="cmd-label">開機一鍵接續 PHASE 1（自動拉取 HF grpo-latest 直跳 Stage 3 評估，完成後保留 G4 匯出 v3 Split GGUF）</div>
+            <div class="cmd-code">python3 -u training/clinarc-slm/orchestration/orchestrator_35b_ha.py --session clinarc-35b --gpu-only G4 --mode nextgen-v3 --retain-on-done</div>
+          </div>
+          <div class="decision-box">
+            <strong>關鍵風險與節省重點</strong>
+            已於 <code>be1fba2cb</code> 修復遠端斷點直跳邏輯，避免重跑 2.5h+ 訓練；所有數據源均嚴守商用授權白名單，文件原文永不離機。
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <div><strong>ClinArc Engineering &amp; SLM Pipeline</strong> · Next-Gen v2（已發布）→ v3（45 分鐘待收尾）→ 盲測門禁與產品整合</div>
+        <div><strong>02 / 02</strong></div>
+      </footer>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const slides = Array.from(document.querySelectorAll(".slide"));
+      const btnPrev = document.getElementById("btnPrev");
+      const btnNext = document.getElementById("btnNext");
+      const btnMode = document.getElementById("btnMode");
+      const indicator = document.getElementById("pageIndicator");
+
+      let presentMode = false;
+      let currentIndex = 0;
+
+      function updateScale() {
+        const vw = window.innerWidth - 40;
+        const vh = window.innerHeight - 84;
+        let scale = 1;
+        if (presentMode) {
+          scale = Math.min(vw / 1280, vh / 720, 1);
+        } else if (vw < 1280) {
+          scale = Math.max(0.45, vw / 1280);
+        }
+        document.documentElement.style.setProperty("--slide-scale", scale.toFixed(4));
+      }
+
+      function render() {
+        document.body.classList.toggle("present-mode", presentMode);
+        btnMode.classList.toggle("active", presentMode);
+        btnMode.textContent = presentMode ? "切換全頁瀏覽" : "切換放映模式";
+
+        slides.forEach((el, idx) => {
+          el.classList.toggle("is-current", idx === currentIndex);
+        });
+
+        if (presentMode) {
+          indicator.textContent = `第 ${currentIndex + 1} / ${slides.length} 頁`;
+        } else {
+          indicator.textContent = `全部檢視 (${slides.length} 頁)`;
+        }
+        updateScale();
+      }
+
+      function goTo(idx) {
+        currentIndex = (idx + slides.length) % slides.length;
+        if (!presentMode) {
+          slides[currentIndex].scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+        render();
+      }
+
+      btnPrev.addEventListener("click", () => goTo(currentIndex - 1));
+      btnNext.addEventListener("click", () => goTo(currentIndex + 1));
+      btnMode.addEventListener("click", () => {
+        presentMode = !presentMode;
+        render();
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight" || e.key === "PageDown") {
+          e.preventDefault();
+          goTo(currentIndex + 1);
+        } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+          e.preventDefault();
+          goTo(currentIndex - 1);
+        } else if (e.key === "f" || e.key === "F") {
+          presentMode = !presentMode;
+          render();
+        }
+      });
+
+      window.addEventListener("resize", updateScale);
+      render();
+    })();
+  </script>
+</body>
+</html>
