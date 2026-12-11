@@ -24,7 +24,6 @@
     "Allowed codes": "Допустимые коды",
     "Any": "Все",
     "Approve revision": "Утвердить редакцию",
-    "Back to review": "Вернуться к проверке",
     "Bundle could not be verified. The passphrase is wrong or the file was changed.": "Не удалось проверить пакет. Неверная парольная фраза или файл был изменён.",
     "Bundle passphrase": "Парольная фраза пакета",
     "Bundle verified: the review record is intact.": "Пакет проверен: запись проверки не изменена.",

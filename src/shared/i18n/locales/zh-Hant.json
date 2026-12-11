@@ -24,7 +24,6 @@
     "Allowed codes": "允許的代碼",
     "Any": "不限",
     "Approve revision": "核准版本",
-    "Back to review": "返回確認",
     "Bundle could not be verified. The passphrase is wrong or the file was changed.": "無法驗證證據包。通關密語錯誤，或檔案已被修改。",
     "Bundle passphrase": "證據包通關密語",
     "Bundle verified: the review record is intact.": "證據包已驗證：審閱紀錄完整。",

@@ -506,3 +506,54 @@ describe('find in document', () => {
     )
   })
 })
+
+describe('study design workspace', () => {
+  async function openStudyDesign(): Promise<ClinArcBridgeApi> {
+    const bridge = await openSavedSession()
+    ;(bridge as { sponsorDesign?: unknown }).sponsorDesign = {
+      list: vi.fn(async () => []),
+      read: vi.fn(),
+      save: vi.fn(),
+      export: vi.fn(),
+      suggestSummary: vi.fn(),
+      searchRegistry: vi.fn(),
+      openStudyReference: vi.fn()
+    }
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Study design workspace' }))
+    )
+    return bridge
+  }
+
+  it('opens beside the sidebar and leaves directly when nothing changed', async () => {
+    await openStudyDesign()
+    expect(screen.getByRole('heading', { name: 'Study design workspace' })).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'Study design workspace' }).getAttribute('aria-current')
+    ).toBe('page')
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy()
+    // The review underneath is unmounted, so its shortcuts are off.
+    expect(screen.queryByText('Age threshold differs between sections.')).toBeNull()
+
+    const confirm = vi.spyOn(window, 'confirm')
+    fireEvent.click(screen.getByRole('button', { name: 'New pre-check' }))
+    expect(confirm).not.toHaveBeenCalled()
+    expect(screen.queryByRole('heading', { name: 'Study design workspace' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Run pre-check' })).toBeTruthy()
+  })
+
+  it('asks before discarding unsaved study changes', async () => {
+    await openStudyDesign()
+    fireEvent.change(screen.getByLabelText('Study title'), { target: { value: 'ABC-123' } })
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    fireEvent.click(screen.getByRole('button', { name: 'New pre-check' }))
+    expect(confirm).toHaveBeenCalledWith('Discard unsaved study changes?')
+    expect((screen.getByLabelText('Study title') as HTMLInputElement).value).toBe('ABC-123')
+
+    confirm.mockReturnValue(true)
+    await act(async () => fireEvent.click(screen.getByText('out').closest('button')!))
+    expect(screen.queryByLabelText('Study title')).toBeNull()
+    expect(await screen.findByText('Age threshold differs between sections.')).toBeTruthy()
+  })
+})

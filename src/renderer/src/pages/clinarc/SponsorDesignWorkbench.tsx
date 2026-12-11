@@ -3,11 +3,9 @@ import { StudyReferenceLink } from './StudyReferenceLink'
 import { StudyRevisionChanges } from './StudyRevisionChanges'
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { tabClass } from '@/components/ui/tab-style'
 import { cn } from '@/lib/utils'
-import clinArcMark from '@/assets/clinarc-mark.svg'
 import { Input } from '@/components/ui/input'
 import { controlClass, Textarea } from '@/components/ui/field'
 import { EcoaCatalogPicker } from './EcoaCatalogPicker'
@@ -42,11 +40,12 @@ const gridStyle = 'grid gap-3 sm:grid-cols-2'
 const cardStyle = 'grid gap-3 rounded-xl bg-paper-subtle p-5'
 
 export function SponsorDesignWorkbench({
-  onBack,
-  readOnly
+  readOnly,
+  onDirtyChange
 }: {
-  onBack: () => void
   readOnly: boolean
+  /** Reports unsaved changes, so leaving the workspace can ask first. */
+  onDirtyChange?: (dirty: boolean) => void
 }): React.JSX.Element {
   const { t } = useTranslation()
   const [project, setProject] = useState<StudyDesign>(() => blankStudy(crypto.randomUUID()))
@@ -63,6 +62,10 @@ export function SponsorDesignWorkbench({
   const gate = useRef(false)
   const bridge = window.clinarc?.sponsorDesign
   const locked = !dirty && Boolean(record?.approvedBy)
+
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
 
   useEffect(() => {
     let active = true
@@ -245,26 +248,10 @@ export function SponsorDesignWorkbench({
     ['rationale', t('Selection rationale')]
   ] as const
   return (
-    <main className="flex h-svh flex-col bg-paper text-foreground">
-      <header className="flex h-14 shrink-0 items-center justify-between gap-4 px-5">
-        <div className="flex min-w-0 items-center gap-3">
-          <img src={clinArcMark} alt="" className="size-6 shrink-0" />
-          <span className="text-sm font-semibold tracking-tight">ClinArc</span>
-        </div>
-        <Button
-          variant="ghost"
-          disabled={busy}
-          onClick={() => {
-            if (discardOk()) onBack()
-          }}
-        >
-          <ArrowLeft aria-hidden="true" />
-          {t('Back to review')}
-        </Button>
-      </header>
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="scroll-quiet min-h-0 flex-1 overflow-auto">
         <div className="mx-auto grid max-w-5xl gap-6 px-6 py-10 lg:px-10">
-          <h1 className="text-3xl font-semibold tracking-tight">{t('Study design workspace')}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{t('Study design workspace')}</h1>
           {readOnly && (
             <p className="text-sm text-muted-foreground">
               {t('A valid seat is required to save study changes.')}
@@ -796,6 +783,6 @@ export function SponsorDesignWorkbench({
           </fieldset>
         </div>
       </div>
-    </main>
+    </div>
   )
 }

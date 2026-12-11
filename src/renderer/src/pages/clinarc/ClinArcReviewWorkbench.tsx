@@ -54,6 +54,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
   const [licenseOpen, setLicenseOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [showStudyDesign, setShowStudyDesign] = useState(false)
+  const [studyDirty, setStudyDirty] = useState(false)
   const [linkedCode, setLinkedCode] = useState<string | undefined>()
   const generationRef = useRef(0)
 
@@ -96,7 +97,6 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
     () =>
       window.clinarc.onActivationLink((code) => {
         setLinkedCode(code)
-        setShowStudyDesign(false)
         setLicenseOpen(true)
       }),
     []
@@ -257,13 +257,13 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
 
   const blockers = snapshot?.parseBlindSpots ?? []
 
-  if (showStudyDesign) {
-    return (
-      <SponsorDesignWorkbench
-        readOnly={license?.readOnlyDegraded ?? true}
-        onBack={() => setShowStudyDesign(false)}
-      />
-    )
+  /** Leaves the study design workspace, asking first if it has unsaved changes. */
+  const leaveStudyDesign = (): boolean => {
+    if (!showStudyDesign) return true
+    if (studyDirty && !window.confirm(t('Discard unsaved study changes?'))) return false
+    setShowStudyDesign(false)
+    setStudyDirty(false)
+    return true
   }
 
   const navItem =
@@ -280,9 +280,13 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
           <Button
             type="button"
             variant="ghost"
-            aria-current={snapshot ? undefined : 'page'}
-            className={cn(navItem, !snapshot && 'bg-card font-medium text-foreground')}
+            aria-current={snapshot || showStudyDesign ? undefined : 'page'}
+            className={cn(
+              navItem,
+              !snapshot && !showStudyDesign && 'bg-card font-medium text-foreground'
+            )}
             onClick={() => {
+              if (!leaveStudyDesign()) return
               beginTransition()
               setSnapshot(null)
               setSelectedId(null)
@@ -294,8 +298,10 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
           <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
             <SessionList
               sessions={sessions}
-              activeSessionId={snapshot?.sessionId}
-              onResume={(s) => void resumeSession(s)}
+              activeSessionId={showStudyDesign ? undefined : snapshot?.sessionId}
+              onResume={(s) => {
+                if (leaveStudyDesign()) void resumeSession(s)
+              }}
               onDelete={(s) => void deleteSession(s)}
             />
           </div>
@@ -303,7 +309,8 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
             <Button
               type="button"
               variant="ghost"
-              className={navItem}
+              aria-current={showStudyDesign ? 'page' : undefined}
+              className={cn(navItem, showStudyDesign && 'bg-card font-medium text-foreground')}
               onClick={() => setShowStudyDesign(true)}
             >
               <ClipboardList aria-hidden="true" />
@@ -335,7 +342,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
 
       <main className="flex min-w-0 flex-1 flex-col">
         <div className="space-y-2 px-6 pt-4 empty:hidden">
-          {readOnly ? (
+          {readOnly && !showStudyDesign ? (
             <ErrorNotice
               tone="warning"
               title={t(
@@ -369,7 +376,7 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
               dismissLabel={t('Dismiss')}
             />
           ) : null}
-          {blockers.length > 0 ? (
+          {blockers.length > 0 && !showStudyDesign ? (
             <ErrorNotice
               tone="warning"
               title={t(
@@ -380,7 +387,12 @@ export const ClinArcReviewWorkbench = (): React.JSX.Element => {
           ) : null}
         </div>
 
-        {!snapshot ? (
+        {showStudyDesign ? (
+          <SponsorDesignWorkbench
+            readOnly={license?.readOnlyDegraded ?? true}
+            onDirtyChange={setStudyDirty}
+          />
+        ) : !snapshot ? (
           <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto w-full max-w-xl px-8 pt-[12vh] pb-16">
               <SourceSetup
