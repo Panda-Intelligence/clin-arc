@@ -1,10 +1,12 @@
 # ClinArc outreach kit
 
-> **Catch Protocol, SoA & ICF contradictions locally.**
+> **Catch Protocol, SoA & ICF contradictions before every amendment and submission, on your own computer.**
 
 This kit is for the first 20 conversations. The goal is not to close sales by email. It is to get a prospect to run ClinArc on one of their own draft documents, and then to ask for a paid commitment. Record each step in the prospect CSV (`highestCommitmentLevel`, see the buyer-discovery task).
 
 ## What to offer
+
+**Lead with the amendment.** Each amendment changes the Protocol, and the SoA and ICF have to follow. That is when contradictions creep in and when a team already has a cross-check round on its calendar. Ask which study is amending next and time the check for it.
 
 **Lead with a check of the prospect's own draft.** Published protocols are final, approved documents and rarely contain cross-document errors. On 20 public industry protocols ClinArc raised no confirmed inconsistency (see `scripts/prospecting/README.md`). Drafts and amendments in progress are where the errors are.
 
@@ -58,13 +60,13 @@ Keep them short and in plain English. Never claim regulatory status (see "What n
 
 ### 1. Cold email, sponsor
 
-> **Subject:** Protocol / SoA / ICF cross-check for [trial or programme]
+> **Subject:** Cross-check before the next [trial or programme] amendment
 >
 > Hi [first name],
 >
 > I'm building ClinArc, a desktop tool that cross-checks a Protocol, its Schedule of Activities and the ICF for contradictions: visit windows, procedures missing from the ICF, visit counts and blood volumes, sample sizes. It runs on your own computer; documents are not uploaded anywhere.
 >
-> I'm looking for a few clinical operations and medical writing teams to try it on a current draft or amendment. It takes about 30 minutes on a call, and you keep the report. Attached is an example on a fictional study with planted errors, so you can see what it reports.
+> I'm looking for a few clinical operations and medical writing teams to try it on an amendment they are preparing. It takes about 30 minutes on a call, and you keep the report, which also summarises what your reviewers confirmed or dismissed. Attached is an example on a fictional study with planted errors, so you can see what it reports.
 >
 > Would a slot in the next two weeks work?
 >
@@ -73,7 +75,7 @@ Keep them short and in plain English. Never claim regulatory status (see "What n
 
 ### 2. LinkedIn connection note (under 300 characters)
 
-> Hi [first name], I'm building ClinArc: it catches Protocol, SoA and ICF contradictions on your own computer, nothing uploaded. Looking for a few clin-ops / med-writing teams to try it on a live draft. Open to a 30-min look?
+> Hi [first name], I'm building ClinArc: it catches Protocol, SoA and ICF contradictions on your own computer, nothing uploaded. Looking for a few clin-ops / med-writing teams to try it on their next amendment. Open to a 30-min look?
 
 ### 3. Follow-up (one week later, once only)
 
@@ -97,10 +99,10 @@ Write down the numbers (hours per round, rounds per study, cost of the last amen
 
 ## Asking for commitment
 
-After a guided session that found something real, ask for one of these, in this order:
+After a guided session that found something real, ask for one of these, in this order. The QA report opens with a review summary (findings confirmed, dismissed and deferred, by rule), so the buyer can forward it as evidence of what the check found.
 
 1. **Paid pilot:** £4,000 for 6–8 weeks, one study, up to 5 people, credited against an annual licence.
-2. **Per-study pass:** £1,950 for one study for 12 months.
+2. **Per-study pass:** £1,950 for one study for 12 months, covering every amendment and submission round in that time.
 3. **Annual Team licence** at the founding-customer price (30% off for 24 months, in exchange for a case study).
 
 A meeting, a "send me more info" or a compliment is not a buying signal. Money, a signed pilot or an introduction to the budget holder is.
