@@ -194,6 +194,7 @@ test('DOCX and XLSX retain independently reviewable evidence and reviewer proven
     [...sheets.keys()],
     [
       'QA_Review_Report',
+      'Review_Summary',
       'Evidence',
       'Input_Documents',
       'Review_Events',
@@ -201,6 +202,9 @@ test('DOCX and XLSX retain independently reviewable evidence and reviewer proven
       'Parse_Diagnostics'
     ]
   )
+  const summaryRows = sheetRows(sheets.get('Review_Summary'))
+  assert.ok(summaryRows.some((cells) => cells[0] === 'RuleID'))
+  assert.ok(summaryRows.some((cells) => cells[0]?.startsWith('人工裁决：')))
   const findings = sheetRows(sheets.get('QA_Review_Report'))
   const row = findings.find((cells) => cells[0] === 'FIND-001')!
   assert.ok(row.includes(finding.summary))
