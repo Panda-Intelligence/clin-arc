@@ -23,6 +23,7 @@ import {
   type ClinArcParseDiagnostic,
   type ClinArcSettings,
   isReasonCodeAllowed,
+  decisionOutcomeCode,
   type ClinArcSavedSessionSummary,
   type ClinArcSourceInputItem,
   type ClinArcWorkbenchFinding
@@ -686,7 +687,7 @@ export class ClinArcMainCoordinator {
       )
     }
     const session = this.#requireSession(req.sessionId)
-    return this.#commitSession(session, (next) => {
+    const snapshot = this.#commitSession(session, (next) => {
       const updated = next.reviewOwner.recordDisposition({
         findingId: req.findingId,
         action: req.action,
@@ -710,6 +711,26 @@ export class ClinArcMainCoordinator {
       }
       return this.#snapshotOf(next)
     })
+    this.#emitDecisionCounter(session.rulePackVersion, req)
+    return snapshot
+  }
+
+  /** Counts a decision by rule and outcome code only: never the note, quote or document text. */
+  #emitDecisionCounter(rulePackVersion: string, req: ClinArcRecordDispositionRequest): void {
+    if (!this.#eventSink) return
+    const ruleId = this.#sessions.get(req.sessionId)?.findingsMap.get(req.findingId)?.ruleId
+    if (!ruleId) return
+    try {
+      this.#eventSink({
+        schemaVersion: 1,
+        eventType: 'DECISION_COUNTER',
+        ruleId,
+        status: decisionOutcomeCode(req.action, req.reasonCode),
+        versionId: rulePackVersion.replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 64)
+      })
+    } catch {
+      // Counters are best-effort and never block a review.
+    }
   }
 
   exportQaReport(req: {

@@ -233,7 +233,7 @@
     "Select instrument": "측정 도구 선택",
     "Selection or exclusion reason": "선정 또는 제외 사유",
     "Selection rationale": "선정 사유",
-    "Sends only rule IDs, result types and the rule pack version. Never document text, file names or quotes.": "규칙 ID, 결과 유형, 규칙 팩 버전만 보냅니다. 문서 본문, 파일 이름, 인용문은 보내지 않습니다.",
+    "Sends only rule IDs, result types, decision types and the rule pack version. Never document text, file names, quotes or notes.": "규칙 ID, 결과 유형, 결정 유형, 규칙 팩 버전만 보냅니다. 문서 본문, 파일 이름, 인용문, 메모는 보내지 않습니다.",
     "Set your reviewer name in Settings first.": "먼저 설정에서 검토자 이름을 지정하세요.",
     "Settings": "설정",
     "Share rule counters with the licensing server": "라이선스 서버와 규칙 카운터 공유",

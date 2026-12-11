@@ -163,7 +163,7 @@ function SettingsBody({
             </span>
             <span className="block text-xs leading-relaxed text-ink-muted">
               {t(
-                'Sends only rule IDs, result types and the rule pack version. Never document text, file names or quotes.'
+                'Sends only rule IDs, result types, decision types and the rule pack version. Never document text, file names, quotes or notes.'
               )}
             </span>
           </span>

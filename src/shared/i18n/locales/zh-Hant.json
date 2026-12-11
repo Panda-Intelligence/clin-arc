@@ -233,7 +233,7 @@
     "Select instrument": "選用量表",
     "Selection or exclusion reason": "選用或排除原因",
     "Selection rationale": "選擇理由",
-    "Sends only rule IDs, result types and the rule pack version. Never document text, file names or quotes.": "僅傳送規則編號、結果類型和規則包版本。絕不傳送文件內文、檔名或引文。",
+    "Sends only rule IDs, result types, decision types and the rule pack version. Never document text, file names, quotes or notes.": "僅傳送規則編號、結果類型、處置類型和規則包版本。絕不傳送文件內文、檔名、引文或備註。",
     "Set your reviewer name in Settings first.": "請先在設定中填寫審閱人姓名。",
     "Settings": "設定",
     "Share rule counters with the licensing server": "向授權伺服器傳送規則計數",

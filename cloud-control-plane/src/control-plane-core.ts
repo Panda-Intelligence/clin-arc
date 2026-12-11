@@ -25,7 +25,11 @@ export type LicenseRightStatus =
   'PERMITTED' | 'PROHIBITED' | 'REQUIRES_WRITTEN_LICENSE' | 'PENDING_COUNSEL_REVIEW'
 
 export type MinimalEventType =
-  'LICENSE_CHECK' | 'RULE_PACK_SYNC' | 'APP_UPDATE_CHECK' | 'RULE_STATUS_COUNTER'
+  | 'LICENSE_CHECK'
+  | 'RULE_PACK_SYNC'
+  | 'APP_UPDATE_CHECK'
+  | 'RULE_STATUS_COUNTER'
+  | 'DECISION_COUNTER'
 
 export type MinimalEventStatus =
   | 'OK'
@@ -34,6 +38,33 @@ export type MinimalEventStatus =
   | 'INSUFFICIENT_EVIDENCE'
   | 'PARSE_DEGRADED'
   | 'PARSE_FAILED'
+  | DecisionOutcomeCode
+
+/**
+ * Reviewer decision outcomes counted by DECISION_COUNTER: the action alone or `ACTION.REASON`.
+ * Mirrors CLINARC_DECISION_OUTCOME_CODES in the desktop's shared IPC contract; a desktop test keeps
+ * the two lists equal.
+ */
+export const DECISION_OUTCOME_CODES = [
+  'ACCEPT_CONFLICT',
+  'ACCEPT_CONFLICT.CORRECTION_REQUIRED',
+  'ACCEPT_CONFLICT.CLARIFICATION_REQUIRED',
+  'RESOLVE_VERIFICATION',
+  'RESOLVE_VERIFICATION.VERIFIED_CONSISTENT',
+  'RESOLVE_VERIFICATION.VERIFIED_INCONSISTENT',
+  'DISMISS_FALSE_POSITIVE',
+  'DISMISS_FALSE_POSITIVE.EQUIVALENT_WORDING',
+  'DISMISS_FALSE_POSITIVE.UNIT_OR_FORMAT_EQUIVALENT',
+  'DISMISS_FALSE_POSITIVE.NOT_APPLICABLE_TO_DOCUMENT',
+  'DISMISS_FALSE_POSITIVE.EXTRACTION_ERROR',
+  'DISMISS_FALSE_POSITIVE.OTHER',
+  'DEFER_WITH_NOTE',
+  'DEFER_WITH_NOTE.NEEDS_SPONSOR_INPUT',
+  'DEFER_WITH_NOTE.NEEDS_MEDICAL_REVIEW',
+  'DEFER_WITH_NOTE.PENDING_AMENDMENT',
+  'DEFER_WITH_NOTE.OTHER'
+] as const
+export type DecisionOutcomeCode = (typeof DECISION_OUTCOME_CODES)[number]
 
 export type { NormalizedStripeSubscriptionEvent as StripeWebhookEvent } from './stripe-events.ts'
 
@@ -179,8 +210,10 @@ const ALLOWED_EVENT_TYPES = new Set<MinimalEventType>([
   'LICENSE_CHECK',
   'RULE_PACK_SYNC',
   'APP_UPDATE_CHECK',
-  'RULE_STATUS_COUNTER'
+  'RULE_STATUS_COUNTER',
+  'DECISION_COUNTER'
 ])
+const ALLOWED_DECISION_STATUSES = new Set<string>(DECISION_OUTCOME_CODES)
 const ALLOWED_STATUSES = new Set<MinimalEventStatus>([
   'OK',
   'CONFLICT',
@@ -325,8 +358,13 @@ export function validateMinimalTelemetryAtIngress(payload: unknown): {
   ) {
     return { ok: false, statusHttp: 400, reason: 'INVALID_EVENT_TYPE' }
   }
-  if (typeof obj.status !== 'string' || !ALLOWED_STATUSES.has(obj.status as MinimalEventStatus)) {
+  const allowedStatuses: ReadonlySet<string> =
+    obj.eventType === 'DECISION_COUNTER' ? ALLOWED_DECISION_STATUSES : ALLOWED_STATUSES
+  if (typeof obj.status !== 'string' || !allowedStatuses.has(obj.status)) {
     return { ok: false, statusHttp: 400, reason: 'INVALID_STATUS' }
+  }
+  if (obj.eventType === 'DECISION_COUNTER' && obj.ruleId === undefined) {
+    return { ok: false, statusHttp: 400, reason: 'MISSING_RULE_ID' }
   }
   if (
     typeof obj.versionId !== 'string' ||
